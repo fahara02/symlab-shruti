@@ -193,7 +193,7 @@ impl Dictation {
 
     /// Where every word is.
     pub fn tally(&self) -> Result<Tally, InternalFault> {
-        tally(&self.durable.board)
+        crate::placement::accounting::tally(&self.durable.board)
     }
 
     /// Sound held that is not heard yet.

@@ -170,7 +170,8 @@ fn memory_per_dictation_with_sixty_seconds_of_waiting_sound() {
     }
     let waiting = IN_USE.load(Ordering::Relaxed) - before;
     println!(
-        "one dictation: {:.2} MB reserved at start, {:.2} MB with 60 s of sound waiting (kept {} samples)",
+        "one dictation: {:.2} MB reserved at start, {:.2} MB with 60 s of sound waiting \
+         (kept {} samples)",
         started as f64 / 1e6,
         waiting as f64 / 1e6,
         dictation.kept_sound().0
@@ -187,7 +188,8 @@ fn simulator_speed() {
     }
     let took = began.elapsed().as_secs_f64();
     println!(
-        "simulator: 2000 dictations, {steps} steps in {took:.2} s: {:.0} dictations/s, {:.0} steps/s",
+        "simulator: 2000 dictations, {steps} steps in {took:.2} s: \
+         {:.0} dictations/s, {:.0} steps/s",
         2000.0 / took,
         steps as f64 / took
     );

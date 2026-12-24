@@ -16,7 +16,8 @@
 //! draft.layout.fields.push(FieldDraft::plain("notes"));
 //! let settings = Settings::check(&draft).expect("valid settings");
 //! let (mut dictation, _) = Dictation::start(settings, TimeMs(0));
-//! let frame = Frame { part: PartNo(0), part_start: SampleOffset(0), offset: Samples(0), pcm: vec![0; 1600] };
+//! let (part, part_start, offset) = (PartNo(0), SampleOffset(0), Samples(0));
+//! let frame = Frame { part, part_start, offset, pcm: vec![0; 1600] };
 //! assert_eq!(dictation.step(TimeMs(100), &Command::Sound(frame)).answer, Answer::Taken);
 //! ```
 

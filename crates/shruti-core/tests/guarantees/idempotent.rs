@@ -589,7 +589,7 @@ fn rebuilt_at_every_step_nothing_committed_is_heard_or_taken_again() {
     }
 }
 
-// covers: REQ-IDEM-002
+// covers: REQ-IDEM-002, REQ-IDEM-005
 #[test]
 fn a_finished_dictation_rebuilds_finished() {
     let client = once();
@@ -625,7 +625,7 @@ fn a_finished_dictation_rebuilds_finished() {
     assert_eq!(again.events(), events.as_slice());
 }
 
-// covers: REQ-IDEM-004
+// covers: REQ-IDEM-004, REQ-IDEM-005
 #[test]
 fn a_placement_in_flight_at_a_crash_is_asked_again_after_the_rebuild() {
     let mut dictation = start();

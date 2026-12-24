@@ -1,10 +1,12 @@
 //! Rule: no recursion in library code.
 //!
 //! A crude text check of the code before the unit tests, comment lines left out. A function
-//! whose body calls its own name again is reported, including `self.name(` and `Self::name(`
-//! and calls on other values (`self.items.len()` inside `fn len`). Calls through another path
-//! (`Vec::new(` inside `fn new`) are not counted. A reported function may stay only with a
-//! `DEV-nnn` deviation tag on its `fn` line or the line before it.
+//! whose body calls itself is reported: a bare `name(`, `Self::name(` or `self.name(`. Calls of
+//! the same name on another value (`self.items.len()` inside `fn len`, `inner.encode(out)`) or
+//! through another path (`Vec::new(` inside `fn new`) are not counted. Such a call could only
+//! recurse through a type that holds itself; the one such type of the core, a layout's field, is
+//! walked with a list. A reported function may stay only with a `DEV-nnn` deviation tag on its
+//! `fn` line or the line before it.
 
 use crate::deviations::has_tag_near;
 use crate::comment::Comment;
@@ -119,7 +121,19 @@ fn is_own_call(function: &Function<'_>, position: usize) -> bool {
     let before = body.get(..position).unwrap_or_default();
     let after_start = position.saturating_add(function.name.len());
     let after = body.get(after_start..).unwrap_or_default();
-    starts_word(body, position) && after.starts_with('(') && !is_other_path(before)
+    starts_word(body, position) && after.starts_with('(') && is_own_receiver(before)
+}
+
+/// True when the text before a call names the function itself: nothing, `Self::` or `self.`.
+fn is_own_receiver(before: &str) -> bool {
+    if let Some(receiver) = before.strip_suffix('.') {
+        let Some(rest) = receiver.strip_suffix("self") else {
+            return false;
+        };
+        return !rest
+            .ends_with(|character: char| is_identifier_char(character) || character == '.');
+    }
+    !is_other_path(before)
 }
 
 /// True when the text before a call ends in a path other than `Self::`, such as `Vec::`.
