@@ -9,7 +9,7 @@ use crate::dictation::stepper::Stepper;
 use crate::dictation::work::LiveAsk;
 use crate::model::answer::{Proposal, WishAnswer};
 use crate::model::event::EventKind;
-use crate::model::item::Placement;
+use crate::model::item::{Change, Placement};
 use crate::model::outcome::{Answer, AnswerFault, Failure, Ignored, PlacementFault};
 use crate::model::step::LiveWords;
 use crate::model::words::Source;
@@ -189,7 +189,27 @@ impl Stepper<'_> {
             self.work.refusal_retried = true;
             self.work.place_refused = Some(why);
             self.work.place_needed = true;
+            return;
         }
+        self.leave_not_placed(why);
+    }
+
+    /// After a second refusal: every word no item holds is put "not placed" by the core itself,
+    /// built from spans like every item, and the reason is an event. No host can overlook them.
+    fn leave_not_placed(&mut self, why: crate::model::outcome::PlacementFault) {
+        let changes: Vec<Change> = self
+            .durable
+            .board
+            .left_out_items()
+            .into_iter()
+            .map(Change::Added)
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
+        let revision = self.durable.placement_revision.next();
+        self.emit(EventKind::Placed(Placement { revision, changes }));
+        self.emit(EventKind::LeftNotPlaced { why });
     }
 
     /// Checks a placement and, when it passes, emits its changes.

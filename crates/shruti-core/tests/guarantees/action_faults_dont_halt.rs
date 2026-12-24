@@ -219,7 +219,7 @@ fn a_refused_answer_is_an_entry_in_the_failures_and_the_step_goes_on() {
         ("the left\u{0}".to_owned(), AnswerFault::ControlCharacters),
         ("\u{7f}".to_owned(), AnswerFault::ControlCharacters),
         ("αριστερά πλευρά".to_owned(), AnswerFault::ForeignScript),
-        ("no ".repeat(11), AnswerFault::TooManyWords),
+        ("no ".repeat(30), AnswerFault::TooManyWords),
     ];
     for (text, why) in cases {
         let mut run = Run::plain(&format!("refused {why:?}"));
@@ -323,6 +323,10 @@ fn refused_proposals() -> Vec<(Proposal, PlacementFault)> {
     unknown_keep.keep = Some(ItemId(400));
     vec![
         (
+            one(item("notes", 0, vec![span(0, 1, 2)])),
+            PlacementFault::SplitsDecisive,
+        ),
+        (
             one(item("nowhere", 0, vec![span(0, 0, 3)])),
             PlacementFault::UnknownField,
         ),
@@ -404,11 +408,13 @@ fn every_refused_placement_is_an_entry_in_the_failures_and_the_dictation_goes_on
         );
         assert!(!placed(&step), "{index}: nothing of it is placed");
         assert_eq!(run.dictation.board().items.len(), 0, "{index}");
+        let retry = places(&step);
+        assert_eq!(retry.len(), 1, "{index}: the placer is asked once more");
+        assert_eq!(retry[0].refused, Some(why), "{index}: and told why");
         let step = run.phrase(2_000, 1, "no water");
-        let place = places(&step);
-        assert_eq!(place.len(), 1, "{index}: the next phrase asks again");
+        assert!(places(&step).is_empty(), "{index}: one placement at a time");
         let proposal = place_everything(run.dictation.board());
-        let step = run.answer(2_100, place[0].id, WishAnswer::Placed(proposal));
+        let step = run.answer(2_100, retry[0].id, WishAnswer::Placed(proposal));
         assert!(placed(&step), "{index}: the next placement is taken");
     }
 }
@@ -432,7 +438,9 @@ fn a_placement_against_the_persons_words_is_refused_as_an_entry_in_the_failures(
     assert_eq!(step.answer, Answer::Taken);
     let why = PlacementFault::PersonsWords;
     assert_eq!(step.failures, vec![Failure::PlacementRefused { why }]);
-    let place = places(&run.phrase(2_000, 1, "no water"));
+    let place = places(&step);
+    assert_eq!(place[0].refused, Some(why), "asked once more, told why");
+    run.phrase(2_000, 1, "no water");
     let mut keep = item("summary", 0, vec![span(1, 0, 2)]);
     keep.keep = Some(id);
     let step = run.answer(
@@ -443,12 +451,19 @@ fn a_placement_against_the_persons_words_is_refused_as_an_entry_in_the_failures(
     assert_eq!(step.answer, Answer::Taken);
     let why = PlacementFault::PersonsItem;
     assert_eq!(step.failures, vec![Failure::PlacementRefused { why }]);
+    let retry = places(&step);
     assert_eq!(
         run.dictation.board().items.len(),
         1,
         "only the person's item"
     );
-    let place = places(&run.phrase(3_000, 2, "no water"));
+    let place = retry;
+    assert_eq!(
+        place[0].refused,
+        Some(why),
+        "a new phrase allows one more retry"
+    );
+    run.phrase(3_000, 2, "no water");
     let mut twice = item("summary", 0, vec![span(1, 0, 1)]);
     twice.keep = Some(ItemId(id.0 + 1));
     let step = run.answer(
@@ -485,7 +500,7 @@ fn a_placement_that_leaves_words_out_is_taken_and_the_miss_is_an_entry_in_the_fa
     let mut run = Run::plain("uncovered");
     let place = places(&run.phrase(1_000, 0, "the left side"));
     let proposal = Proposal {
-        items: vec![item("notes", 0, vec![span(0, 1, 2)])],
+        items: vec![item("notes", 0, vec![span(0, 0, 1)])],
     };
     let step = run.answer(1_100, place[0].id, WishAnswer::Placed(proposal));
     assert!(placed(&step));
@@ -647,7 +662,7 @@ fn phrases_are_written_when_every_placement_fails_or_is_refused() {
         let step = run.phrase(at, part, "the left side no");
         words += 4;
         pending.extend(places(&step));
-        for place in std::mem::take(&mut pending) {
+        while let Some(place) = pending.pop() {
             let fault = faults[part as usize % faults.len()];
             let step = match fault {
                 PlacerFault::Failed => {
@@ -688,7 +703,13 @@ fn phrases_are_written_when_every_placement_fails_or_is_refused() {
     }
     assert_eq!(finished, Some(8), "every phrase was written");
     let tally = run.dictation.tally().unwrap();
-    assert_eq!(tally.not_placed, words, "every word is there, not placed");
+    // Words of placements refused twice are shown by the core as "not placed" items.
+    let not_placed = tally.not_placed + tally.shown_not_placed;
+    assert_eq!(
+        not_placed, words,
+        "every word is there, not placed: {tally:?}"
+    );
+    assert_eq!(tally.in_fields, 0, "nothing is in a field: {tally:?}");
     run.observer.check_all_ended(8);
 }
 
@@ -787,7 +808,16 @@ fn seeds(default: u64) -> std::ops::Range<u64> {
 /// heard. Placements always fail or are refused.
 fn fail_mostly((rng, run): (&mut Rng, &mut Run), step: &Step, at: u64, heard: &mut Vec<PartNo>) {
     let mut queue: Vec<Wish> = step.wishes.clone();
+    let mut answered = 0;
     while let Some(wish) = queue.pop() {
+        // Every answer here is given at once; a core that answered each with a new wish for
+        // ever would hang this loop, so it fails instead, naming the wish.
+        answered += 1;
+        assert!(
+            answered < 1_000,
+            "{}: the core keeps making wishes: {wish:?}",
+            run.observer.label
+        );
         let next = match wish {
             Wish::Hear(hear) => {
                 let good = rng.chance(250) && !heard.contains(&hear.part);

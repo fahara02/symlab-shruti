@@ -520,16 +520,18 @@ fn after_every_fault_of_the_placer_the_next_part_is_heard_and_placed_normally() 
         let cloud = run.say(1_000, 0);
         let place = place_wishes(&[run.hear(1_100, cloud.id, "the left side")]);
         assert_eq!(place.len(), 1, "a placement is asked for the phrase");
-        match fault {
-            Some(answer) => {
-                run.answer(1_200, place[0].id, answer);
-            }
+        let step = match fault {
+            Some(answer) => run.answer(1_200, place[0].id, answer),
             None => {
                 let step = run.tick(place[0].until.0);
                 assert_eq!(forgotten(&step), vec![place[0].id]);
+                step
             }
-        }
-        run.tick(place[0].until.0 + 1);
+        };
+        // A refused placement is asked for once more; that one is left to run out too.
+        let retry = place_wishes(std::slice::from_ref(&step));
+        let last = retry.iter().map(|wish| wish.until).max();
+        run.tick(last.unwrap_or(place[0].until).0 + 1);
         assert_eq!(run.dictation.waiting(), 0, "fault {index}: nothing awaited");
         let step = run.heard_normally(20_000, 1);
         let place = place_wishes(&[step]);
@@ -732,30 +734,35 @@ fn a_jump_forward_ends_every_wait_that_is_due_in_one_step() {
         );
     }
     let next = hears(&step);
-    assert_eq!(next.len(), 1, "the next recogniser of part 3 is asked");
-    assert_eq!(next[0].recogniser, LOCAL);
+    assert_eq!(next.len(), 2, "two hearings start: {next:?}");
+    let part3 = next.iter().find(|wish| wish.part == PartNo(3)).unwrap();
     assert_eq!(
-        next[0].until,
+        part3.recogniser, LOCAL,
+        "the next recogniser of part 3 is asked"
+    );
+    assert_eq!(
+        part3.until,
         TimeMs(jump + 6_000),
         "its whole budget from the jump"
     );
+    let part2 = next.iter().find(|wish| wish.part == PartNo(2)).unwrap();
+    assert_eq!(part2.recogniser, CLOUD, "the quiet part 2 is cut and heard");
+    assert!(
+        step.notes.contains(&Note::CutByEngine {
+            part: PartNo(2),
+            length: Samples(2 * SECOND as u64)
+        }),
+        "the client is told where part 2 was cut"
+    );
     assert_eq!(
         run.dictation.waiting(),
-        fresh.len() + 1,
+        fresh.len() + 2,
         "nothing old is awaited after the jump"
     );
     let at = jump + 100;
-    let cut = Command::Cut {
-        part: PartNo(2),
-        part_start: SampleOffset(200_000),
-        length: Samples(2 * SECOND as u64),
-    };
-    let wishes = hears(&run.send(at, &cut));
-    assert_eq!(wishes.len(), 1, "part 2 is heard after the jump");
-    assert_eq!(wishes[0].until, TimeMs(at + 6_000));
-    let step = run.hear(at + 1, wishes[0].id, "the right side");
+    let step = run.hear(at + 1, part2.id, "the right side");
     assert_eq!(phrases_in(&step)[0].part, PartNo(2));
-    let step = run.answer(at + 2, next[0].id, WishAnswer::Failed(WishFailed::Error));
+    let step = run.answer(at + 2, part3.id, WishAnswer::Failed(WishFailed::Error));
     assert_eq!(
         not_heard_in(&step).len(),
         1,

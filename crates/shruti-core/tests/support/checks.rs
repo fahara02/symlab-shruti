@@ -241,6 +241,7 @@ fn situation_of_event(kind: &EventKind) -> &'static str {
         EventKind::LanguageSet { .. } => "a language change",
         EventKind::Started(_) | EventKind::FocusSet(_) => "a start or focus",
         EventKind::Stopping { .. } | EventKind::Finished { .. } => "the end",
+        EventKind::LeftNotPlaced { .. } => "words left not placed by the core",
     }
 }
 

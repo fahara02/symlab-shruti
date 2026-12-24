@@ -140,7 +140,7 @@ fn assert_refused_whole(
 /// Part 0 heard as five words, with its placement wish.
 fn five_words() -> (Dictation, WishId) {
     let mut dictation = start();
-    let step = hear(&mut dictation, 0, 0, 0, "the left water small dust");
+    let step = hear(&mut dictation, 0, 0, 0, "the water small dust seen");
     let wish = place_wish(&step);
     (dictation, wish)
 }
@@ -424,7 +424,7 @@ fn a_last_item_that_keeps_the_persons_item_changes_nothing() {
 
 // covers: REQ-ATOM-001
 #[test]
-fn a_last_item_with_words_of_an_open_question_changes_nothing() {
+fn a_last_item_wrong_beside_an_open_question_changes_nothing() {
     let (mut dictation, _) = start_with(|draft| {
         draft.live_words = false;
         draft.second_hearing = true;
@@ -438,15 +438,15 @@ fn a_last_item_with_words_of_an_open_question_changes_nothing() {
     let wish = place_wish(&step);
     let items = vec![
         item(field("notes", 0), vec![span(0, 0, 1)]),
-        item(field("summary", 0), vec![span(0, 1, 3)]),
+        item(field("nowhere", 0), vec![span(0, 1, 3)]),
     ];
     assert_refused_whole(
         &mut dictation,
         200,
         wish,
         items,
-        PlacementFault::QuestionWords,
-        "an open question's words",
+        PlacementFault::UnknownField,
+        "an open question's words in a field that does not exist",
     );
 }
 
@@ -458,7 +458,7 @@ fn a_placement_with_one_item_too_many_changes_nothing() {
         draft.limits.items_max = 2;
     });
     assert!(step.failures.is_empty());
-    let step = hear(&mut dictation, 0, 0, 0, "the left water small dust");
+    let step = hear(&mut dictation, 0, 0, 0, "the water small dust seen");
     let wish = place_wish(&step);
     let mut items = good_head();
     items.push(item(field("notes", 0), vec![span(0, 3, 5)]));
@@ -469,6 +469,28 @@ fn a_placement_with_one_item_too_many_changes_nothing() {
         items,
         PlacementFault::TooMany,
         "three items, two allowed",
+    );
+}
+
+// covers: REQ-ATOM-001
+#[test]
+fn a_last_item_that_parts_a_decisive_word_from_the_next_changes_nothing() {
+    let mut dictation = start();
+    let step = hear(&mut dictation, 0, 0, 0, "no water small dust");
+    let wish = place_wish(&step);
+    let items = vec![
+        item(field("notes", 0), vec![span(0, 2, 3)]),
+        item(field("summary", 0), vec![span(0, 3, 4)]),
+        item(field("notes", 0), vec![span(0, 0, 1)]),
+    ];
+    let why = PlacementFault::SplitsDecisive;
+    assert_refused_whole(
+        &mut dictation,
+        200,
+        wish,
+        items,
+        why,
+        "\"no\" without \"water\"",
     );
 }
 
@@ -487,12 +509,18 @@ fn random_place(rng: &mut Rng) -> Place {
     }
 }
 
-/// Splits words `0..count` of part 0 into random items of one or two spans.
-fn random_items(rng: &mut Rng, count: u32) -> Vec<ProposedItem> {
+/// Splits the words of part 0 into random items of one or two spans. An item never ends on a
+/// decisive word that has a word after it: that word must stay with the next one.
+fn random_items(rng: &mut Rng, words: &[&str]) -> Vec<ProposedItem> {
+    let count = words.len() as u32;
+    let decisive = |word: u32| ["left", "right", "no", "not"].contains(&words[word as usize]);
     let mut items = Vec::new();
     let mut word = 0;
     while word < count {
-        let end = rng.between(u64::from(word) + 1, u64::from(count)) as u32;
+        let mut end = rng.between(u64::from(word) + 1, u64::from(count)) as u32;
+        while end < count && decisive(end - 1) {
+            end += 1;
+        }
         let spans = if end - word >= 2 && rng.chance(300) {
             let middle = rng.between(u64::from(word) + 1, u64::from(end) - 1) as u32;
             vec![span(0, word, middle), span(0, middle, end)]
@@ -558,9 +586,9 @@ fn seeded_placements_spoiled_in_one_item_change_nothing() {
     for seed in 0..400_u64 {
         let mut rng = Rng::new(seed);
         let count = rng.between(1, 8) as u32;
-        let text: Vec<&str> = (0..count).map(|_| *rng.pick(&WORDS)).collect();
-        let text = text.join(" ");
-        let mut items = random_items(&mut rng, count);
+        let words: Vec<&str> = (0..count).map(|_| *rng.pick(&WORDS)).collect();
+        let text = words.join(" ");
+        let mut items = random_items(&mut rng, &words);
         let good = items.clone();
         let what = spoil(&mut rng, &mut items, count);
         let label = format!("seed {seed}: {what}");
@@ -902,6 +930,7 @@ fn journal_with_a_word_twice() -> Vec<Event> {
         certainty: Certainty::Certain,
         spans: vec![span(0, 1, 2)],
         text: Spoken::new("left".to_owned()),
+        disputes: Vec::new(),
     };
     events.push(Event {
         seq: Seq(0),

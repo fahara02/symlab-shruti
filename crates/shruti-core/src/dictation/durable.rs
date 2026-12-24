@@ -5,10 +5,11 @@
 use std::sync::Arc;
 
 use crate::base::fault::{InternalFault, ensure};
-use crate::base::units::{Epoch, PartNo, Revision, SampleOffset, Seq};
+use crate::base::units::{Epoch, PartNo, QuestionId, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
 use crate::model::phrase::{Missing, NotHeard, Phrase};
+use crate::model::question::Reply;
 use crate::model::settings::Settings;
 use crate::model::words::Source;
 use crate::placement::board::Board;
@@ -46,6 +47,8 @@ pub struct Durable {
     pub placement_revision: Revision,
     /// Heard words, items and questions.
     pub board: Board,
+    /// Why the core last left words not placed after placements were refused.
+    pub left_not_placed: Option<crate::model::outcome::PlacementFault>,
 }
 
 impl Durable {
@@ -99,7 +102,8 @@ impl Durable {
             | EventKind::Asked(_)
             | EventKind::Answered { .. }
             | EventKind::Stopping { .. }
-            | EventKind::Finished { .. } => self.apply_person(&event.kind)?,
+            | EventKind::Finished { .. }
+            | EventKind::LeftNotPlaced { .. } => self.apply_person(&event.kind)?,
         }
         Ok(())
     }
@@ -126,19 +130,8 @@ impl Durable {
                 self.placement_revision = placement.revision;
             }
             EventKind::Asked(question) => self.board.ask(question),
-            EventKind::Answered { question, reply } => {
-                ensure(
-                    self.board.questions.contains_key(question),
-                    "answer-an-open-question",
-                )?;
-                let part = self.board.questions.get(question).map(|open| open.part);
-                let amendment = self.board.answer(*question, reply);
-                if let (Some(source), Some(part)) = (amendment, part) {
-                    let code = self.language_of(part).to_owned();
-                    self.mark_decisive(source, &code);
-                }
-                self.owner_revision = self.owner_revision.next();
-            }
+            EventKind::Answered { question, reply } => self.apply_answer(*question, reply)?,
+            EventKind::LeftNotPlaced { why } => self.left_not_placed = Some(*why),
             EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
             EventKind::Finished { .. } => self.finished = true,
             EventKind::Started(_) | EventKind::Rebuilt { .. } | EventKind::Phrase(_) => {}
@@ -146,6 +139,22 @@ impl Durable {
             EventKind::LanguageSet { .. } | EventKind::FocusSet(_) => {}
             EventKind::Paused | EventKind::Unpaused => {}
         }
+        Ok(())
+    }
+
+    /// Applies the person's reply to an open question.
+    fn apply_answer(&mut self, question: QuestionId, reply: &Reply) -> Result<(), InternalFault> {
+        ensure(
+            self.board.questions.contains_key(&question),
+            "answer-an-open-question",
+        )?;
+        let part = self.board.questions.get(&question).map(|open| open.part);
+        let amendment = self.board.answer(question, reply);
+        if let (Some(source), Some(part)) = (amendment, part) {
+            let code = self.language_of(part).to_owned();
+            self.mark_decisive(source, &code);
+        }
+        self.owner_revision = self.owner_revision.next();
         Ok(())
     }
 

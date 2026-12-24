@@ -1,0 +1,15 @@
+[package]
+name = "shruti-place"
+description = "Proposes where heard words belong: spoken headings, terms, the cursor, and anchoring a model's values to heard words."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+shruti-core = { path = "../shruti-core" }
+
+[lints]
+workspace = true

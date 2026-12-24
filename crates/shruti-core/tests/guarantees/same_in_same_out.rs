@@ -277,7 +277,9 @@ fn the_digest_is_fnv1a_with_fixed_values() {
     out.text("ab");
     out.bool(true);
     out.option::<PartNo>(None);
-    assert_eq!(out.bytes(), &[1, 0xac, 0x02, 3, 2, b'a', b'b', 1, 0]);
+    let mut expected = version_bytes();
+    expected.extend([0xac, 0x02, 3, 2, b'a', b'b', 1, 0]);
+    assert_eq!(out.bytes(), expected.as_slice());
 }
 
 // covers: REQ-SAME-003
@@ -339,27 +341,27 @@ fn seeded_clients_rebuild_the_same_state_after_every_step() {
 /// must come out the same on every system; a change of the encoding or of the core's decisions
 /// changes them, and then they are computed again on purpose (and `ENCODING_VERSION` considered).
 const GOLDEN: [u64; 21] = [
-    0xd4e2_f16a_5237_21dc,
-    0xf845_601e_e965_110d,
-    0xd2b5_27bd_55bf_cc76,
-    0x3a52_6ebc_05ff_f959,
-    0x7ca2_c7d4_b9df_7551,
-    0xe547_9bcc_c74c_cecb,
-    0xfa0a_1c63_6e1d_a134,
-    0xd9d7_dbf9_fa5e_b652,
-    0xe1c5_ac80_f122_6bab,
-    0x2a46_b851_08bd_515c,
-    0x8a4a_351e_be2f_a839,
-    0x4d01_e528_46d8_5010,
-    0x3824_0566_982d_d6c6,
-    0x021b_18b6_252d_f280,
-    0x9407_8475_14a8_94a0,
-    0xb60e_766b_1075_f26c,
-    0x75bf_0ce7_2196_e7d6,
-    0xace6_f595_b98e_cc4a,
-    0xc4c5_c6df_8f61_3a50,
-    0x7afb_6594_366a_55e5,
-    0x8bb8_cf64_b567_ec1a,
+    0x5cde_4da1_5014_5b70,
+    0xe86a_a2a4_4729_b69e,
+    0xdb26_1214_a61d_10d5,
+    0xb7ee_d1fc_a336_b88e,
+    0xa71c_768e_9473_baf0,
+    0x9be0_6f91_8ca1_29f1,
+    0x44d1_b013_ba1b_45a0,
+    0xaad0_84f9_2921_e99d,
+    0xb0fe_793b_bf33_96ec,
+    0xdbf7_799e_4da5_0552,
+    0x8a54_d120_e77d_4c4a,
+    0x7b06_f363_9ae6_2b82,
+    0x1010_044b_f813_eea7,
+    0x1435_d61d_ae6b_9682,
+    0xa68b_011a_e90f_4568,
+    0x22ba_931f_8bc2_5dfb,
+    0x7039_2daa_12ce_c6e0,
+    0xbc8f_7c10_060c_9bf0,
+    0x46a6_0060_7667_d14e,
+    0xf2cf_4b00_aada_e78a,
+    0x8d68_1b1a_a2c1_2745,
 ];
 
 // covers: REQ-SAME-004
@@ -379,5 +381,6 @@ fn fixed_seeds_give_fixed_digests() {
 // Deliberate break: in crates/shruti-core/src/model/event.rs, leave the moment out of an event's
 // encoding:
 //   sed -i 's/        self.at.encode(out);//' crates/shruti-core/src/model/event.rs
-// Verified: `fixed_seeds_give_fixed_digests` fails (seed 0 gives 0x814253ad37378751), and
-// `equal_event_lists_encode_to_equal_bytes_and_unequal_ones_do_not` fails ("a moment counts").
+// Verified with encoding version 2: `fixed_seeds_give_fixed_digests` fails (seed 0 gives
+// 0x5eef5577c7ab593c), and `equal_event_lists_encode_to_equal_bytes_and_unequal_ones_do_not`
+// fails ("a moment counts").

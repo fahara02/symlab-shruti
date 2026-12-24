@@ -193,6 +193,7 @@ fn debug_of_heard_text_clips_and_frames_shows_lengths_only() {
         certainty: Certainty::Certain,
         spans: vec![],
         text: spoken.clone(),
+        disputes: Vec::new(),
     };
     let answer = WishAnswer::Heard {
         text: spoken.clone(),
@@ -308,9 +309,14 @@ fn placements_and_their_refusals_show_no_heard_words() {
         answer: WishAnswer::Placed(proposal),
     });
     assert!(!refused.failures.is_empty());
+    let retry = run
+        .place
+        .clone()
+        .expect("a refused placement is asked once more");
+    assert_eq!(retry.refused, Some(PlacementFault::WordTwice));
     let wishes = run.speak(1);
-    let step = run.hear(wishes[0].id, MARK);
-    let wish = place_wishes(std::slice::from_ref(&step))[0].id;
+    run.hear(wishes[0].id, MARK);
+    let wish = run.place.take().expect("the retry is still awaited").id;
     let taken = run.step(&Command::Result {
         wish,
         answer: WishAnswer::Placed(place_everything(run.dictation.board())),
@@ -399,11 +405,17 @@ fn a_parts_sound_is_released_once_it_is_heard() {
         run.step(&Command::Sound(frame));
     }
     let step = run.step(&cut);
-    assert_eq!(hear_wishes(std::slice::from_ref(&step)).len(), 1);
+    let wishes = hear_wishes(std::slice::from_ref(&step));
+    assert_eq!(wishes.len(), 1);
+    assert!(
+        run.dictation.kept_sound().0 > 0,
+        "held while the part is being heard, so the next recogniser can be asked"
+    );
+    run.hear(wishes[0].id, "fine");
     assert_eq!(
         run.dictation.kept_sound(),
         Samples(0),
-        "released once the hearing began"
+        "released once the part is heard"
     );
 }
 
@@ -422,7 +434,10 @@ fn sound_of_a_part_with_a_hole_is_released_after_its_wait() {
         length: Samples(LENGTH as u64),
     });
     assert!(run.dictation.kept_sound().0 > 0, "the hole is waited for");
-    run.wait(1_600);
+    let step = run.wait(1_600);
+    let wishes = hear_wishes(std::slice::from_ref(&step));
+    assert_eq!(wishes.len(), 1, "the part is heard with its hole");
+    run.hear(wishes[0].id, "fine");
     assert_eq!(run.dictation.kept_sound(), Samples(0));
 }
 
@@ -439,11 +454,21 @@ fn sound_of_a_discarded_or_paused_part_is_released() {
         run.step(&Command::Sound(frame));
     }
     assert!(run.dictation.kept_sound().0 > 0);
-    run.step(&Command::Pause);
+    let step = run.step(&Command::Pause);
+    let wishes = hear_wishes(std::slice::from_ref(&step));
+    assert_eq!(wishes.len(), 1, "pause cuts the part and has it heard");
+    let failed = WishAnswer::Failed(WishFailed::Error);
+    let step = run.step(&Command::Result {
+        wish: wishes[0].id,
+        answer: failed,
+    });
+    let fallback = hear_wishes(std::slice::from_ref(&step));
+    assert!(run.dictation.kept_sound().0 > 0, "kept for the fallback");
+    run.hear(fallback[0].id, "fine");
     assert_eq!(
         run.dictation.kept_sound(),
         Samples(0),
-        "pause cuts and hears the part"
+        "released once heard"
     );
 }
 

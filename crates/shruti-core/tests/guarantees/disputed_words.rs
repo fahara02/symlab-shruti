@@ -5,6 +5,7 @@
 //! questions in one phrase, questions at the edges of a phrase, answers, undos and rebuilds,
 //! placers that split decisive words, equivalent words, live numbers, a stopping dictation whose
 //! last placement failed, and a seeded attack checked against an independent model.
+#![allow(clippy::wildcard_enum_match_arm, clippy::type_complexity)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

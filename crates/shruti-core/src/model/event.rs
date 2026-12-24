@@ -5,6 +5,7 @@ use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, Seq, TimeM
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::command::Focus;
 use crate::model::item::Placement;
+use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::{Question, Reply};
 use crate::model::settings::Settings;
@@ -82,6 +83,12 @@ pub enum EventKind {
         /// The number after the last part.
         next_part: PartNo,
     },
+    /// Placements were refused twice; the core put the words no item held "not placed" itself,
+    /// in the placement event before this one, so that no host can overlook them.
+    LeftNotPlaced {
+        /// Why the last placement was refused.
+        why: PlacementFault,
+    },
     /// Nothing more follows.
     Finished {
         /// Phrases written.
@@ -127,6 +134,7 @@ impl Encode for EventKind {
                 reply.encode(out);
             }
             EventKind::Stopping { next_part } => next_part.encode(out),
+            EventKind::LeftNotPlaced { why } => why.encode(out),
             EventKind::Finished { phrases, revision } => {
                 out.u64(u64::from(*phrases));
                 revision.encode(out);
@@ -157,6 +165,7 @@ impl EventKind {
             EventKind::Answered { .. } => 15,
             EventKind::Stopping { .. } => 16,
             EventKind::Finished { .. } => 17,
+            EventKind::LeftNotPlaced { .. } => 18,
         }
     }
 }

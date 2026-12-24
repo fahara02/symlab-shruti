@@ -199,7 +199,8 @@ fn heard_words(dictation: &Dictation) -> BTreeMap<Source, Vec<String>> {
             | EventKind::Edited { .. }
             | EventKind::Placed(_)
             | EventKind::Stopping { .. }
-            | EventKind::Finished { .. } => {}
+            | EventKind::Finished { .. }
+            | EventKind::LeftNotPlaced { .. } => {}
         }
     }
     words
@@ -258,10 +259,22 @@ fn item_text_is_the_heard_words_joined_by_one_space() {
 fn a_placer_that_turns_left_into_right_can_only_point_at_a_heard_right() {
     let mut run = Run::new("left into right", |_| {});
     run.say(0, "the left door and the right hand");
-    // The placer wants "right door": the only way is to point at the heard "right".
-    let step = run.place(Proposal {
-        items: vec![notes(vec![span(0, 5, 6), span(0, 2, 3)])],
+    // The placer wants "right door": the only way is to point at the heard "right". A decisive
+    // word may stand apart from the word after it only in a field that holds it alone.
+    let mut side = notes(vec![span(0, 5, 6), span(0, 2, 3)]);
+    let split = run.place(Proposal {
+        items: vec![side.clone()],
     });
+    assert_eq!(
+        refusal(&split),
+        Some(PlacementFault::SplitsDecisive),
+        "right without hand"
+    );
+    side.place = Place::Field {
+        field: FieldId("side".to_owned()),
+        row: 0,
+    };
+    let step = run.place(Proposal { items: vec![side] });
     assert!(placed(&step));
     assert_eq!(run.texts(), ["right door"]);
     run.say(1, "the left door");
@@ -428,15 +441,23 @@ fn spans_of_replaced_words_are_refused_and_the_chosen_words_are_the_second_heari
     );
 }
 
-// covers: REQ-WORD-002
+// covers: REQ-WORD-001, REQ-DOUBT-007
 #[test]
-fn spans_of_words_waiting_in_a_question_are_refused() {
+fn words_waiting_in_a_question_are_placed_as_heard_and_the_item_says_so() {
     let mut run = Run::new("question words", |draft| draft.second_hearing = true);
     run.say_twice(0, "the left door", "the right door");
     let step = run.place(Proposal {
         items: vec![notes(vec![span(0, 0, 3)])],
     });
-    assert_eq!(refusal(&step), Some(PlacementFault::QuestionWords));
+    assert!(placed(&step));
+    assert_eq!(run.texts(), ["the left door"], "the text is as heard");
+    let item = run.dictation.board().items.iter().next().unwrap().clone();
+    assert_eq!(
+        item.disputes,
+        vec![QuestionId(0)],
+        "the item names its question"
+    );
+    assert_eq!(item.certainty, Certainty::ToConfirm);
 }
 
 /// A proposal drawn from the seed, pointing anywhere, near or past the words heard.

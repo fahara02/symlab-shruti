@@ -475,23 +475,8 @@ impl World {
         let mut items = Vec::new();
         for item in place_everything(board).items {
             for span in &item.spans {
-                let Some(text) = board.sources.get(span.source) else {
-                    continue;
-                };
-                let mut run: Option<u32> = None;
-                for word in span.words.start..span.words.end {
-                    let decisive = text.decisive.get(word as usize).copied().unwrap_or(false);
-                    if decisive {
-                        if let Some(start) = run.take() {
-                            items.push(structured_item("notes", span.source, start, word));
-                        }
-                        items.push(structured_item("side", span.source, word, word + 1));
-                    } else if run.is_none() {
-                        run = Some(word);
-                    }
-                }
-                if let Some(start) = run {
-                    items.push(structured_item("notes", span.source, start, span.words.end));
+                if let Some(text) = board.sources.get(span.source) {
+                    items.extend(structured_span(text, *span));
                 }
             }
         }
@@ -624,4 +609,26 @@ fn structured_item(field: &str, source: Source, start: u32, end: u32) -> Propose
             words: WordRange { start, end },
         }],
     }
+}
+
+/// The items of one span on a structured form: decisive words alone in "side", the rest in
+/// "notes".
+fn structured_span(text: &SourceText, span: Span) -> Vec<ProposedItem> {
+    let mut items = Vec::new();
+    let mut run: Option<u32> = None;
+    for word in span.words.start..span.words.end {
+        let decisive = text.decisive.get(word as usize).copied().unwrap_or(false);
+        if !decisive {
+            run = run.or(Some(word));
+            continue;
+        }
+        if let Some(start) = run.take() {
+            items.push(structured_item("notes", span.source, start, word));
+        }
+        items.push(structured_item("side", span.source, word, word + 1));
+    }
+    if let Some(start) = run {
+        items.push(structured_item("notes", span.source, start, span.words.end));
+    }
+    items
 }

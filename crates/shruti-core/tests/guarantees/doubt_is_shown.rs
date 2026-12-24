@@ -218,7 +218,7 @@ fn a_first_recogniser_that_never_answers_gives_way_to_provisional_fallback_text(
 #[test]
 fn text_of_the_first_recogniser_is_settled_and_keeps_the_placers_certainty() {
     let mut run = Run::new("settled", |_| {});
-    run.say(0, "the left door");
+    run.say(0, "the small door");
     assert!(run.phrase(0).doubt.is_settled());
     run.place(Proposal {
         items: vec![

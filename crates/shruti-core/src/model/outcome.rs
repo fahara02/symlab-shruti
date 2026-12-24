@@ -163,3 +163,23 @@ pub enum Failure {
         count: u32,
     },
 }
+
+impl crate::encoding::writer::Encode for PlacementFault {
+    fn encode(&self, out: &mut crate::encoding::writer::Encoder) {
+        out.tag(match self {
+            PlacementFault::Stale => 1,
+            PlacementFault::UnknownField => 2,
+            PlacementFault::BadRow => 3,
+            PlacementFault::EmptySpan => 4,
+            PlacementFault::SpanOutOfRange => 5,
+            PlacementFault::SourceGone => 6,
+            PlacementFault::WordTwice => 7,
+            PlacementFault::SplitsDecisive => 8,
+            PlacementFault::PersonsWords => 9,
+            PlacementFault::UnknownItem => 10,
+            PlacementFault::PersonsItem => 11,
+            PlacementFault::KeptTwice => 12,
+            PlacementFault::TooMany => 13,
+        });
+    }
+}

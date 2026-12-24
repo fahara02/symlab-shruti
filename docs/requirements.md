@@ -26,6 +26,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-HALT-001 | A failing recogniser, placer or reader of live words becomes an entry in the step's failures; the step completes. |
 | REQ-HALT-002 | Phrases are written even when every placement fails or is refused. |
 | REQ-HALT-003 | When the last placement failed, timed out or was refused, a stopping dictation asks for one more before it finishes, once. |
+| REQ-HALT-004 | A placement refused as a whole is asked for once more, and the wish says why; after a second refusal the core itself puts every word no item holds "not placed", in a placement event followed by an event with the reason, so the words stand in the board and the journal. |
 
 ## 4 Atomic
 | Id | Requirement |
@@ -126,3 +127,12 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | Id | Requirement |
 |---|---|
 | REQ-SIM-001 | Seeded whole dictations with every fault of the world keep all checks at every step; a failing seed is printed and runs again alone. |
+
+# Requirements of shruti-place
+
+| Id | Requirement |
+|---|---|
+| REQ-PLACE-001 | The rule placer sends a sentence that is nothing but a field's heading to "not placed" and the words after it to that field; otherwise a sentence goes to the field whose terms it holds most (a tie to the first on the page), else to the cursor's field to confirm, else "not placed". |
+| REQ-PLACE-002 | A model's value becomes spans of heard words, found whole and in spoken order; a value not heard is dropped and counted, never written; words no value took are shown as not placed. |
+| REQ-PLACE-003 | A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once. |
+| REQ-PLACE-004 | The core takes every proposal of the rule placer: no refusal and no word left out. |

@@ -465,8 +465,19 @@ fn typed_answer_text_is_the_persons_and_never_placed() {
         }])],
     });
     assert_eq!(refusal(&step), Some(PlacementFault::PersonsWords));
+    let retry = run
+        .place
+        .clone()
+        .expect("a refused placement is asked once more");
+    assert_eq!(retry.refused, Some(PlacementFault::PersonsWords));
     run.step(&Command::Undo { part: None });
-    let wish = run.place.clone().expect("the undo asks for a placement");
+    let step = run.place_all();
+    assert_eq!(
+        refusal(&step),
+        Some(PlacementFault::Stale),
+        "the retry predates the undo"
+    );
+    let wish = run.place.clone().expect("a fresh placement is asked for");
     let step = run.answer_place(
         wish.id,
         Proposal {

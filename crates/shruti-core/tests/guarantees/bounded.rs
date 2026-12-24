@@ -249,12 +249,23 @@ fn a_frame_over_the_sound_limit_is_refused_changes_nothing_and_can_be_sent_again
         "sound already held needs no room"
     );
     let step = run.cut(200, (0, 0), 5 * 1_600);
+    let wish = hears(&step);
+    assert_eq!(wish.len(), 1, "part 0 is being heard");
     assert_eq!(
-        hears(&step).len(),
-        1,
-        "part 0 is heard and its room given back"
+        run.dictation.kept_sound(),
+        limit,
+        "its room is held while it is heard"
     );
-    assert_eq!(run.dictation.kept_sound(), Samples(5 * 1_600));
+    let before = run.snapshot();
+    let step = run.frame(200, (2, 200_000), (1_600, 3_200));
+    assert_eq!(step.answer, over("kept_sound_ms_max"), "still no room");
+    assert_eq!(run.snapshot(), before);
+    run.hear(200, wish[0].id, "the left");
+    assert_eq!(
+        run.dictation.kept_sound(),
+        Samples(5 * 1_600),
+        "heard: room given back"
+    );
     let step = run.frame(200, (2, 200_000), (1_600, 3_200));
     assert_eq!(
         step.answer,
@@ -597,7 +608,13 @@ fn events_run(seed: u64) -> bool {
             refused |= step.answer == over("events_max");
             pending.extend(step.wishes.iter().cloned());
         }
+        let mut answered = 0;
         while let Some(wish) = pending.pop() {
+            answered += 1;
+            assert!(
+                answered < 1_000,
+                "{label}: the core keeps making wishes: {wish:?}"
+            );
             let step = match wish {
                 Wish::Hear(hear) => {
                     let text = if hear.second {
@@ -670,14 +687,14 @@ fn events_never_pass_their_limit_whatever_is_said() {
     assert!(refused > 0, "the limit was reached and named");
 }
 
-/// A dictation with the phrase "the left side no" of part 0 and the placement wish for it.
+/// A dictation with the phrase "the small round dust" of part 0 and the placement wish for it.
 fn phrase_and_placement(label: &str, change: impl FnOnce(&mut SettingsDraft)) -> (Run, WishId) {
     let mut run = Run::new(label, |draft| {
         draft.live_words = false;
         change(draft);
     });
     let wish = hears(run.speak(100, 0, SECOND).last().unwrap());
-    let step = run.hear(200, wish[0].id, "the left side no");
+    let step = run.hear(200, wish[0].id, "the small round dust");
     (run, places(&step)[0].id)
 }
 

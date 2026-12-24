@@ -1196,6 +1196,7 @@ fn layouts_of_any_shape_and_size_are_checked_without_panicking() {
         deep = FieldDraft {
             id: format!("group{level}"),
             fields: vec![deep],
+            holds_alone: false,
         };
     }
     let mut deep_draft = draft();

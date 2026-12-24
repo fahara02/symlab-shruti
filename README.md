@@ -116,6 +116,25 @@ EPYC 9355P (the container limited to 2 CPUs and 3 GB), Rust 1.100.1, Linux. One 
 
 MEASUREMENTS_TABLE
 
+## What the guarantees do not check
+
+The thirteen guarantees are about what the engine does with what it hears. They are not a check of what was heard.
+
+- **A recogniser's own mistakes.** If a recogniser writes a "no" that was never spoken, or leaves one out, and no
+  second hearing differs, the phrase is written as heard and the engine raises nothing. With one recogniser in noise we
+  have seen exactly that. A second hearing from a different engine catches some such mistakes; nothing catches a
+  mistake every hearing makes alike.
+- **Which words matter.** Sides, negations and numbers are decisive only because the settings list them per language.
+  A word missing from the list is compared like any other.
+- **What a field means.** A field declared to hold a decisive word alone (a side, a number with its unit on the form,
+  a yes or no) may take "no" apart from the word it negates. The engine cannot tell a negation from a side; only the
+  host knows that the field is the yes or no for that very thing.
+- **Where a placer puts words.** The engine checks that a placement uses heard words, keeps each word once, leaves
+  the person's text alone and keeps decisive words whole. It cannot know whether "left" belongs in this field or that
+  one.
+- **The host's side.** Showing questions, doubt and words not placed is the host's job; the engine only makes sure
+  they are there, in the board and in the events.
+
 ## Limits, stated openly
 
 - No engine can promise that recognition is right. Shruti makes known doubt visible; it cannot find a mistake on which

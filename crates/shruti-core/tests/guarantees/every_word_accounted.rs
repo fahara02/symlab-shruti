@@ -170,6 +170,16 @@ fn not_covered(step: &Step) -> Option<u32> {
     })
 }
 
+fn left_not_placed(step: &Step) -> Option<PlacementFault> {
+    step.events.iter().find_map(|event| {
+        if let EventKind::LeftNotPlaced { why } = event.kind {
+            Some(why)
+        } else {
+            None
+        }
+    })
+}
+
 fn placed(step: &Step) -> bool {
     step.events
         .iter()
@@ -487,6 +497,57 @@ fn words_heard_after_the_placement_was_asked_are_not_counted_as_dropped() {
         items: vec![notes(vec![span(0, 0, 3)])],
     });
     assert_eq!(not_covered(&step), Some(2));
+}
+
+// covers: REQ-HALT-004, REQ-ACC-001
+#[test]
+fn after_two_refusals_in_a_row_the_core_shows_the_left_out_words_itself() {
+    let mut run = Run::new("left not placed", |_| {});
+    run.say(0, "a b c");
+    let doubled = Proposal {
+        items: vec![notes(vec![span(0, 0, 2)]), notes(vec![span(0, 1, 3)])],
+    };
+    let first = run.place(doubled.clone());
+    assert_eq!(refusal(&first), Some(PlacementFault::WordTwice));
+    assert_eq!(
+        left_not_placed(&first),
+        None,
+        "the first refusal is asked again"
+    );
+    let retry = run.place.clone().expect("asked once more");
+    assert_eq!(retry.refused, Some(PlacementFault::WordTwice));
+    let second = run.place(doubled);
+    assert_eq!(refusal(&second), Some(PlacementFault::WordTwice));
+    let kinds: Vec<u8> = second.events.iter().map(|event| event.kind.tag()).collect();
+    assert_eq!(kinds, [13, 18], "a placement event, then the reason");
+    assert_eq!(left_not_placed(&second), Some(PlacementFault::WordTwice));
+    assert_eq!(
+        run.dictation.durable().left_not_placed,
+        Some(PlacementFault::WordTwice)
+    );
+    let items: Vec<Item> = run.dictation.board().items.iter().cloned().collect();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        (items[0].owner, &items[0].place),
+        (Owner::Engine, &Place::NotPlaced)
+    );
+    assert_eq!(items[0].text.as_str(), "a b c");
+    let tally = run.tally();
+    assert_eq!((tally.shown_not_placed, tally.not_placed), (3, 0));
+    // A later good placement replaces the core's items.
+    run.say(1, "d e");
+    let step = run.place_all();
+    assert_eq!(refusal(&step), None);
+    assert!(placed(&step));
+    assert!(
+        run.dictation.board().items.get(items[0].id).is_none(),
+        "replaced"
+    );
+    let tally = run.tally();
+    assert_eq!(
+        (tally.in_fields, tally.shown_not_placed, tally.not_placed),
+        (5, 0, 0)
+    );
 }
 
 // covers: REQ-ACC-001
@@ -862,8 +923,33 @@ fn seeded_placement(run: &mut Run, rng: &mut Rng) {
     let known = run.known.clone();
     let step = run.place(proposal);
     if refusal(&step).is_some() {
-        assert_eq!(run.dictation.board().items, before, "{label}: refused");
         assert_eq!(not_covered(&step), None, "{label}");
+        if left_not_placed(&step).is_none() {
+            assert_eq!(run.dictation.board().items, before, "{label}: refused");
+            return;
+        }
+        // The second refusal in a row: the core shows every left-out word itself.
+        let board = run.dictation.board();
+        for item in before.iter() {
+            assert_eq!(
+                board.items.get(item.id),
+                Some(item),
+                "{label}: an item moved"
+            );
+        }
+        for item in board
+            .items
+            .iter()
+            .filter(|item| before.get(item.id).is_none())
+        {
+            assert_eq!(item.owner, Owner::Engine, "{label}");
+            assert_eq!(item.place, Place::NotPlaced, "{label}");
+        }
+        assert_eq!(
+            run.tally().not_placed,
+            0,
+            "{label}: a left-out word is not shown"
+        );
         return;
     }
     let count = uncovered(run.dictation.board(), &known);
@@ -933,7 +1019,8 @@ fn seeded_placements_undos_edits_and_answers_keep_every_word_accounted() {
 }
 
 // Deliberate break: in crates/shruti-core/src/placement/validate.rs, `claim_word`, stop refusing
-// a word claimed twice (`if !seen.placed.insert(key) && false {`). A doubled word then passes
-// the check, the core's own tally finds it held twice and the step ends in an internal fault.
+// a word claimed twice (`if seen.placed.insert(key, seen.item).is_some() && false {`). A doubled
+// word then passes the check, the core's own tally finds it held twice and the step ends in
+// an internal fault.
 // Caught by a_placement_that_doubles_a_word_in_one_item_is_refused_and_changes_nothing (and the
 // other refusal tests): the observer sees `Answer::Fault` instead of `PlacementRefused`.
