@@ -10,6 +10,8 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
+# The container files are for building an image from the repository, not part of the crate.
+exclude = ["docker/"]
 publish = true
 
 [[bin]]
@@ -23,13 +25,13 @@ default = ["ai-placers"]
 ai-placers = ["dep:shruti-place-ai"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core" }
-shruti-json = { path = "../shruti-json" }
-shruti-server = { path = "../shruti-server", features = ["file-journal"] }
-shruti-hear = { path = "../shruti-hear", features = ["http"] }
-shruti-native = { path = "../shruti-native" }
-shruti-place = { path = "../shruti-place" }
-shruti-place-ai = { path = "../shruti-place-ai", features = ["anthropic", "openai"], optional = true }
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+shruti-json = { path = "../shruti-json", version = "0.1.0" }
+shruti-server = { path = "../shruti-server", version = "0.1.0", features = ["file-journal"] }
+shruti-hear = { path = "../shruti-hear", version = "0.1.0", features = ["http"] }
+shruti-native = { path = "../shruti-native", version = "0.1.0" }
+shruti-place = { path = "../shruti-place", version = "0.1.0" }
+shruti-place-ai = { path = "../shruti-place-ai", version = "0.1.0", features = ["anthropic", "openai"], optional = true }
 # The async runtime: sockets, timers, signals, and the blocking pool the hub's calls run on.
 # MIT.
 tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }

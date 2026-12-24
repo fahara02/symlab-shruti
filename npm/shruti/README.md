@@ -12,6 +12,9 @@ still change.
 import { Dictation, checkSettings } from "@fhr-den/symlab-shruti";
 
 const now = () => Math.floor(performance.now()); // milliseconds, whole
+// Yours to supply: sound from your microphone, and a recogniser. Here, a second of quiet and a stand-in.
+const pcmFrame = new Int16Array(16000); // mono 16-bit at 16 kHz
+const recognise = async (pcm, sampleRate) => "no water seen";
 
 const settings = {
   language: "en",

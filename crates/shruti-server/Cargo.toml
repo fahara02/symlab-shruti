@@ -21,8 +21,8 @@ random-ids = ["dep:getrandom"]
 file-journal = []
 
 [dependencies]
-shruti-core = { path = "../shruti-core" }
-shruti-hear = { path = "../shruti-hear" }
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+shruti-hear = { path = "../shruti-hear", version = "0.1.0" }
 # The operating system's random source, for dictation ids nobody can guess. MIT OR Apache-2.0.
 getrandom = { version = "=0.4.4", optional = true }
 
