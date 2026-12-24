@@ -33,6 +33,7 @@ jobs:
 
   crates:
     needs: check
+    timeout-minutes: 150
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -53,7 +54,20 @@ jobs:
               echo "$crate $version is already published; skipped"
               continue
             fi
-            cargo publish -p "$crate" --locked
+            # crates.io lets a new crate name through in a burst of 5, then one every 10 minutes:
+            # when it says too many, wait and try the same crate again.
+            tries=0
+            until cargo publish -p "$crate" --locked 2>publish.err; do
+              cat publish.err >&2
+              if grep -qiE "too many|429|rate limit" publish.err && [ "$tries" -lt 8 ]; then
+                tries=$((tries + 1))
+                echo "crates.io limits new crates; waiting 11 minutes (try $tries of 8)"
+                sleep 660
+              else
+                exit 1
+              fi
+            done
+            rm -f publish.err
           done
 
   npm:
