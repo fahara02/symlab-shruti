@@ -37,23 +37,37 @@ impl Board {
     /// Withdraws a phrase's words and closes its questions. Its items are removed by the
     /// placement event that comes with the undo.
     pub fn withdraw(&mut self, part: PartNo) {
-        if let Some(text) = self.sources.get_mut(Source::Part(part)) {
-            text.set_state(
-                WordRange {
+        for source in self.sources_of(part) {
+            if let Some(text) = self.sources.get_mut(source) {
+                let all = WordRange {
                     start: 0,
                     end: text.len(),
-                },
-                WordState::Withdrawn,
-            );
+                };
+                text.set_state(all, WordState::Withdrawn);
+            }
         }
         self.questions.retain(|_, question| question.part != part);
+    }
+
+    /// The sources a phrase's undo takes out: the phrase, and the words chosen in answer to its
+    /// questions. Text the person typed in answer stays theirs.
+    #[must_use]
+    pub fn sources_of(&self, part: PartNo) -> Vec<Source> {
+        let answers = self
+            .sources
+            .iter()
+            .filter(|(_, text)| text.answers == Some(part) && !text.persons);
+        let mut sources: Vec<Source> = answers.map(|(source, _)| *source).collect();
+        sources.push(Source::Part(part));
+        sources
     }
 
     /// Items with words of this part, split by owner: the engine's, then the person's.
     #[must_use]
     pub fn items_touching(&self, part: PartNo) -> (Vec<ItemId>, Vec<ItemId>) {
+        let sources = self.sources_of(part);
         let touches = |spans: &[crate::model::words::Span]| {
-            spans.iter().any(|span| span.source == Source::Part(part))
+            spans.iter().any(|span| sources.contains(&span.source))
         };
         let touching = self.items.iter().filter(|item| touches(&item.spans));
         let (engine, person): (Vec<_>, Vec<_>) =
@@ -82,9 +96,9 @@ impl Board {
                 let chosen = question
                     .options
                     .get(usize::try_from(*index).unwrap_or(usize::MAX));
-                chosen.map(|text| SourceText::new(text, false, false))
+                chosen.map(|text| SourceText::new(text, false, false).answering(question.part))
             }
-            Reply::Typed(text) => Some(SourceText::new(text, false, true)),
+            Reply::Typed(text) => Some(SourceText::new(text, false, true).answering(question.part)),
         };
         let Some(replacement) = replacement else {
             return;

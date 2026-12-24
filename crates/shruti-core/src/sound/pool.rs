@@ -2,7 +2,7 @@
 //! frame takes blocks from it and never allocates (NASA rule 3, as adapted in CONTRIBUTING.md).
 
 /// Fixed-size blocks of samples and the list of free ones.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct BlockPool {
     samples: Vec<i16>,
     free: Vec<u32>,
@@ -83,5 +83,17 @@ impl BlockPool {
             .unwrap_or(usize::MAX)
             .saturating_mul(self.block_len);
         first..first.saturating_add(self.block_len)
+    }
+}
+
+impl std::fmt::Debug for BlockPool {
+    /// Counts only: the samples are private sound (guarantee 12).
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BlockPool")
+            .field("block_len", &self.block_len)
+            .field("block_count", &self.block_count)
+            .field("free", &self.free.len())
+            .finish()
     }
 }

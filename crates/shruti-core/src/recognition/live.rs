@@ -6,7 +6,7 @@ use crate::base::spoken::Spoken;
 use crate::model::words::words_of;
 
 /// The live words of one part.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct LiveReading {
     settled: Vec<String>,
     last: Vec<String>,
@@ -35,6 +35,17 @@ impl LiveReading {
         let moving = reading.get(moving_from..).unwrap_or(&[]).join(" ");
         self.last = reading;
         (Spoken::new(self.settled.join(" ")), Spoken::new(moving))
+    }
+}
+
+impl std::fmt::Debug for LiveReading {
+    /// Counts only: the words are private text (guarantee 12).
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LiveReading")
+            .field("settled_words", &self.settled.len())
+            .field("last_words", &self.last.len())
+            .finish()
     }
 }
 

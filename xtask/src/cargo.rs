@@ -24,7 +24,20 @@ pub fn clippy(root: &Path) -> bool {
     run(root, "clippy", &arguments)
 }
 
-/// Group 3: every test of the workspace passes.
+/// Group 3: the core builds for the browser (`wasm32-unknown-unknown`), so that a browser
+/// package can follow the same rules as the server. The target must be installed.
+pub fn wasm(root: &Path) -> bool {
+    let arguments = [
+        "build",
+        "-p",
+        "shruti-core",
+        "--target",
+        "wasm32-unknown-unknown",
+    ];
+    run(root, "wasm", &arguments)
+}
+
+/// Group 4: every test of the workspace passes.
 pub fn tests(root: &Path) -> bool {
     run(root, "tests", &["test", "--workspace"])
 }

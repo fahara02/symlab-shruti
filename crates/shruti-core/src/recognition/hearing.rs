@@ -1,6 +1,8 @@
 //! The hearing of one part: which recognisers were asked, in the order of the settings, and what
-//! they answered. A failure asks the next one; the part's budget ends every wait. Answers that
-//! come late or twice change nothing.
+//! they answered. Every recogniser gets its own time budget: a part is given up only after each
+//! one in the order was really asked and failed, timed out or was refused (or answered that it
+//! is out of service). The part's budget only bounds the wait for better or second answers once
+//! one answer is in hand. Answers that come late or twice change nothing.
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{Permille, RecogniserNo, TimeMs, WishId};
@@ -74,7 +76,7 @@ impl Hearing {
     /// How many more recognisers should be asked now.
     #[must_use]
     pub fn asks_due(&self, now: TimeMs) -> usize {
-        if self.until.has_come(now) {
+        if self.has_answer() && self.until.has_come(now) {
             return 0;
         }
         let in_hand = self.count(|state| !matches!(state, AskState::Failed));
@@ -94,7 +96,8 @@ impl Hearing {
         self.count(|state| *state == AskState::Waiting)
     }
 
-    /// True when it was set to want a second hearing and has more than one recogniser.
+    /// True when it was set to want a second hearing. With one recogniser for the language no
+    /// second hearing can come, and the phrase is shown as unchecked.
     #[must_use]
     pub fn wants_second(&self) -> bool {
         self.wanted > 1
@@ -104,7 +107,7 @@ impl Hearing {
     pub fn ask_next(&mut self, wish: WishId, until: TimeMs) -> Option<RecogniserNo> {
         let recogniser = *self.candidates.get(self.next)?;
         self.next = self.next.saturating_add(1);
-        let until = if until > self.until {
+        let until = if self.has_answer() && until > self.until {
             self.until
         } else {
             until
@@ -187,15 +190,16 @@ impl Hearing {
     }
 
     /// Why nothing was heard.
-    fn reason_for_nothing(&self, now: TimeMs) -> NotHeardReason {
+    fn reason_for_nothing(&self, _now: TimeMs) -> NotHeardReason {
         if self.candidates.is_empty() {
             return NotHeardReason::NoRecogniser;
         }
-        if self.until.has_come(now) {
-            NotHeardReason::OutOfTime
-        } else {
-            NotHeardReason::AllFailed
-        }
+        NotHeardReason::AllFailed
+    }
+
+    /// True once some recogniser's answer passed the checks.
+    fn has_answer(&self) -> bool {
+        self.count(|state| matches!(state, AskState::Heard { .. })) > 0
     }
 
     /// Asks in a state.

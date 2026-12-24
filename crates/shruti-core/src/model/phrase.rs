@@ -63,10 +63,8 @@ pub struct Phrase {
 pub enum NotHeardReason {
     /// No recogniser serves the part's language.
     NoRecogniser,
-    /// Every recogniser failed or was refused.
+    /// Every recogniser in the order was asked and failed, timed out or was refused.
     AllFailed,
-    /// The part's time budget ran out.
-    OutOfTime,
     /// More sound was missing than a part may lack.
     TooManyGaps,
 }
@@ -132,7 +130,6 @@ impl Encode for NotHeardReason {
         out.tag(match self {
             NotHeardReason::NoRecogniser => 1,
             NotHeardReason::AllFailed => 2,
-            NotHeardReason::OutOfTime => 3,
             NotHeardReason::TooManyGaps => 4,
         });
     }

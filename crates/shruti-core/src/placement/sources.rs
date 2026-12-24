@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::base::spoken::Spoken;
-use crate::base::units::AmendmentNo;
+use crate::base::units::{AmendmentNo, PartNo};
 use crate::model::words::{Source, WordRange, words_of};
 
 /// What became of a heard word.
@@ -21,23 +21,25 @@ pub enum WordState {
 /// The words of one source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceText {
-    /// The words, in order.
-    pub words: Vec<String>,
+    /// The words, in order. Private: `Debug` shows their lengths only.
+    pub words: Vec<Spoken>,
     /// What became of each.
     pub states: Vec<WordState>,
     /// Its words are in doubt: provisional, low confidence or unchecked.
     pub doubtful: bool,
     /// Typed by the person: theirs, never placed by the engine.
     pub persons: bool,
+    /// For an amendment: the part whose question it answers. It goes when that phrase is undone.
+    pub answers: Option<PartNo>,
 }
 
 impl SourceText {
     /// The words of a text, all live.
     #[must_use]
     pub fn new(text: &Spoken, doubtful: bool, persons: bool) -> SourceText {
-        let words: Vec<String> = words_of(text.as_str())
+        let words: Vec<Spoken> = words_of(text.as_str())
             .into_iter()
-            .map(str::to_owned)
+            .map(|word| Spoken::new(word.to_owned()))
             .collect();
         let states = vec![WordState::Live; words.len()];
         SourceText {
@@ -45,7 +47,15 @@ impl SourceText {
             states,
             doubtful,
             persons,
+            answers: None,
         }
+    }
+
+    /// The same words, as the answer to a question about a part.
+    #[must_use]
+    pub fn answering(mut self, part: PartNo) -> SourceText {
+        self.answers = Some(part);
+        self
     }
 
     /// The number of words.
@@ -124,7 +134,7 @@ impl Sources {
             let text = self.texts.get(&span.source)?;
             let start = usize::try_from(span.words.start).ok()?;
             let end = usize::try_from(span.words.end).ok()?;
-            pieces.extend(text.words.get(start..end)?.iter().map(String::as_str));
+            pieces.extend(text.words.get(start..end)?.iter().map(Spoken::as_str));
         }
         Some(pieces.join(" "))
     }

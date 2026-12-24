@@ -27,6 +27,7 @@ pub struct Dictation {
     settings: Arc<Settings>,
     log: Vec<Event>,
     broken: Option<InternalFault>,
+    armed: Option<&'static str>,
 }
 
 impl Dictation {
@@ -41,6 +42,7 @@ impl Dictation {
             settings,
             log: Vec::new(),
             broken: None,
+            armed: None,
         };
         let kind = EventKind::Started(Box::new((*dictation.settings).clone()));
         let step = dictation.run(at, |stepper| stepper.emit(kind));
@@ -49,29 +51,38 @@ impl Dictation {
 
     /// Rebuilds a dictation from its events after a crash. The client then sends again the
     /// sound of every part not committed, as the step's notes say.
+    ///
+    /// The journal is checked as it is replayed, and its word accounting after it: a journal
+    /// that breaks a rule is refused. A finished dictation is rebuilt finished, with no new
+    /// event. Words not placed yet are placed again: a placement under way was lost.
     pub fn rebuild(events: Vec<Event>, at: TimeMs) -> Result<(Dictation, Step), InternalFault> {
         let durable = Durable::replay(&events)?;
+        let _tally = tally(&durable.board)?;
         let settings = durable.settings.clone().ok_or(InternalFault {
             rule: "started-first",
         })?;
         let work = Work::new(SoundStore::new(&settings));
+        let finished = durable.finished;
         let mut dictation = Dictation {
             durable,
             work,
             settings,
             log: events,
             broken: None,
+            armed: None,
         };
+        if finished {
+            return Ok((dictation, Step::new(Answer::AlreadyHad)));
+        }
         let epoch = Epoch(dictation.durable.epoch.0.saturating_add(1));
         let step = dictation.run(at, |stepper| {
             stepper.emit(EventKind::Rebuilt { epoch });
-            if !stepper.durable.finished {
-                let part = stepper.durable.next_commit;
-                stepper.note(Note::SendAgainFrom {
-                    part,
-                    offset: Samples(0),
-                });
-            }
+            let part = stepper.durable.next_commit;
+            stepper.note(Note::SendAgainFrom {
+                part,
+                offset: Samples(0),
+            });
+            stepper.work.place_needed = stepper.durable.board.sources.iter().next().is_some();
         });
         Ok((dictation, step))
     }
@@ -103,7 +114,8 @@ impl Dictation {
         command(&mut stepper);
         stepper.advance();
         let (step, fault) = (stepper.step, stepper.fault);
-        let fault = fault.or_else(|| self.check_after(&step));
+        let armed = self.armed.take().map(|rule| InternalFault { rule });
+        let fault = fault.or(armed).or_else(|| self.check_after(&step));
         match fault {
             None => {
                 self.log.extend(step.events.iter().cloned());
@@ -126,6 +138,14 @@ impl Dictation {
         self.durable = Durable::replay(&self.log).unwrap_or_default();
         self.broken = Some(fault);
         Step::new(Answer::Fault(fault))
+    }
+
+    /// A test hook: the next step does its work and then breaks a rule named `rule`, so that
+    /// the roll-back to the last good state can be shown. Nothing outside the core can make a
+    /// step break a rule; a host never calls this.
+    #[doc(hidden)]
+    pub fn arm_fault_for_tests(&mut self, rule: &'static str) {
+        self.armed = Some(rule);
     }
 
     /// Every event so far.

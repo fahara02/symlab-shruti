@@ -82,12 +82,23 @@ impl Observer {
                     !fallback || phrase.doubt.provisional,
                     "{label}: fallback text not provisional"
                 );
+                let language = settings
+                    .language(&phrase.language)
+                    .expect("phrase language");
+                let letters: Vec<Script> = phrase
+                    .text
+                    .as_str()
+                    .chars()
+                    .filter_map(Script::of)
+                    .collect();
+                let foreign = letters
+                    .iter()
+                    .filter(|script| !language.allows(**script))
+                    .count();
                 assert!(
-                    !phrase
-                        .text
-                        .as_str()
-                        .chars()
-                        .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+                    !language
+                        .foreign_share()
+                        .is_exceeded_by(foreign as u64, letters.len() as u64),
                     "{label}: a foreign answer became a phrase"
                 );
             }

@@ -2,6 +2,7 @@
 //! where they differ in a decisive word (a side, a negation, a number), the person is asked
 //! (guarantee 10). Repeated words are compared as they stand: people do say "no no".
 
+use crate::base::spoken::Spoken;
 use crate::model::language::{Language, normal_form};
 use crate::model::question::QuestionKind;
 use crate::model::words::{WordRange, words_of};
@@ -14,7 +15,7 @@ pub struct Dispute {
     /// The words of the first hearing; empty when only the second has words here.
     pub words: WordRange,
     /// What the second hearing wrote here.
-    pub second: String,
+    pub second: Spoken,
 }
 
 /// A stretch where the hearings differ: words of the first, words of the second.
@@ -39,7 +40,7 @@ pub fn disputes(first: &str, second: &str, language: &Language) -> Vec<Dispute> 
         .map(|(mine, theirs)| Dispute {
             kind: kind_of(mine, theirs),
             words: mine,
-            second: slice(&second_words, theirs).join(" "),
+            second: Spoken::new(slice(&second_words, theirs).join(" ")),
         })
         .collect()
 }
@@ -213,7 +214,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, QuestionKind::HeardDifferently);
         assert_eq!((found[0].words.start, found[0].words.end), (3, 4));
-        assert_eq!(found[0].second, "right");
+        assert_eq!(found[0].second.as_str(), "right");
     }
 
     #[test]

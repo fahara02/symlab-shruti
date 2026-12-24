@@ -59,10 +59,7 @@ impl Stepper<'_> {
             if u64::from(asked) >= limit {
                 break;
             }
-            let options = vec![
-                self.words_of(part, dispute.words),
-                crate::base::spoken::Spoken::new(dispute.second),
-            ];
+            let options = vec![self.words_of(part, dispute.words), dispute.second];
             let id = QuestionId(asked);
             let question = Question {
                 id,

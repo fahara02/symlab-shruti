@@ -14,7 +14,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 ## 2 Always keeps working
 | Id | Requirement |
 |---|---|
-| REQ-WORK-001 | A recogniser that never answers is given up at its budget, and the next one in the order is asked. |
+| REQ-WORK-001 | Every recogniser in the order has a time budget of its own. One that never answers is given up at its budget and the next one is asked; a part is given up only after each recogniser in the order was asked and failed, timed out or was refused. The part budget bounds only the wait for a better or second answer once one answer is in hand. |
 | REQ-WORK-002 | After any fault of a recogniser, placer or reader of live words, the next part is heard normally. |
 | REQ-WORK-003 | A moment earlier than the last counts as the last; a jump forward ends every wait that is due. |
 | REQ-WORK-004 | A stopped dictation finishes within its budgets, whatever the world does or fails to do. |
@@ -30,7 +30,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 |---|---|
 | REQ-ATOM-001 | A placement wrong in any one item changes nothing. |
 | REQ-ATOM-002 | A phrase and the questions it raises are committed in one step. |
-| REQ-ATOM-003 | When a rule of the core breaks, nothing of that step is committed; the dictation returns to its last good state and answers every later command with the fault. |
+| REQ-ATOM-003 | When a rule of the core breaks, nothing of that step is committed; the dictation returns to its last good state and answers every later command with the fault. A journal that breaks a rule, word accounting included, is refused by the rebuild. |
 
 ## 5 Idempotent
 | Id | Requirement |
@@ -39,6 +39,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-IDEM-002 | A committed part is never heard again, also after a rebuild. |
 | REQ-IDEM-003 | A late, doubled or unknown answer to a wish changes nothing. |
 | REQ-IDEM-004 | Wish ids carry the rebuild's number, so an answer to a wish made before a crash is never taken. |
+| REQ-IDEM-005 | A finished dictation rebuilds finished, with no new event; after any other rebuild, words not placed are placed again. |
 
 ## 6 One step at a time
 | Id | Requirement |
@@ -54,7 +55,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 |---|---|
 | REQ-ACC-001 | After every step each heard word is in exactly one place: a field, not placed, an open question, the person's, withdrawn or replaced. |
 | REQ-ACC-002 | A placement that drops words is taken, the dropped words are not placed and their number is reported; one that doubles or overlaps words is refused. |
-| REQ-ACC-003 | An undo takes its phrase's words out and puts words of other phrases in the removed items back to "not placed". |
+| REQ-ACC-003 | An undo takes its phrase's words out, and the words chosen in answer to its questions; words of other phrases in the removed items go back to "not placed". |
 
 ## 8 No word of its own
 | Id | Requirement |
@@ -92,7 +93,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | Id | Requirement |
 |---|---|
 | REQ-PRIV-001 | `Debug` of heard text, sound clips and frames shows lengths, never content. |
-| REQ-PRIV-002 | Heard words never appear in the `Debug` form of steps, answers, refusals, failures, faults or settings problems. |
+| REQ-PRIV-002 | Heard words and sound never appear in the `Debug` form of steps, answers, refusals, failures, faults, settings problems, or of the dictation, its board and its durable state. |
 | REQ-PRIV-003 | A part's sound is released once it is heard; a finished dictation holds no sound. |
 
 ## 13 Same in, same out

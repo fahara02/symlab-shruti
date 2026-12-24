@@ -47,7 +47,11 @@ fn main() -> ExitCode {
 
 /// Runs the whole code standard in order and stops at the first group that fails.
 fn check(root: &Path) -> bool {
-    cargo::format_check(root) && cargo::clippy(root) && cargo::tests(root) && standard::check(root)
+    cargo::format_check(root)
+        && cargo::clippy(root)
+        && cargo::wasm(root)
+        && cargo::tests(root)
+        && standard::check(root)
 }
 
 /// The workspace folder: the parent of this tool's own folder.
