@@ -91,3 +91,13 @@ test("readiness lines and the history read in plain words", async () => {
     "Asked: “left” or “right”? (two of three hearings say “right”)",
   );
 });
+
+test("a slip settled in the same place reads as confirmed, not as a repeat", async () => {
+  const { historyLines } = await import("../src/ui/sign.js");
+  const place = { kind: "field", field: "side", row: 0 };
+  const lines = historyLines([
+    { kind: "placed", seq: 1, at: 100, item: 3, place, text: "right", certainty: "toConfirm", new: true },
+    { kind: "placed", seq: 2, at: 900, item: 3, place, text: "right", certainty: "certain", new: false },
+  ]).map((entry) => entry.line);
+  assert.deepEqual(lines, ["“right” went to side, to confirm.", "“right” in side is confirmed now."]);
+});

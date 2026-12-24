@@ -81,6 +81,26 @@ export function historyLine(entry) {
 export function showHistory(entries) {
   const list = byId("history");
   list.replaceChildren(
-    ...entries.map((entry) => el("li", {}, el("span", { class: "at", text: `${(entry.at / 1000).toFixed(1)} s` }), ` ${historyLine(entry)}`)),
+    ...historyLines(entries).map(({ at, line }) => el("li", {}, el("span", { class: "at", text: `${(at / 1000).toFixed(1)} s` }), ` ${line}`)),
   );
+}
+
+/**
+ * The history in plain words. An item placed again in the same place only to settle it reads as "confirmed now",
+ * so a settled slip does not look like a repeat of the line before.
+ */
+export function historyLines(entries) {
+  const seen = new Map();
+  return entries.map((entry) => {
+    let line = historyLine(entry);
+    if (entry.kind === "placed") {
+      const before = seen.get(entry.item);
+      const samePlace = before && JSON.stringify(before.place) === JSON.stringify(entry.place);
+      if (!entry.new && samePlace && before.certainty === "toConfirm" && entry.certainty === "certain") {
+        line = `“${entry.text}” in ${placeText(entry.place)} is confirmed now.`;
+      }
+      seen.set(entry.item, { place: entry.place, certainty: entry.certainty });
+    }
+    return { at: entry.at, line };
+  });
 }
