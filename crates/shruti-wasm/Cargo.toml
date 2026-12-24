@@ -1,0 +1,26 @@
+[package]
+name = "shruti-wasm"
+description = "WebAssembly bindings of shruti-core: a dictation driven by JSON from JavaScript."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+shruti-core = { path = "../shruti-core" }
+# The bridge to JavaScript: exports, strings, typed arrays and thrown errors.
+wasm-bindgen = "=0.2.130"
+# JSON values in and out; written by hand per type, no derives on the core's types.
+serde_json = "=1.0.157"
+
+[package.metadata.wasm-pack.profile.release]
+# wasm-pack fetches binaryen's wasm-opt into its cache; -Oz trades build time for a smaller file.
+wasm-opt = ["-Oz"]
+
+[lints]
+workspace = true

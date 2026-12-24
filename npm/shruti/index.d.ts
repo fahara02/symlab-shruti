@@ -1,0 +1,565 @@
+// Type declarations of @fhr-den/symlab-shruti, written by hand. They mirror the JSON shapes of
+// the Rust crate shruti-wasm; docs/javascript.md of the repository describes each one.
+//
+// Conventions: keys are camelCase; an enum whose variants carry data is an object with a `kind`
+// tag; an enum whose variants carry nothing is a string. Every number is a whole number from 0
+// to Number.MAX_SAFE_INTEGER; a key whose value may be absent holds `null` in output and may be
+// left out or `null` in input.
+
+// ---------------------------------------------------------------------------------------------
+// Settings (input)
+
+/** A writing system an answer may use. */
+export type Script =
+  | "latin"
+  | "bengali"
+  | "devanagari"
+  | "arabic"
+  | "cyrillic"
+  | "greek"
+  | "han"
+  | "other";
+
+/** A language as the host writes it. */
+export interface LanguageDraft {
+  /** The code, such as "en". */
+  code: string;
+  /** Scripts an answer in this language may be written in. */
+  scripts: Script[];
+  /** Words recognisers should expect. Default: none. */
+  words?: string[];
+  /** Words whose change alters the meaning: sides, negations, units. Default: none. */
+  decisive?: string[];
+  /** Whether every word holding a digit is decisive. Default: true. */
+  digitsAreDecisive?: boolean;
+  /** Share of foreign letters above which an answer is refused, in thousandths. */
+  foreignSharePermille?: number;
+  /** Phrases recognisers write over silence; an answer that is only one of them is refused. */
+  phantoms?: string[];
+  /** Number words and their values, for the "number" rule. Default: none. */
+  numberWords?: { word: string; value: number }[];
+  /** Words that may stand inside a spoken number and add nothing, such as "and". */
+  numberJoiners?: string[];
+  /** Unit words and how they are written, for the "unit" rule. Default: none. */
+  units?: { word: string; written: string }[];
+  /** Words that start the decimal part of a spoken number, such as "point". */
+  decimalPoints?: string[];
+  /** Phrases that are commands when said on their own, such as "scratch that". */
+  commands?: { phrase: string; command: VoiceCommand }[];
+  /** Groups of words that mean the same when two hearings are compared. Default: none. */
+  equivalents?: string[][];
+}
+
+/** A recogniser as the host writes it. */
+export interface RecogniserDraft {
+  /** The host's name for it. */
+  name: string;
+  /** Language codes it serves; empty or left out: all. */
+  languages?: string[];
+  /** Time it has to answer; left out or null: the default. */
+  answerBudgetMs?: number | null;
+  /** Its text is a fallback's, shown as provisional. Default: false. */
+  fallback?: boolean;
+}
+
+/** A field. A field with fields of its own is a group whose fields repeat in rows. */
+export interface FieldDraft {
+  /** The field's id, unique in the layout. */
+  id: string;
+  /** The fields of a group. Default: none (a plain field). */
+  fields?: FieldDraft[];
+  /** The field takes a decisive word by itself. Default: false. */
+  holdsAlone?: boolean;
+}
+
+/** Limits; each one left out keeps its default (see docs/javascript.md for the list). */
+export interface LimitsDraft {
+  keptSoundMsMax?: number;
+  partMsMax?: number;
+  partBudgetMs?: number;
+  partWaitMs?: number;
+  liveFirstMs?: number;
+  liveEveryMs?: number;
+  liveBudgetMs?: number;
+  placeBudgetMs?: number;
+  openPartsMax?: number;
+  parallelHearingsMax?: number;
+  partsMax?: number;
+  answerCharsMax?: number;
+  wordsPerSecondMax?: number;
+  wordsExtraMax?: number;
+  partWordsMax?: number;
+  repeatsMax?: number;
+  itemsMax?: number;
+  itemSpansMax?: number;
+  questionsMax?: number;
+  eventsMax?: number;
+  partGapsMax?: number;
+  soundBlockMs?: number;
+}
+
+/** Settings as the host writes them. Unknown keys are refused. */
+export interface SettingsDraft {
+  /** Samples per second of mono 16-bit sound. Default: 16000. */
+  sampleRateHz?: number;
+  /** The client keeps its sound and sends missing ranges again. Default: false. */
+  keepsSound?: boolean;
+  /** The code of the language the dictation starts in. */
+  language: string;
+  languages: LanguageDraft[];
+  /** Recognisers in order of preference. */
+  recognisers: RecogniserDraft[];
+  layout?: { fields?: FieldDraft[] };
+  limits?: LimitsDraft;
+  /** Each part is heard a second time by another recogniser. Default: false. */
+  secondHearing?: boolean;
+  /** Live words are read while a part is spoken. Default: true. */
+  liveWords?: boolean;
+  /** Placements are asked for. Default: true. */
+  placement?: boolean;
+  /** Confidence below which a phrase is low, in thousandths. */
+  lowConfidencePermille?: number;
+}
+
+/** A problem `checkSettings` found. `message` is readable; the other keys are its data. */
+export type SettingsProblem =
+  | { kind: "outOfRange"; name: string; value: number; message: string }
+  | { kind: "inconsistent"; rule: string; message: string }
+  | { kind: "tooMany"; what: string; max: number; message: string }
+  | { kind: "badName"; what: string; message: string }
+  | { kind: "duplicate"; what: string; position: number; message: string }
+  | { kind: "unknown"; what: string; position: number; message: string }
+  | { kind: "missing"; what: string; message: string }
+  | { kind: "tooDeep"; position: number; message: string };
+
+// ---------------------------------------------------------------------------------------------
+// Shapes used both ways
+
+/** The id of a wish. */
+export interface WishId {
+  epoch: number;
+  number: number;
+}
+
+/** Where heard words come from: a part's phrase, or an amendment made by answering. */
+export type Source = { kind: "part"; part: number } | { kind: "amendment"; amendment: number };
+
+/** Words from `start` up to, not including, `end`. */
+export interface WordRange {
+  start: number;
+  end: number;
+}
+
+/** A run of heard words. */
+export interface Span {
+  source: Source;
+  words: WordRange;
+}
+
+/** Where an item goes. `row` is 0 for a plain field and from 1 in a group's field. */
+export type Place = { kind: "field"; field: string; row: number } | { kind: "notPlaced" };
+
+export type Certainty = "certain" | "toConfirm";
+
+/** The person's reply to a question. `option` 0 keeps the words as first heard. */
+export type Reply =
+  | { kind: "choose"; option: number }
+  | { kind: "typed"; text: string }
+  | { kind: "dismiss" };
+
+/** A command spoken as a phrase of its own. */
+export type VoiceCommand = "undoLast";
+
+/** A rule of the engine that writes heard words another way. */
+export type Rule = "number" | "unit";
+
+/** The person's cursor. */
+export interface Focus {
+  field: string | null;
+  row: number;
+  only: boolean;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Commands (input)
+
+export type WishFailed = "error" | "refused" | "unavailable";
+
+/** An item a placer proposes: spans, never text. */
+export interface ProposedItem {
+  /** An engine's item to keep under this id; left out or null: a new one. */
+  keep?: number | null;
+  place: Place;
+  /** Default: "certain". */
+  certainty?: Certainty;
+  spans: Span[];
+}
+
+/** A rule a placer asks for: for `span`, inside the item at position `item` of the proposal. */
+export interface ProposedForm {
+  item: number;
+  rule: Rule;
+  span: Span;
+}
+
+/** The answer to a wish. */
+export type WishAnswer =
+  | { kind: "heard"; text: string; confidence?: number | null }
+  | {
+      kind: "heardTimed";
+      text: string;
+      confidence?: number | null;
+      /** When each word was said, one per word, in milliseconds from the part's start. */
+      times: { startMs: number; endMs: number }[];
+    }
+  | { kind: "live"; text: string }
+  | { kind: "placed"; items: ProposedItem[]; forms?: ProposedForm[] }
+  | { kind: "failed"; why: WishFailed };
+
+/** One command. Unknown keys are refused. */
+export type Command =
+  | { kind: "sound"; part: number; partStart: number; offset: number; pcm: number[] }
+  | { kind: "cut"; part: number; partStart: number; length: number }
+  | { kind: "discard"; part: number }
+  | { kind: "pause" }
+  | { kind: "unpause" }
+  | { kind: "language"; code: string }
+  | { kind: "focus"; field?: string | null; row?: number; only?: boolean }
+  | { kind: "undo"; part?: number | null }
+  | { kind: "answer"; question: number; reply: Reply }
+  | { kind: "edited"; items: number[] }
+  | { kind: "stop"; nextPart: number }
+  | { kind: "tick" }
+  | { kind: "result"; wish: WishId; answer: WishAnswer };
+
+// ---------------------------------------------------------------------------------------------
+// Steps (output)
+
+export type Ignored = "unknownWish" | "lateAnswer" | "wrongKind";
+
+export type Refused =
+  | { kind: "finished" }
+  | { kind: "stopping" }
+  | { kind: "paused" }
+  | { kind: "gap"; expected: number }
+  | { kind: "pastCut" }
+  | { kind: "overLimit"; limit: string }
+  | { kind: "conflict"; rule: string }
+  | { kind: "unknownPart" }
+  | { kind: "unknownQuestion" }
+  | { kind: "unknownLanguage" }
+  | { kind: "unknownField" }
+  | { kind: "nothingToUndo" };
+
+/** The answer to a command. */
+export type Answer =
+  | { kind: "taken" }
+  | { kind: "alreadyHad" }
+  | { kind: "ignored"; why: Ignored }
+  | { kind: "refused"; why: Refused }
+  | { kind: "fault"; rule: string };
+
+export type PlacementFault =
+  | "stale"
+  | "unknownField"
+  | "badRow"
+  | "emptySpan"
+  | "spanOutOfRange"
+  | "sourceGone"
+  | "wordTwice"
+  | "splitsDecisive"
+  | "personsWords"
+  | "unknownItem"
+  | "personsItem"
+  | "keptTwice"
+  | "tooMany"
+  | "formOutsideItem"
+  | "ruleDoesNotApply";
+
+/** Hear a part. Its sound: `dictation.wishSound(id)`, `samples` long. */
+export interface HearWish {
+  kind: "hear";
+  id: WishId;
+  part: number;
+  recogniser: number;
+  language: string;
+  words: string[];
+  sampleRate: number;
+  samples: number;
+  until: number;
+  second: boolean;
+  /**
+   * The same for the same part, recogniser, language and sound, also after a rebuild: a key
+   * for providers that take one for repeated requests. A 64-bit number, as decimal text.
+   */
+  requestKey: string;
+}
+
+/** Read the live words of an open part. Its sound: `dictation.wishSound(id)`. */
+export interface ReadLiveWish {
+  kind: "readLive";
+  id: WishId;
+  part: number;
+  language: string;
+  sampleRate: number;
+  samples: number;
+  until: number;
+}
+
+/** Place the whole dictation again; read `dictation.board()` to do it. */
+export interface PlaceWish {
+  kind: "place";
+  id: WishId;
+  ownerRevision: number;
+  until: number;
+  refused: PlacementFault | null;
+}
+
+/** The core no longer waits for this wish. */
+export interface ForgetWish {
+  kind: "forget";
+  id: WishId;
+}
+
+export type Wish = HearWish | ReadLiveWish | PlaceWish | ForgetWish;
+
+export interface LiveWords {
+  part: number;
+  settled: string;
+  moving: string;
+}
+
+export type Note =
+  | { kind: "cutByEngine"; part: number; length: number }
+  | { kind: "sendAgainFrom"; part: number; offset: number };
+
+export type AnswerFault =
+  | "tooLong"
+  | "tooManyWords"
+  | "foreignScript"
+  | "controlCharacters"
+  | "badTimes"
+  | "phantom"
+  | "repeats";
+
+export type Failure =
+  | { kind: "hearingFailed"; part: number; recogniser: number; why: WishFailed }
+  | { kind: "answerRefused"; part: number; recogniser: number; why: AnswerFault }
+  | { kind: "hearingTimedOut"; part: number; recogniser: number }
+  | { kind: "liveFailed"; part: number }
+  | { kind: "placementRefused"; why: PlacementFault }
+  | { kind: "placementFailed"; wish: WishId }
+  | { kind: "wordsNotCovered"; count: number };
+
+/** Everything one command caused. */
+export interface Step {
+  answer: Answer;
+  events: Event[];
+  wishes: Wish[];
+  live: LiveWords[];
+  notes: Note[];
+  failures: Failure[];
+  /** When to send a `tick`; null: nothing waits. */
+  nextDeadline: number | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events (output)
+
+export interface Gap {
+  from: number;
+  to: number;
+}
+
+export interface Doubt {
+  provisional: boolean;
+  lowConfidence: boolean;
+  unchecked: boolean;
+  disputed: boolean;
+  unasked: boolean;
+}
+
+export interface Phrase {
+  part: number;
+  start: number;
+  length: number;
+  text: string;
+  language: string;
+  recogniser: number;
+  confidence: number | null;
+  doubt: Doubt;
+  gaps: Gap[];
+  /** Where each word was said on the dictation's clock; empty without word times. */
+  times: Gap[];
+}
+
+export interface NotHeard {
+  part: number;
+  start: number;
+  length: number;
+  reason: "noRecogniser" | "allFailed" | "tooManyGaps";
+  gaps: Gap[];
+}
+
+/** Parts `part` to `last` that never arrived. */
+export interface Missing {
+  part: number;
+  last: number;
+  from: number;
+  to: number | null;
+}
+
+/** Words an item writes by a rule: the rule, the heard words, and what the rule wrote. */
+export interface Form {
+  rule: Rule;
+  span: Span;
+  written: string;
+}
+
+export interface Item {
+  id: number;
+  owner: "engine" | "person";
+  place: Place;
+  certainty: Certainty;
+  spans: Span[];
+  /** The words of its spans joined by one space, with what its forms wrote in their place. */
+  text: string;
+  disputes: number[];
+  forms: Form[];
+}
+
+export type Change =
+  | { kind: "added"; item: Item }
+  | { kind: "replaced"; item: Item }
+  | { kind: "removed"; id: number };
+
+export interface Placement {
+  revision: number;
+  changes: Change[];
+}
+
+export interface Question {
+  id: number;
+  kind: "heardDifferently" | "heardOnce";
+  part: number;
+  words: WordRange;
+  options: string[];
+}
+
+/** Checked settings as the `started` event shows them. */
+export interface CheckedSettings {
+  sampleRateHz: number;
+  keepsSound: boolean;
+  language: string;
+  recognisers: { name: string; languages: string[]; answerBudgetMs: number; fallback: boolean }[];
+  fieldCount: number;
+  limits: Required<LimitsDraft>;
+  secondHearing: boolean;
+  liveWords: boolean;
+  placement: boolean;
+  lowConfidencePermille: number;
+}
+
+export type EventKind =
+  | { kind: "started"; settings: CheckedSettings }
+  | { kind: "rebuilt"; epoch: number }
+  | { kind: "phrase"; phrase: Phrase }
+  | { kind: "notHeard"; notHeard: NotHeard }
+  | { kind: "discarded"; part: number }
+  | { kind: "missing"; missing: Missing }
+  | { kind: "languageSet"; from: number; code: string }
+  | { kind: "focusSet"; focus: Focus }
+  | { kind: "paused" }
+  | { kind: "unpaused" }
+  | { kind: "undone"; part: number; kept: number[] }
+  | { kind: "edited"; items: number[] }
+  | { kind: "placed"; placement: Placement }
+  | { kind: "asked"; question: Question }
+  | { kind: "answered"; question: number; reply: Reply }
+  | { kind: "stopping"; nextPart: number }
+  | { kind: "leftNotPlaced"; why: PlacementFault }
+  | { kind: "spoken"; part: number; command: VoiceCommand }
+  | { kind: "finished"; phrases: number; revision: number };
+
+/** A numbered event: its number from 1, its moment, its kind and what the kind carries. */
+export type Event = { seq: number; at: number } & EventKind;
+
+// ---------------------------------------------------------------------------------------------
+// The board (output)
+
+/** One live word in spoken order. */
+export interface ReadingWord {
+  source: Source;
+  word: number;
+  text: string;
+}
+
+export interface Board {
+  /** Every item, by id. */
+  items: Item[];
+  /** The open questions, by id. */
+  questions: Question[];
+  /** Every live word, phrase by phrase in spoken order, answers where their words stood. */
+  reading: ReadingWord[];
+  /**
+   * "Not placed" items the core would make for every run of words no item or question holds,
+   * with ids from the next free one. Not on the board yet: what a placer leaves out.
+   */
+  leftOut: Item[];
+  focus: Focus;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Functions and the class
+
+/** Settings given as an object, or as JSON text. */
+export type SettingsInput = SettingsDraft | string;
+
+/** A command given as an object, or as JSON text. */
+export type CommandInput = Command | string;
+
+/** A moment or a count: a whole number from 0 to Number.MAX_SAFE_INTEGER, or such a BigInt. */
+export type Whole = number | bigint;
+
+/**
+ * The problems of a settings draft; `[]` when it is valid.
+ * @throws Error when the value is not a settings draft (bad JSON, a wrong type, an unknown key).
+ */
+export function checkSettings(settings: SettingsInput): SettingsProblem[];
+
+/** An Error thrown by `Dictation.start` for settings with problems. */
+export interface SettingsError extends Error {
+  problems: SettingsProblem[];
+}
+
+/** One dictation. */
+export class Dictation {
+  private constructor();
+
+  /**
+   * Starts a dictation at `nowMs` on the host's clock.
+   * @throws SettingsError when the settings have problems; Error for bad JSON.
+   */
+  static start(settings: SettingsInput, nowMs: Whole): { dictation: Dictation; step: Step };
+
+  /**
+   * Takes one command at `nowMs`; returns everything it caused.
+   * @throws Error for bad JSON or a bad moment; the core's own answers are in `step.answer`.
+   */
+  step(nowMs: Whole, command: CommandInput): Step;
+
+  /** The fast path for sound: the same as a `sound` command, without JSON. */
+  sound(nowMs: Whole, part: number, partStart: Whole, offset: Whole, pcm: Int16Array): Step;
+
+  /** The sound of an awaited `hear` or `readLive` wish; undefined once answered or forgotten. */
+  wishSound(id: WishId): Int16Array | undefined;
+
+  /** Items, open questions, the reading in spoken order, and the focus. */
+  board(): Board;
+
+  /** The events numbered after `afterSeq`; 0 or left out: all of them. */
+  events(afterSeq?: Whole): Event[];
+
+  /** Gives the dictation's memory back; any later call throws. */
+  free(): void;
+}

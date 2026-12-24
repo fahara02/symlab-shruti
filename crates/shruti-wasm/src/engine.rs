@@ -1,0 +1,276 @@
+//! A dictation driven by JSON text: what the JavaScript class does, without JavaScript, so it is
+//! tested natively. It also keeps the sound of the wishes still awaited, because a step's JSON
+//! carries none: the host fetches it by the wish's id.
+
+use std::collections::BTreeMap;
+
+use shruti_core::{
+    Answer, Clip, Command, Dictation, Frame, PartNo, SampleOffset, Samples, Seq, Settings, Step,
+    TimeMs, Wish, WishId,
+};
+
+use crate::board::board_json;
+use crate::command::read_command;
+use crate::event::event_json;
+use crate::reader::{JsonProblem, parse};
+use crate::settings::{problems_json, read_settings};
+use crate::step::step_json;
+
+/// The problems of a settings draft given as JSON text, as a JSON array; empty when valid.
+pub fn check_settings(settings: &str) -> Result<String, JsonProblem> {
+    let draft = read_settings(&parse(settings, "settings")?, "settings")?;
+    let problems = match Settings::check(&draft) {
+        Ok(_) => Vec::new(),
+        Err(problems) => problems,
+    };
+    Ok(problems_json(&problems).to_string())
+}
+
+/// A frame of sound as the fast path receives it, without JSON.
+#[derive(Clone, Copy, Debug)]
+pub struct SoundFrame<'pcm> {
+    /// The part.
+    pub part: u32,
+    /// The part's first sample on the dictation's clock.
+    pub part_start: u64,
+    /// The offset of the first sample in the part.
+    pub offset: u64,
+    /// The samples.
+    pub pcm: &'pcm [i16],
+}
+
+/// A dictation with the sound of its awaited wishes.
+#[derive(Debug)]
+pub struct Engine {
+    dictation: Dictation,
+    sounds: BTreeMap<WishId, Clip>,
+}
+
+impl Engine {
+    /// Starts a dictation from settings given as JSON text. Returns it with its first step's
+    /// JSON; settings with problems are refused with every problem's message.
+    pub fn start(settings: &str, at_ms: u64) -> Result<(Engine, String), JsonProblem> {
+        let draft = read_settings(&parse(settings, "settings")?, "settings")?;
+        let checked = Settings::check(&draft).map_err(|problems| {
+            let value = problems_json(&problems);
+            let messages = value.as_array().into_iter().flatten();
+            let messages: Vec<&str> = messages
+                .filter_map(|problem| problem.get("message")?.as_str())
+                .collect();
+            let problem = format!("not valid: {}", messages.join("; "));
+            JsonProblem::new("settings", &problem)
+        })?;
+        let (dictation, step) = Dictation::start(checked, TimeMs(at_ms));
+        let mut engine = Engine {
+            dictation,
+            sounds: BTreeMap::new(),
+        };
+        let first = engine.keep_sounds(None, &step);
+        Ok((engine, first))
+    }
+
+    /// Takes one command given as JSON text and returns its step's JSON.
+    pub fn step(&mut self, at_ms: u64, command: &str) -> Result<String, JsonProblem> {
+        let command = read_command(&parse(command, "command")?, "command")?;
+        Ok(self.run(at_ms, &command))
+    }
+
+    /// Takes a frame of sound without JSON and returns its step's JSON.
+    pub fn sound(&mut self, at_ms: u64, frame: SoundFrame<'_>) -> String {
+        let command = Command::Sound(Frame {
+            part: PartNo(frame.part),
+            part_start: SampleOffset(frame.part_start),
+            offset: Samples(frame.offset),
+            pcm: frame.pcm.to_vec(),
+        });
+        self.run(at_ms, &command)
+    }
+
+    /// The sound of an awaited `hear` or `readLive` wish; `None` once it is answered or
+    /// forgotten, or for any other id.
+    #[must_use]
+    pub fn wish_sound(&self, id: WishId) -> Option<Vec<i16>> {
+        self.sounds.get(&id).map(|clip| clip.samples().to_vec())
+    }
+
+    /// The board's JSON: items, questions, the reading and the focus.
+    #[must_use]
+    pub fn board(&self) -> String {
+        let focus = &self.dictation.durable().focus;
+        board_json(self.dictation.board(), focus).to_string()
+    }
+
+    /// The JSON array of the events numbered after `after_seq`; 0 gives them all.
+    #[must_use]
+    pub fn events(&self, after_seq: u64) -> String {
+        let events = self.dictation.events_after(Seq(after_seq)).iter();
+        serde_json::Value::Array(events.map(event_json).collect()).to_string()
+    }
+
+    /// The number of wishes whose sound is kept.
+    #[must_use]
+    pub fn kept_sounds(&self) -> usize {
+        self.sounds.len()
+    }
+
+    /// Runs one command and returns its step's JSON.
+    fn run(&mut self, at_ms: u64, command: &Command) -> String {
+        let step = self.dictation.step(TimeMs(at_ms), command);
+        let answered = match command {
+            Command::Result { wish, .. } => Some(*wish),
+            Command::Sound(_)
+            | Command::Cut { .. }
+            | Command::Discard { .. }
+            | Command::Pause
+            | Command::Unpause
+            | Command::Language { .. }
+            | Command::Focus(_)
+            | Command::Undo { .. }
+            | Command::Answer { .. }
+            | Command::Edited { .. }
+            | Command::Stop { .. }
+            | Command::Tick => None,
+        };
+        self.keep_sounds(answered, &step)
+    }
+
+    /// Keeps the sound of new wishes and drops it for wishes answered, forgotten or ended with
+    /// the dictation, so that it never outgrows the wishes awaited. Returns the step's JSON.
+    fn keep_sounds(&mut self, answered: Option<WishId>, step: &Step) -> String {
+        if let Some(wish) = answered {
+            if matches!(step.answer, Answer::Taken | Answer::AlreadyHad) {
+                let _answered = self.sounds.remove(&wish);
+            }
+        }
+        for wish in &step.wishes {
+            match wish {
+                Wish::Hear(hear) => {
+                    let _earlier = self.sounds.insert(hear.id, hear.sound.clone());
+                }
+                Wish::ReadLive(live) => {
+                    let _earlier = self.sounds.insert(live.id, live.sound.clone());
+                }
+                Wish::Forget(id) => {
+                    let _forgotten = self.sounds.remove(id);
+                }
+                Wish::Place(_) => {}
+            }
+        }
+        if self.dictation.is_finished() {
+            self.sounds.clear();
+        }
+        step_json(step).to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const SETTINGS: &str = r#"{ "language": "en", "liveWords": false,
+        "languages": [{ "code": "en", "scripts": ["latin"] }],
+        "recognisers": [{ "name": "local" }], "layout": { "fields": [{ "id": "notes" }] } }"#;
+
+    fn parsed(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn wish(step: &Value, kind: &str) -> Value {
+        let wishes = step["wishes"].as_array().unwrap();
+        wishes
+            .iter()
+            .find(|wish| wish["kind"] == kind)
+            .unwrap()
+            .clone()
+    }
+
+    /// Runs a whole dictation and returns every JSON text it gave.
+    fn run() -> Vec<String> {
+        let (mut engine, first) = Engine::start(SETTINGS, 0).unwrap();
+        let pcm: Vec<i16> = (1..=16_000).map(|sample| (sample % 300) | 1).collect();
+        let frame = SoundFrame {
+            part: 0,
+            part_start: 0,
+            offset: 0,
+            pcm: &pcm,
+        };
+        let sound = engine.sound(1_000, frame);
+        let cut = json!({ "kind": "cut", "part": 0, "partStart": 0, "length": 16_000 });
+        let cut = engine.step(1_000, &cut.to_string()).unwrap();
+        let hear = wish(&parsed(&cut), "hear");
+        let id = read_wish_id(&hear["id"]);
+        assert_eq!(engine.wish_sound(id), Some(pcm.clone()));
+        let answer = json!({ "kind": "result", "wish": hear["id"],
+            "answer": { "kind": "heard", "text": "no water seen" } });
+        let heard = engine.step(1_300, &answer.to_string()).unwrap();
+        assert_eq!(engine.wish_sound(id), None);
+        assert_eq!(engine.kept_sounds(), 0);
+        let place = wish(&parsed(&heard), "place");
+        let board = parsed(&engine.board());
+        let answer = json!({ "kind": "result", "wish": place["id"], "answer": { "kind": "placed",
+            "items": [{ "place": { "kind": "field", "field": "notes" },
+                "spans": [{ "source": board["reading"][0]["source"],
+                    "words": { "start": 0, "end": 3 } }] }] } });
+        let placed = engine.step(1_600, &answer.to_string()).unwrap();
+        let stopped = engine
+            .step(1_700, r#"{ "kind": "stop", "nextPart": 1 }"#)
+            .unwrap();
+        vec![
+            first,
+            sound,
+            cut,
+            heard,
+            placed,
+            stopped,
+            engine.board(),
+            engine.events(0),
+        ]
+    }
+
+    fn read_wish_id(value: &Value) -> WishId {
+        crate::shapes::read_wish_id(value, "id").unwrap()
+    }
+
+    #[test]
+    fn a_whole_dictation_runs_on_json() {
+        let outputs = run();
+        let stopped = parsed(&outputs[5]);
+        let kinds: Vec<&str> = stopped["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["kind"].as_str().unwrap())
+            .collect();
+        assert!(kinds.contains(&"finished"), "{kinds:?}");
+        let board = parsed(&outputs[6]);
+        assert_eq!(board["items"][0]["text"], "no water seen");
+        assert_eq!(board["items"][0]["place"]["field"], "notes");
+        let events = parsed(&outputs[7]);
+        assert_eq!(events[0]["kind"], "started");
+        assert_eq!(events[0]["seq"], 1);
+    }
+
+    #[test]
+    fn the_same_commands_give_the_same_json() {
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn bad_input_is_a_problem_and_the_cores_answers_stay_data() {
+        let problem = Engine::start("{", 0).unwrap_err();
+        assert!(problem.problem.starts_with("not valid JSON"), "{problem}");
+        let problem = Engine::start(r#"{ "language": "en" }"#, 0).unwrap_err();
+        assert!(
+            problem.problem.contains("missing: a recogniser"),
+            "{problem}"
+        );
+        let (mut engine, _) = Engine::start(SETTINGS, 0).unwrap();
+        let problem = engine.step(0, r#"{ "kind": "cut" }"#).unwrap_err();
+        assert_eq!(problem.path, "command.part");
+        let refused = parsed(&engine.step(0, r#"{ "kind": "undo" }"#).unwrap());
+        assert_eq!(refused["answer"]["kind"], "refused");
+        assert_eq!(refused["answer"]["why"]["kind"], "nothingToUndo");
+        assert_eq!(check_settings(SETTINGS), Ok("[]".to_owned()));
+    }
+}

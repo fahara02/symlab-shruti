@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Tape Room: a Symlab Shruti lab</title>
+    <meta
+      name="description"
+      content="Speak into a form. A local speech model hears you in the browser; Symlab Shruti cuts your words into numbered slips, pastes them into the right fields and asks when it is unsure. Your sound stays in this browser."
+    />
+    <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body data-state="idle">
+    <header class="top">
+      <a class="home" href="https://github.com/fahara02/symlab-shruti">Symlab Shruti</a>
+      <nav aria-label="Project">
+        <a href="./docs/tutorial.html">Tutorial</a>
+        <a href="./docs/guide.html">Guide</a>
+        <a href="./docs/javascript.html">JavaScript</a>
+        <a href="https://www.npmjs.com/package/@fhr-den/symlab-shruti">npm</a>
+        <a href="https://fahara02.github.io/Symlab/">The Symlab game</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <div class="intro-words">
+          <p class="kicker">The Tape Room <span>a Symlab Shruti lab</span></p>
+          <h1 id="title">Say it into the&nbsp;form.</h1>
+          <p class="lead">
+            Your words come in on the tape, are cut into numbered slips in the order you spoke them, and are pasted
+            into the form. The engine checks every paste: no word it did not hear, no word lost, and a side, a number
+            or a <q>no</q> it is unsure of is never written as settled.
+          </p>
+          <p class="private">
+            <b>Your sound stays in this browser.</b> A speech model runs on this page. The page fetches its own files,
+            the model and its runtime, and nothing else; a browser test checks every request.
+          </p>
+        </div>
+
+        <form class="panel" id="panel" aria-label="How to dictate">
+          <fieldset class="choice" id="layouts">
+            <legend>The form</legend>
+            <label><input type="radio" name="layout" value="inspection" checked /><span>Inspection report</span></label>
+            <label><input type="radio" name="layout" value="order" /><span>Order form</span></label>
+            <label><input type="radio" name="layout" value="meeting" /><span>Meeting note</span></label>
+          </fieldset>
+
+          <fieldset class="choice" id="sources">
+            <legend>Who speaks</legend>
+            <label><input type="radio" name="source" value="microphone" checked /><span>You, on the microphone</span></label>
+            <label><input type="radio" name="source" value="clips" /><span>Prepared clips</span></label>
+            <label><input type="radio" name="source" value="typed" /><span>Typed hearings</span></label>
+          </fieldset>
+
+          <fieldset class="choice" id="seconds">
+            <legend>Hear each part twice?</legend>
+            <label><input type="radio" name="second" value="none" checked /><span>Once</span></label>
+            <label><input type="radio" name="second" value="zipformer-beam" /><span>Again, with beam search</span></label>
+            <label
+              ><input type="radio" name="second" value="moonshine" /><span>Again, by Moonshine <small>+123 MB</small></span></label
+            >
+          </fieldset>
+
+          <div class="models" id="models" aria-live="polite">
+            <p class="model" data-model="zipformer">
+              <span class="model-name">Zipformer small</span>
+              <span class="model-state">28 MB, not loaded</span>
+              <span class="meter"><span></span></span>
+            </p>
+            <p class="model" data-model="moonshine" hidden>
+              <span class="model-name">Moonshine tiny</span>
+              <span class="model-state">123 MB, not loaded</span>
+              <span class="meter"><span></span></span>
+            </p>
+          </div>
+        </form>
+      </section>
+
+      <section class="wire" aria-label="The tape">
+        <div class="deck">
+          <button id="go" class="go" type="button"><span class="go-dot" aria-hidden="true"></span><span class="go-label">Start dictating</span></button>
+          <button id="cut" type="button" disabled>Cut here</button>
+          <button id="stop" type="button" disabled>Stop</button>
+        </div>
+        <div class="source-extra" id="clip-picker" hidden>
+          <label for="clip">Clip</label>
+          <select id="clip"></select>
+          <label class="tick"><input id="audible" type="checkbox" checked />Play it aloud</label>
+        </div>
+        <div class="source-extra typed" id="typed" hidden>
+          <label>First hearing <input id="typed-first" type="text" autocomplete="off" spellcheck="false" /></label>
+          <label>Second hearing <input id="typed-second" type="text" autocomplete="off" spellcheck="false" /></label>
+          <button id="typed-say" type="button">Hear it</button>
+          <p class="typed-note">
+            No model here: the two hearings are what you type, so you can see what happens when they differ.
+          </p>
+          <div class="presets" id="presets"></div>
+        </div>
+        <div class="tape" id="tape" role="log" aria-label="Live words" aria-live="off">
+          <div class="tape-level" id="level" aria-hidden="true"><span></span></div>
+          <p class="tape-words" id="tape-words"><span class="tape-hint">Live words run here while you speak.</span></p>
+        </div>
+        <p class="status" id="status" role="status">Press start. The model loads first, once: 28 MB, checked against its pinned SHA-256.</p>
+      </section>
+
+      <section class="desk" aria-label="The desk">
+        <div class="paper" id="paper">
+          <div class="paper-head">
+            <p class="serial" id="serial">Form IR-7</p>
+            <h2 id="form-title">Site inspection report</h2>
+            <p class="hint" id="form-hint"></p>
+          </div>
+          <div class="fields" id="fields"></div>
+          <p class="paper-foot">
+            Click a field to put the cursor there: words with no heading go to it, <i>to confirm</i>. Double-click a
+            pasted slip to correct it; from then on it is yours, and the engine will not touch it.
+          </p>
+        </div>
+
+        <aside class="rail">
+          <section class="tray" aria-labelledby="questions-title">
+            <h3 id="questions-title">Questions <span class="count" id="questions-count">0</span></h3>
+            <div id="questions" class="questions"><p class="empty">When two hearings differ in a side, a number or a “no”, you decide here.</p></div>
+          </section>
+          <section class="tray" aria-labelledby="slips-title">
+            <h3 id="slips-title">Slips, in spoken order <span class="count" id="slips-count">0</span></h3>
+            <ol id="slips" class="slips"></ol>
+          </section>
+          <section class="tray spike" aria-labelledby="unplaced-title">
+            <h3 id="unplaced-title">Not placed <span class="count" id="unplaced-count">0</span></h3>
+            <div id="unplaced" class="unplaced"><p class="empty">Headings you say, and words with nowhere to go, wait here. None is dropped.</p></div>
+          </section>
+        </aside>
+      </section>
+
+      <section class="roll" aria-labelledby="roll-title">
+        <div class="roll-head">
+          <h2 id="roll-title">The engine’s roll</h2>
+          <p>
+            Every numbered event the engine wrote, and what it asked this page to do. The events alone rebuild the
+            dictation; the sound is in none of them.
+          </p>
+          <label class="tick"><input id="show-wishes" type="checkbox" checked />Show wishes and failures too</label>
+        </div>
+        <ol class="log" id="log" aria-live="off"></ol>
+      </section>
+
+      <section class="how" aria-labelledby="how-title">
+        <h2 id="how-title">What happens to a word</h2>
+        <ol class="steps">
+          <li>
+            <b>Captured.</b> Symlab Ison takes the microphone as 16 kHz frames. This page cuts them into parts at your
+            pauses and hands each frame to the engine with its exact sample offset.
+          </li>
+          <li>
+            <b>Heard.</b> The engine asks for each part to be heard. Here a local model does it, Zipformer or Moonshine
+            on sherpa-onnx in WebAssembly, in a worker of this page. Heard twice, the two are compared word by word.
+          </li>
+          <li>
+            <b>Committed in order.</b> A phrase is written only in the order spoken, whatever order the answers come in.
+            A part that cannot be heard is reported at its samples, never skipped.
+          </li>
+          <li>
+            <b>Placed, then checked.</b> A small placer on this page proposes spans of heard words for each field. The
+            engine builds the text from the spans, and refuses a proposal that drops a word, doubles one, or cuts a
+            <q>no</q> from the word it negates.
+          </li>
+        </ol>
+        <div class="listing">
+          <div>
+            <h3>What this page runs</h3>
+            <pre><code>import { Dictation } from "@fhr-den/symlab-shruti";
+
+const { dictation } = Dictation.start(settings, 0);
+dictation.sound(now, part, partStart, offset, pcm);
+const step = dictation.step(now, { kind: "cut", part, partStart, length });
+
+for (const wish of step.wishes) {
+  // hear: the local model hears dictation.wishSound(wish.id)
+  // place: spans of the words in dictation.board().reading
+  // the answer goes back as { kind: "result", wish: wish.id, answer }
+}</code></pre>
+          </div>
+          <div class="advice">
+            <h3>What it is not</h3>
+            <p>
+              <b>Not certified, and not a medical device.</b> Symlab Shruti makes no claim of compliance with any
+              standard. Recognition can be wrong; the engine shows the doubt it knows of, and cannot find a mistake
+              every hearing agrees on.
+            </p>
+            <p>
+              The models are third-party: <a href="https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26">Zipformer small</a>
+              (Apache-2.0), <a href="https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8">Moonshine tiny</a>
+              (MIT), on <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a> (Apache-2.0). The prepared clips
+              are LibriSpeech recordings (CC BY 4.0). Each file is pinned and checked; the list is in
+              <a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/models.md">docs/models.md</a>.
+            </p>
+            <pre><code>npm install @fhr-den/symlab-shruti</code></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Your sound stays in this browser. Not certified. Not a medical device. No claim of compliance with any
+        standard. Symlab Shruti is pre-release software under the MIT licence.
+      </p>
+      <button id="forget" type="button" class="quiet">Forget the downloaded models</button>
+    </footer>
+  </body>
+</html>

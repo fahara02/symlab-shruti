@@ -1,0 +1,61 @@
+name: Pages
+
+# The lab (site/src) and the documents (docs/*.md) as one site: the engine package is built from
+# crates/shruti-wasm, the documents by site/build-docs.mjs, the lab by site/build.mjs into site/_site.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Engine package (WebAssembly)
+        run: |
+          cargo install --locked wasm-bindgen-cli --version 0.2.130
+          cargo build --release --target wasm32-unknown-unknown -p shruti-wasm
+          wasm-bindgen --target web --no-typescript --out-dir npm/shruti/pkg --out-name shruti_wasm \
+            target/wasm32-unknown-unknown/release/shruti_wasm.wasm
+          (cd npm/shruti && node scripts/after-build.js)
+      - name: Documents
+        run: node site/build-docs.mjs
+      - name: Lab
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/_site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

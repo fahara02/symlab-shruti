@@ -1,0 +1,358 @@
+# JavaScript: `@fhr-den/symlab-shruti`
+
+The dictation of `shruti-core` as WebAssembly, for browsers and Node 22 or newer. JSON in, JSON out; sound as
+`Int16Array`. The package has no runtime dependency. The Rust side is `crates/shruti-wasm`; the package folder is
+`npm/shruti`, with hand-written TypeScript declarations in `npm/shruti/index.d.ts` that match this page.
+
+Not certified, not a medical device, no claim of compliance with any standard.
+
+```js
+import { Dictation, checkSettings } from "@fhr-den/symlab-shruti";
+
+const problems = checkSettings(settings);                        // [] when valid
+const { dictation, step } = Dictation.start(settings, nowMs);    // step: the first Step
+const step2 = dictation.step(nowMs, command);                    // a Step
+const step3 = dictation.sound(nowMs, part, partStart, offset, pcm); // fast path for frames
+const sound = dictation.wishSound(wish.id);                      // Int16Array | undefined
+const board = dictation.board();                                 // items, questions, reading, focus
+const events = dictation.events(afterSeq);                       // numbered events after afterSeq
+dictation.free();
+```
+
+## Contents
+
+1. [Loading](#loading)
+2. [Conventions](#conventions)
+3. [Functions and methods](#functions-and-methods)
+4. [Errors](#errors)
+5. [Settings](#settings)
+6. [Shapes used both ways](#shapes-used-both-ways)
+7. [Commands](#commands)
+8. [Steps](#steps)
+9. [Events](#events)
+10. [The board](#the-board)
+11. [A whole dictation](#a-whole-dictation)
+12. [Building and testing](#building-and-testing)
+
+## Loading
+
+Importing the package loads the WebAssembly module once, with a top-level `await`: in Node from the `.wasm` file's
+bytes (`initSync`), in a browser with `fetch` from the URL next to `index.js`. Nothing else needs to be called first.
+A bundler must copy `pkg/shruti_wasm_bg.wasm` next to the code, as it does for any `new URL(…, import.meta.url)`.
+
+## Conventions
+
+- **Keys** are camelCase: `partStart`, `nextDeadline`, `ownerRevision`.
+- **Enums.** An enum whose variants carry data is an object with a `kind` tag in camelCase, its data beside it:
+  `{ kind: "cut", part: 0, partStart: 0, length: 16000 }`. An enum whose variants carry nothing is a string:
+  `"certain"`, `"toConfirm"`.
+- **A struct inside an event** stands under a key of its own (`{ kind: "phrase", phrase: { … } }`), so that its keys
+  never collide with `kind`, `seq` or `at`. Wishes and commands carry their fields beside `kind`.
+- **Numbers** are whole numbers from 0 to `Number.MAX_SAFE_INTEGER` (2^53 − 1). A larger or negative one, or a
+  fraction, is refused on the way in. Units are as in Rust: moments and durations in milliseconds, sound in samples,
+  confidence and shares in thousandths (0 to 1000). The one exception is a `hear` wish's `requestKey`, a 64-bit
+  number that comes as decimal text.
+- **Absent values** are `null` on the way out. On the way in a key that may be absent may be left out or be `null`.
+- **Unknown keys are refused** on the way in, so a misspelt key is reported, not ignored.
+- **Sound** is never inside JSON on the way out. A `hear` or `readLive` wish says how many `samples` it has; its sound
+  comes from `dictation.wishSound(id)`.
+- **Text** is the text that was heard or typed, as a string. It is private: do not log it.
+- **Order.** The same commands at the same moments give the same JSON text, byte for byte. Object keys come out in
+  alphabetical order.
+
+Settings and commands may be given as objects or as JSON text. Every result is a plain object.
+
+## Functions and methods
+
+| Call | Returns | What it does |
+|---|---|---|
+| `checkSettings(settings)` | `SettingsProblem[]` | Checks a settings draft; `[]` when valid. |
+| `Dictation.start(settings, nowMs)` | `{ dictation, step }` | Starts a dictation at `nowMs`; `step` holds the `started` event. |
+| `dictation.step(nowMs, command)` | `Step` | Takes one command. |
+| `dictation.sound(nowMs, part, partStart, offset, pcm)` | `Step` | The same as a `sound` command, without JSON: `pcm` is an `Int16Array`. |
+| `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
+| `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
+| `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
+| `dictation.free()` | | Gives the memory back. A later call throws; a second `free()` does nothing. |
+
+`nowMs`, `partStart`, `offset` and `afterSeq` may be numbers or `BigInt`s. `part` is a number from 0 to 4294967295.
+
+## Errors
+
+Two kinds of trouble, kept apart:
+
+- **The host's JSON does not fit** (not JSON, a wrong type, a missing or unknown key, a number out of range, an
+  unknown `kind`): the call throws an `Error` whose message names the path and the problem, such as
+  `command.answer.confidence: expected a whole number from 0 to 1000` or
+  `settings: unknown key "langauge"; known keys: …`.
+- **Settings with problems**: `checkSettings` returns them as data. `Dictation.start` throws an `Error` whose
+  `message` lists their messages and whose `problems` holds them as `checkSettings` gives them.
+- **Everything the core answers stays data**: a refused command is `step.answer = { kind: "refused", why }`, a failed
+  recogniser is in `step.failures`. Nothing the core says is thrown.
+
+## Settings
+
+A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may be left out for its default.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sampleRateHz` | number | 16000 | Samples per second of mono 16-bit sound. |
+| `keepsSound` | boolean | false | The client keeps its sound and sends missing ranges again when asked. |
+| `language` | string | | The code of the language the dictation starts in. |
+| `languages` | `LanguageDraft[]` | | The languages. |
+| `recognisers` | `RecogniserDraft[]` | | Recognisers in order of preference. |
+| `layout` | `{ fields: FieldDraft[] }` | no fields | The fields words can be placed in. |
+| `limits` | `LimitsDraft` | every default | Limits; each one left out keeps its default. |
+| `secondHearing` | boolean | false | Each part is heard a second time by another recogniser. |
+| `liveWords` | boolean | true | Live words are read while a part is spoken. |
+| `placement` | boolean | true | Placements are asked for after phrases and changes. |
+| `lowConfidencePermille` | number | core default | Confidence below which a phrase is low. |
+
+`LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, equivalents? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+`"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
+out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
+`numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
+rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number; `commands`
+(`[{ phrase: "scratch that", command: "undoLast" }]`) are phrases that are commands when said on their own;
+`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`).
+
+`RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback? }`. `languages` empty or left out: all.
+
+`FieldDraft`: `{ id, fields?, holdsAlone? }`. A field with `fields` is a group whose fields repeat in rows.
+
+`LimitsDraft` keys (all numbers): `keptSoundMsMax`, `partMsMax`, `partBudgetMs`, `partWaitMs`, `liveFirstMs`,
+`liveEveryMs`, `liveBudgetMs`, `placeBudgetMs`, `openPartsMax`, `parallelHearingsMax`, `partsMax`, `answerCharsMax`,
+`wordsPerSecondMax`, `wordsExtraMax`, `partWordsMax`, `repeatsMax`, `itemsMax`, `itemSpansMax`, `questionsMax`,
+`eventsMax`, `partGapsMax`, `soundBlockMs`. Their defaults and ranges are in
+`crates/shruti-core/src/model/defaults.rs`.
+
+### Problems
+
+`checkSettings` returns every problem at once. Each has `kind`, its data and a readable `message`. Names, rules and
+`what` are the core's own words (`"sample_rate_hz"`, `"a recogniser"`); positions count as the core counts them.
+
+| `kind` | Data |
+|---|---|
+| `outOfRange` | `name`, `value` |
+| `inconsistent` | `rule` |
+| `tooMany` | `what`, `max` |
+| `badName` | `what` |
+| `duplicate` | `what`, `position` |
+| `unknown` | `what`, `position` |
+| `missing` | `what` |
+| `tooDeep` | `position` |
+
+## Shapes used both ways
+
+| Type | JSON |
+|---|---|
+| `WishId` | `{ epoch, number }` |
+| `Source` | `{ kind: "part", part }` or `{ kind: "amendment", amendment }` |
+| `WordRange` | `{ start, end }`: words from `start` up to, not including, `end` |
+| `Span` | `{ source, words }` |
+| `Place` | `{ kind: "field", field, row }` or `{ kind: "notPlaced" }`. `row` is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0). |
+| `Certainty` | `"certain"` or `"toConfirm"` |
+| `Rule` | `"number"` (spoken numbers as digits) or `"unit"` (a unit word as the language writes it) |
+| `Reply` | `{ kind: "choose", option }`, `{ kind: "typed", text }` or `{ kind: "dismiss" }`. Option 0 keeps the words as first heard. |
+| `Focus` | `{ field, row, only }`; `field` is `null` when there is no cursor |
+
+## Commands
+
+| `kind` | Other keys | Meaning |
+|---|---|---|
+| `sound` | `part`, `partStart`, `offset`, `pcm` (array of samples −32768 to 32767) | Sound of a part. Prefer `dictation.sound`. |
+| `cut` | `part`, `partStart`, `length` | The part is complete with `length` samples. |
+| `discard` | `part` | The part was no speech. |
+| `pause` | | Sound is refused until `unpause`. |
+| `unpause` | | |
+| `language` | `code` | Parts not yet seen are heard in this language. |
+| `focus` | `field?`, `row?`, `only?` | The person's cursor moved; left out: no field, row 0, not only. |
+| `undo` | `part?` | Takes a phrase out; left out or `null`: the last one. |
+| `answer` | `question`, `reply` | The person's reply to a question. |
+| `edited` | `items` (item ids) | The person changed these items: they are the person's now. |
+| `stop` | `nextPart` | The dictation ends once parts before `nextPart` are done. |
+| `tick` | | Time passed; send one at `step.nextDeadline`. |
+| `result` | `wish`, `answer` | The answer to a wish. |
+
+### Answers to wishes
+
+| `kind` | Other keys | Answers |
+|---|---|---|
+| `heard` | `text`, `confidence?` (0 to 1000 or `null`) | `hear` |
+| `heardTimed` | `text`, `confidence?`, `times`: `[{ startMs, endMs }]`, one per word, from the start of the part's sound | `hear` |
+| `live` | `text` | `readLive` |
+| `placed` | `items`: `[{ keep?, place, certainty?, spans }]`, `forms?`: `[{ item, rule, span }]` | `place`. `keep` is an engine's item id to keep, or left out for a new one; `certainty` defaults to `"certain"`. Spans, never text: the core builds the text. A form asks for a rule over `span`, inside the item at position `item` of `items`; the core computes what it writes. |
+| `failed` | `why`: `"error"`, `"refused"` or `"unavailable"` | any |
+
+```js
+{ kind: "result", wish: { epoch: 0, number: 3 }, answer: { kind: "heard", text: "…", confidence: 870 } }
+```
+
+## Steps
+
+```ts
+{ answer, events, wishes, live, notes, failures, nextDeadline }
+```
+
+`nextDeadline` is the moment to send a `tick`, or `null`.
+
+### `answer`
+
+| `kind` | Other keys |
+|---|---|
+| `taken` | |
+| `alreadyHad` | |
+| `ignored` | `why`: `"unknownWish"`, `"lateAnswer"` or `"wrongKind"` |
+| `refused` | `why`: `{ kind }` with `kind` one of `finished`, `stopping`, `paused`, `gap` (and `expected`), `pastCut`, `overLimit` (and `limit`), `conflict` (and `rule`), `unknownPart`, `unknownQuestion`, `unknownLanguage`, `unknownField`, `nothingToUndo` |
+| `fault` | `rule`: the internal rule that broke; the dictation answers every later command with it |
+
+### `wishes`
+
+| `kind` | Keys |
+|---|---|
+| `hear` | `id`, `part`, `recogniser` (its position in the settings), `language`, `words` (the language's word list), `sampleRate`, `samples`, `until`, `second`, `requestKey` |
+| `readLive` | `id`, `part`, `language`, `sampleRate`, `samples`, `until` |
+| `place` | `id`, `ownerRevision`, `until`, `refused` (why the last placement was refused, or `null`) |
+| `forget` | `id`: the core no longer waits for this wish |
+
+`until` is the moment after which the answer is no longer waited for. The sound of `hear` and `readLive` is
+`dictation.wishSound(id)`. A `place` wish is answered from `dictation.board()`. `requestKey` is the same for the
+same part, recogniser, language and sound, also after a rebuild, for providers that take a key for repeated requests;
+it is a 64-bit number and so comes as decimal text, the one number that is not a JSON number.
+
+### `live`, `notes`, `failures`
+
+- `live`: `[{ part, settled, moving }]`: live words of an open part.
+- `notes`: `{ kind: "cutByEngine", part, length }` or `{ kind: "sendAgainFrom", part, offset }`.
+- `failures` (`kind` and keys):
+
+| `kind` | Keys |
+|---|---|
+| `hearingFailed` | `part`, `recogniser`, `why` (as in a `failed` answer) |
+| `answerRefused` | `part`, `recogniser`, `why`: `"tooLong"`, `"tooManyWords"`, `"foreignScript"`, `"controlCharacters"`, `"badTimes"`, `"phantom"` or `"repeats"` |
+| `hearingTimedOut` | `part`, `recogniser` |
+| `liveFailed` | `part` |
+| `placementRefused` | `why`: a placement fault |
+| `placementFailed` | `wish` |
+| `wordsNotCovered` | `count` |
+
+A placement fault is one of `"stale"`, `"unknownField"`, `"badRow"`, `"emptySpan"`, `"spanOutOfRange"`,
+`"sourceGone"`, `"wordTwice"`, `"splitsDecisive"`, `"personsWords"`, `"unknownItem"`, `"personsItem"`,
+`"keptTwice"`, `"tooMany"`, `"formOutsideItem"`, `"ruleDoesNotApply"`.
+
+## Events
+
+Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its moment, its kind and what it carries.
+
+| `kind` | Other keys |
+|---|---|
+| `started` | `settings`: `{ sampleRateHz, keepsSound, language, recognisers: [{ name, languages, answerBudgetMs, fallback }], fieldCount, limits, secondHearing, liveWords, placement, lowConfidencePermille }` |
+| `rebuilt` | `epoch` |
+| `phrase` | `phrase`: `{ part, start, length, text, language, recogniser, confidence, doubt, gaps, times }` |
+| `notHeard` | `notHeard`: `{ part, start, length, reason, gaps }`; `reason` is `"noRecogniser"`, `"allFailed"` or `"tooManyGaps"` |
+| `discarded` | `part` |
+| `missing` | `missing`: `{ part, last, from, to }`: parts `part` to `last` never arrived; `to` is `null` when the end is not known |
+| `languageSet` | `from` (a part), `code` |
+| `focusSet` | `focus` |
+| `paused` | |
+| `unpaused` | |
+| `undone` | `part`, `kept` (the person's item ids that stay) |
+| `edited` | `items` |
+| `placed` | `placement`: `{ revision, changes }` |
+| `asked` | `question` |
+| `answered` | `question` (its id), `reply` |
+| `stopping` | `nextPart` |
+| `leftNotPlaced` | `why`: a placement fault |
+| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`); what it does follows in the same step |
+| `finished` | `phrases`, `revision` |
+
+- `doubt`: `{ provisional, lowConfidence, unchecked, disputed, unasked }`, all booleans.
+- `gaps`: `[{ from, to }]` on the dictation's sound clock. `times`: where each word was said, `[{ from, to }]` on
+  the same clock, one per word; empty when the recogniser gave no word times.
+- A change: `{ kind: "added", item }`, `{ kind: "replaced", item }` or `{ kind: "removed", id }`.
+- An item: `{ id, owner, place, certainty, spans, text, disputes, forms }`; `owner` is `"engine"` or `"person"`,
+  `disputes` the ids of the questions about its words, `forms` the words written by a rule:
+  `[{ rule, span, written }]`, with `text` holding what the rule wrote.
+- A question: `{ id, kind, part, words, options }`; `kind` is `"heardDifferently"` or `"heardOnce"`, `options` the
+  texts to choose from.
+
+The `started` event shows what the core's checked settings let be read: their languages and fields cannot be listed
+from them, so they are what was given to `Dictation.start`.
+
+## The board
+
+```ts
+{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus }
+```
+
+- `items`: every item, by id.
+- `questions`: the open questions, by id.
+- `reading`: every live word, phrase by phrase in spoken order, with the words chosen in answer to a question standing
+  where the words they replaced stood. Each word has its source and position, so a placer answers a `place` wish with
+  spans of them: `{ source: word.source, words: { start: word.word, end: word.word + 1 } }`, joined into longer spans
+  where they follow each other.
+- `leftOut`: the "not placed" items the core makes for every run of words that no item or question holds, with ids
+  from the next free one: what a placement would leave out. They are not on the board until a placement is taken.
+- `focus`: the person's cursor.
+
+## A whole dictation
+
+```js
+import { Dictation } from "@fhr-den/symlab-shruti";
+
+const settings = {
+  language: "en",
+  languages: [{ code: "en", scripts: ["latin"], decisive: ["left", "right", "no"] }],
+  recognisers: [{ name: "local" }],
+  layout: { fields: [{ id: "notes" }] },
+  liveWords: false,
+};
+const { dictation } = Dictation.start(settings, 0);
+
+// One second of sound in frames, then its cut.
+for (let offset = 0; offset < pcm.length; offset += 1600) {
+  dictation.sound(1000, 0, 0, offset, pcm.subarray(offset, offset + 1600));
+}
+const cut = dictation.step(1000, { kind: "cut", part: 0, partStart: 0, length: pcm.length });
+
+// The hear wish: give its sound to a recogniser, answer with what it heard.
+const hear = cut.wishes.find((wish) => wish.kind === "hear");
+const text = await recognise(dictation.wishSound(hear.id), hear.sampleRate);
+const heard = dictation.step(1300, { kind: "result", wish: hear.id, answer: { kind: "heard", text } });
+
+// The place wish: spans of the words in the reading.
+const place = heard.wishes.find((wish) => wish.kind === "place");
+const { reading } = dictation.board();
+const words = { start: reading[0].word, end: reading[reading.length - 1].word + 1 };
+dictation.step(1600, {
+  kind: "result",
+  wish: place.id,
+  answer: { kind: "placed", items: [{
+    place: { kind: "field", field: "notes", row: 0 },
+    spans: [{ source: reading[0].source, words }],
+  }] },
+});
+
+const stopped = dictation.step(1700, { kind: "stop", nextPart: 1 });
+// stopped.events ends with { kind: "finished", … }; dictation.board().items holds the text.
+dictation.free();
+```
+
+The tests in `npm/shruti/test` run this dictation, the problems of settings, and the same run twice for the same
+JSON.
+
+## Building and testing
+
+The package is built with `wasm-pack` (target `web`, release, no generated TypeScript: `index.d.ts` is written by
+hand) into `npm/shruti/pkg`, which is not committed:
+
+```sh
+cd npm/shruti
+npm run build      # wasm-pack build … --target web, then copies LICENSE next to the package
+npm test           # node --test, Node 22 or newer
+npm pack --dry-run # the files that would be published
+```
+
+The Rust mapping has unit tests of its own (`cargo test -p shruti-wasm`): every command and answer is written and read
+back to the same value, and wrong JSON names its path.

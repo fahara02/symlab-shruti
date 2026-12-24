@@ -1,0 +1,44 @@
+{
+  "name": "@fhr-den/symlab-shruti",
+  "version": "0.1.0",
+  "description": "The dictation state machine of Symlab Shruti as WebAssembly: JSON commands in, numbered events and wishes out. Not certified, not a medical device.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti"
+  },
+  "homepage": "https://github.com/fahara02/symlab-shruti#readme",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "pkg/shruti_wasm.js",
+    "pkg/shruti_wasm_bg.wasm",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "dictation",
+    "speech",
+    "state-machine",
+    "webassembly",
+    "wasm"
+  ],
+  "scripts": {
+    "build": "wasm-pack build ../../crates/shruti-wasm --release --target web --no-typescript --no-pack --out-dir ../../npm/shruti/pkg --out-name shruti_wasm && node scripts/after-build.js",
+    "test": "node --test test/*.test.js"
+  }
+}
