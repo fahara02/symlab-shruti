@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deviations from the code standard · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Deviations from the code standard." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      
+      <main id="main">
+        <article>
+<h1 id="deviations-from-the-code-standard"><a class="anchor" href="#deviations-from-the-code-standard">Deviations from the code standard</a></h1>
+<p>A deviation is a numbered, reviewed exception to one rule of the code standard. Each one says
+which rule it breaks, where, why, and what could go wrong because of it. A deviation is added
+only when a review approves it, and removed as soon as the code no longer needs it.</p>
+<p><code>cargo xtask check</code> reads this list:</p>
+<ul>
+<li>Every <code>#[allow(...)]</code> or <code>#![allow(...)]</code> (and <code>expect</code>) in library code (<code>crates/*/src</code>, before
+<code>#[cfg(test)]</code>) must carry its deviation tag, such as <code>DEV-001</code>, in a comment on the same line
+or the line before it.</li>
+<li>A function that the recursion check reports may stay only with a tag on its <code>fn</code> line or the
+line before it.</li>
+<li>Every tag used in the code must be listed here, and every deviation listed here must still be
+used somewhere in the code; a stale entry fails the check.</li>
+</ul>
+<p>Each deviation is one row of the table below, with its id in the first column.</p>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Rule</th><th>Where</th><th>Reason</th><th>Risk</th></tr></thead>
+<tbody>
+<tr><td>DEV-001</td><td><code>unsafe_code</code> is denied</td><td><code>crates/shruti-core/tests/guarantees/bounded.rs</code>, <code>crates/shruti-core/tests/measure.rs</code></td><td>A test that counts the core's allocations needs its own global allocator, and <code>GlobalAlloc</code> is an unsafe trait. The allocator only counts sizes and forwards every call to <code>System</code>.</td><td>None for the library: the code is in tests and never part of the crate. A mistake there could only make a test count wrongly.</td></tr>
+</tbody>
+</table></div>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/deviations.md">Read docs/deviations.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

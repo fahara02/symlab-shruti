@@ -15,26 +15,20 @@ forbids.
 - **Way around:** set `second_hearing: true`, so each part is heard a second time by the next recogniser. Differences in decisive words become questions while the part's
   sound is still held.
 
-### 2. No rules for changes of form
+### 2. Rules of form cover whole numbers and units only
 
-Placements are spans of heard words only. The named rules that change form (18 for "eighteen", units, punctuation) are
-not built yet.
+The named rules write spoken whole numbers as digits and unit words in their written form, by each language's
+settings. Decimals ("point five"), fractions, dates, times and ordinals have no rule yet.
 
-- **Effect:** placed text is exactly what the recogniser returned, for example "eighteen milligrams" and not "18 mg".
-- **Way around:** take recognisers that write numbers and units in the form you need, or change the form in the host
-  for display only, keeping the text from the events as the record.
+- **Effect:** such words stand in the text as heard.
+- **Way around:** leave them as heard, or let the person edit the item; never let a model write them.
 
-### 3. Only `shruti-core` exists
+### 3. No cloud recogniser is included
 
-The placer (`shruti-place`), the recognisers (`shruti-hear`), the native models (`shruti-native`), the server
-(`shruti-server`) and the library people use (`shruti`) are not built yet.
+`shruti-hear` defines what a recogniser is and checks any implementation with its contract suite, and
+`shruti-native` runs local models. A cloud recogniser is the host's own adapter to `Recognise`.
 
-- **Effect:** the host must answer every wish itself: call its recognisers for `Wish::Hear`, read live words for
-  `Wish::ReadLive`, propose placements for `Wish::Place`, and drop the work for `Wish::Forget`. The host also keeps the
-  clock, the journal and the limits over all dictations.
-- **Way around:** drive `Dictation` from your own code, sending `Command::Tick` with the current moment so deadlines
-  are noticed. Without a placer, set `placement: false` in the settings: phrases are still written and their events
-  hold every word.
+- **Way around:** write the adapter, run `shruti_hear::contract` against it, and name it in the settings.
 
 ### 4. No journal decoder
 

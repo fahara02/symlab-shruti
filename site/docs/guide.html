@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Guide · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Guide." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html" aria-current="page">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#how-it-fits-together">How it fits together</a></li>
+          <li><a href="#concepts">Concepts</a></li>
+          <li><a href="#the-thirteen-guarantees">The thirteen guarantees</a></li>
+          <li><a href="#what-the-guarantees-do-not-check">What the guarantees do not check</a></li>
+          <li><a href="#settings">Settings</a></li>
+          <li><a href="#changes-of-form">Changes of form</a></li>
+          <li><a href="#drive-a-dictation">Drive a dictation</a></li>
+          <li><a href="#rebuild-after-a-crash">Rebuild after a crash</a></li>
+          <li><a href="#show-questions-and-doubt">Show questions and doubt</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="guide"><a class="anchor" href="#guide">Guide</a></h1>
+<p>What Shruti is made of, what it promises, every setting, and the two things every host must get right: rebuilding
+after a crash, and showing doubt. Read the <a href="tutorial.html">tutorial</a> first if you have not run a dictation yet.</p>
+<h2 id="how-it-fits-together"><a class="anchor" href="#how-it-fits-together">How it fits together</a></h2>
+<p>Shruti is a speech engine as a pure state machine. Your program, the <strong>host</strong>, owns everything that touches the world:
+the microphone, the clock, the recognisers, the network, the disk. The engine owns the rules: which sound arrived,
+which words were heard, where they stand, what is still in doubt.</p>
+<pre><code class="language-text"> host                                   engine (shruti-core)
+ ────                                   ────────────────────
+ sound, cut, tick, answers ──command──► Dictation::step(moment, command)
+                                          │
+ does the wishes, shows the board ◄─step─┘ answer, events, wishes, live words, notes, failures</code></pre>
+<p>The same commands with the same moments give the same bytes, on every system. So a whole dictation, with every fault,
+can be replayed from its commands, and a crashed one rebuilt from its events.</p>
+<h2 id="concepts"><a class="anchor" href="#concepts">Concepts</a></h2>
+<p><strong>Dictation.</strong> One person speaking into one form, from start to stop. <code>Dictation::start(settings, moment)</code> begins it;
+it is finished when <code>dictation.is_finished()</code> is true.</p>
+<p><strong>Part.</strong> A stretch of speech, usually ended by a pause. The host numbers parts from 0 in the order spoken and never
+starts again, also after a reconnect. Each part ends exactly once, as a phrase, not heard, discarded or missing.</p>
+<p><strong>Frame.</strong> Sound of a part: mono 16-bit samples, with the part, the part's first sample on the dictation's clock
+(<code>part_start</code>) and the frame's <code>offset</code> in the part. Frames may come in any order; a frame sent twice counts once.</p>
+<p><strong>Cut.</strong> <code>Command::Cut</code> says a part is complete and how many samples it has, so a lost last frame is noticed. After
+the cut the part can be heard. <code>Command::Discard</code> drops a part that was no speech.</p>
+<p><strong>Wish.</strong> Work the engine needs done outside. <code>Wish::Hear</code> (hear a part with a given recogniser), <code>Wish::ReadLive</code>
+(read the words of a part still being spoken), <code>Wish::Place</code> (say where the words go) and <code>Wish::Forget</code> (the engine
+no longer waits for that wish; stop its work). Each wish has an id and an <code>until</code>: after that moment the engine goes on
+without it. The host answers with <code>Command::Result { wish, answer }</code>.</p>
+<p><strong>Step.</strong> Everything one command caused: the <code>answer</code> to the command (<code>Taken</code>, <code>AlreadyHad</code>, <code>Ignored</code>, <code>Refused</code>, or
+<code>Fault</code> for a bug), new <code>events</code>, new <code>wishes</code>, <code>live</code> words, <code>notes</code> for the client, the <code>failures</code> of the world met
+on the way, and <code>next_deadline</code>.</p>
+<p><strong>Event.</strong> A numbered record of what happened, from 1, without holes. Events are the dictation: they alone rebuild its
+state. They hold heard words, never sound. Live words and failures are not events.</p>
+<p><strong>Phrase.</strong> The final text of one part (<code>EventKind::Phrase</code>), committed in the order spoken, whatever order the
+answers come in. It carries its recogniser, its confidence, its gaps and its doubt.</p>
+<p><strong>Item.</strong> A piece of placed text: a place (a field and row, or not placed), spans of heard words, the text the engine
+built from them, a certainty, and the questions it waits on. A placer proposes items; the engine checks and keeps them.</p>
+<p><strong>Form.</strong> Heard words written another way by a named rule of the engine: <code>Rule::Number</code> writes &quot;twelve&quot; as &quot;12&quot;,
+<code>Rule::Unit</code> writes &quot;millimetres&quot; as &quot;mm&quot;, each by the language's settings. A placer may ask for a rule on a span of
+an item; the engine computes what the rule writes, and the item keeps the link to the words heard in <code>item.forms</code>.</p>
+<p><strong>Owner.</strong> Every item belongs to the engine or to the person. When the person changes an item, the host sends
+<code>Command::Edited</code>, and from then on it is the person's: the engine never changes, moves or removes it again.</p>
+<p><strong>Question.</strong> What only the person can decide. When two hearings of a part differ in a decisive word (a side, a
+negation, a number), the engine raises a question with both options. Its words wait in the question until the person
+answers with <code>Command::Answer</code> and a <code>Reply</code>: choose an option, type their own text, or dismiss it.</p>
+<p><strong>Doubt.</strong> What keeps a phrase from being settled: written by a fallback recogniser (<code>provisional</code>), confidence under
+the setting (<code>low_confidence</code>), the second hearing never came (<code>unchecked</code>), the hearings differ in a decisive word
+(<code>disputed</code>), or a dispute could not be asked because the limit of questions was reached (<code>unasked</code>). An item holding
+words in doubt is <code>Certainty::ToConfirm</code>.</p>
+<p><strong>The board.</strong> <code>dictation.board()</code>: every heard word with its state, every item, every open question. It is what a
+placer reads and what a page shows.</p>
+<p><strong>Next deadline.</strong> <code>step.next_deadline</code> is the next moment something falls due by itself: a recogniser's time is up, a
+wait for missing sound is over. The engine has no clock, so the host sends <code>Command::Tick</code> at that moment. An earlier
+tick changes nothing; a missing one means the wait ends only at the next command.</p>
+<p>A few more words you will meet:</p>
+<ul>
+<li><strong>Span.</strong> A run of heard words by position: a source (a part, or an amendment made by an answer) and a <code>WordRange</code>
+whose end is not included.</li>
+<li><strong>Placer.</strong> Whatever answers <code>Wish::Place</code>: your own code, <code>shruti_place::RulePlacer</code>, or a model's values anchored
+with <code>shruti_place::anchor</code>.</li>
+<li><strong>Decisive word.</strong> A word whose change alters the meaning. Which words are decisive is a setting per language;
+numbers are decisive by default.</li>
+<li><strong>Not placed.</strong> Words shown to the person but not written in a field. They are counted, never lost.</li>
+</ul>
+<h2 id="the-thirteen-guarantees"><a class="anchor" href="#the-thirteen-guarantees">The thirteen guarantees</a></h2>
+<p>Each guarantee has an attack file in
+<a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees">undefined</a>. It is listed here because that file
+passes.</p>
+<ol>
+<li><strong>Nothing throws.</strong> No command, answer, moment or setting can crash the engine. Every failure comes back as a typed
+answer.</li>
+<li><strong>Always keeps working.</strong> After any fault, the next part is heard normally. Every recogniser gets time of its own;
+nothing waits for ever.</li>
+<li><strong>Action faults don't halt.</strong> A recogniser, placer or reader of live words that fails is listed in the step's
+failures. The step completes, and phrases still come.</li>
+<li><strong>Atomic.</strong> A phrase comes with its questions in one step. A placement changes all its items or none. A step that
+would break a rule commits nothing.</li>
+<li><strong>Idempotent.</strong> A frame, cut, answer or stop sent twice counts once. A committed part is never heard again, also
+after a crash.</li>
+<li><strong>One step at a time.</strong> Phrases come in the order spoken, whatever order the answers come in. A gap is reported at
+its exact samples.</li>
+<li><strong>Every word is accounted for.</strong> Each heard word is in exactly one place: a field, not placed, a question, the
+person's, withdrawn, or replaced.</li>
+<li><strong>No word of its own.</strong> Placed text is what was heard. A placer gives spans; the engine builds the text.</li>
+<li><strong>The user's text is the user's.</strong> What the person changed is never changed, moved or removed by the engine. A
+placement prepared before the person's last change is refused.</li>
+<li><strong>Doubt is shown.</strong> Fallback, low-confidence, unchecked and disputed text is never shown as settled. A decisive
+disagreement becomes a question.</li>
+<li><strong>Bounded.</strong> Sound held, parts, events, items, questions and every wait have a limit. Reaching one is a typed
+answer.</li>
+<li><strong>Leaves nothing behind.</strong> Sound is released once heard. Heard words and sound never appear in <code>Debug</code> output or
+errors.</li>
+<li><strong>Same in, same out.</strong> The same commands, moments and answers give the same bytes. The events alone rebuild the
+state.</li>
+</ol>
+<h2 id="what-the-guarantees-do-not-check"><a class="anchor" href="#what-the-guarantees-do-not-check">What the guarantees do not check</a></h2>
+<p>The thirteen guarantees are about what the engine does with what it hears. They are not a check of what was heard.</p>
+<ul>
+<li><strong>A recogniser's own mistakes.</strong> If a recogniser writes a &quot;no&quot; that was never spoken, or leaves one out, and no
+second hearing differs, the phrase is written as heard and the engine raises nothing. With one recogniser in noise we
+have seen exactly that. A second hearing from a different engine catches some such mistakes; nothing catches a
+mistake every hearing makes alike.</li>
+<li><strong>Which words matter.</strong> Sides, negations and numbers are decisive only because the settings list them per language.
+A word missing from the list is compared like any other.</li>
+<li><strong>What a field means.</strong> A field declared to hold a decisive word alone (a side, a number with its unit on the form,
+a yes or no) may take &quot;no&quot; apart from the word it negates. The engine cannot tell a negation from a side; only the
+host knows that the field is the yes or no for that very thing.</li>
+<li><strong>Where a placer puts words.</strong> The engine checks that a placement uses heard words, keeps each word once, leaves
+the person's text alone and keeps decisive words whole. It cannot know whether &quot;left&quot; belongs in this field or that
+one.</li>
+<li><strong>The host's side.</strong> Showing questions, doubt and words not placed is the host's job; the engine only makes sure
+they are there, in the board and in the events.</li>
+</ul>
+<h2 id="settings"><a class="anchor" href="#settings">Settings</a></h2>
+<p>You write a <code>SettingsDraft</code> and check it with <code>Settings::check(&amp;draft)</code>. The check returns every problem at once, as a
+list of <code>SettingsProblem</code>. A dictation starts only from checked settings, and they cannot change while it runs.</p>
+<div class="table"><table>
+<thead><tr><th>Field of <code>SettingsDraft</code></th><th>Default</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>sample_rate_hz</code></td><td>16,000</td><td>Samples per second of the sound, which is mono 16-bit PCM</td></tr>
+<tr><td><code>keeps_sound</code></td><td><code>false</code></td><td>The client keeps its sound and sends a missing range again when asked. Without it, lost sound is reported as a gap</td></tr>
+<tr><td><code>language</code></td><td>none</td><td>The code of the language the dictation starts in; one of <code>languages</code></td></tr>
+<tr><td><code>languages</code></td><td>none</td><td>Each language with its scripts, word list and decisive words (<code>LanguageDraft</code>)</td></tr>
+<tr><td><code>recognisers</code></td><td>none</td><td>Recognisers in order of preference (<code>RecogniserDraft</code>); at least one</td></tr>
+<tr><td><code>layout</code></td><td>no fields</td><td>The fields words can be placed in (<code>LayoutDraft</code>)</td></tr>
+<tr><td><code>limits</code></td><td>the defaults below</td><td>Every limit (<code>LimitsDraft</code>)</td></tr>
+<tr><td><code>second_hearing</code></td><td><code>false</code></td><td>Each part is heard a second time by the next recogniser, and a decisive difference becomes a question</td></tr>
+<tr><td><code>live_words</code></td><td><code>true</code></td><td>Words are read while a part is still spoken</td></tr>
+<tr><td><code>placement</code></td><td><code>true</code></td><td>Placements are asked for. Turn off when you have no placer; phrases are still written</td></tr>
+<tr><td><code>low_confidence_permille</code></td><td>0</td><td>Confidence below which a phrase is low, in thousandths. 0: never</td></tr>
+</tbody>
+</table></div>
+<p><strong>A language</strong> (<code>LanguageDraft::new(code, scripts)</code>): <code>scripts</code> an answer may be written in; <code>words</code>, a word list sent
+to recognisers only with parts of this language; <code>decisive</code> words, compared in lower case; <code>digits_are_decisive</code>
+(true from <code>new</code>); <code>foreign_share_permille</code>, the share of letters from other scripts above which an answer is refused;
+<code>phantoms</code>, phrases recognisers are known to write over silence or noise (an answer that is nothing but one of them is
+refused); <code>number_words</code> (such as <code>(&quot;twelve&quot;, 12)</code>, <code>(&quot;hundred&quot;, 100)</code>), <code>number_joiners</code> (such as &quot;and&quot;) and
+<code>units</code> (such as <code>(&quot;millimetres&quot;, &quot;mm&quot;)</code>), for the rules of form; and <code>equivalents</code>, groups of words that mean the same when two hearings are compared, such as <code>[&quot;18&quot;, &quot;eighteen&quot;]</code>. A
+group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal.</p>
+<p><strong>A recogniser</strong> (<code>RecogniserDraft::new(name)</code>): <code>languages</code> it serves (empty: all), its own <code>answer_budget_ms</code>
+(<code>None</code>: the default), and <code>fallback</code>, which marks its text as provisional.</p>
+<p><strong>A layout</strong> (<code>LayoutDraft { fields }</code>): <code>FieldDraft::plain(id)</code> for a field. A field with fields of its own is a group:
+its fields repeat in rows, from 1. <code>FieldDraft::alone(id)</code> is a field that takes a decisive word by itself, such as a
+side or a yes or no; only there may a decisive word stand apart from the word after it.</p>
+<h3 id="settings-reference"><a class="anchor" href="#settings-reference">Settings reference</a></h3>
+<p>31 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
+outside its range is a <code>SettingsProblem::OutOfRange</code> naming the setting. A &quot;fixed&quot; limit is not a setting: the
+default is the limit.</p>
+<div class="table"><table>
+<thead><tr><th>Setting</th><th>Default</th><th>Range</th><th>Where you set it</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>sample_rate_hz</code></td><td>16,000 Hz</td><td>8,000 Hz to 48,000 Hz</td><td><code>SettingsDraft::sample_rate_hz</code></td><td>Samples per second. 16 kHz is what speech recognisers expect; 8 to 48 kHz are the rates of telephones and microphones.</td></tr>
+<tr><td><code>kept_sound_ms_max</code></td><td>60,000 ms</td><td>1,000 ms to 600,000 ms</td><td><code>limits.kept_sound_ms_max</code></td><td>Sound one dictation may hold that is not yet heard. 60 s is 1.9 MB at 16 kHz, enough for several parts waiting on a slow recogniser; above it a frame is refused, not queued.</td></tr>
+<tr><td><code>part_ms_max</code></td><td>30,000 ms</td><td>500 ms to 120,000 ms</td><td><code>limits.part_ms_max</code></td><td>The longest part. Recognisers take up to about 30 s; the client cuts long before.</td></tr>
+<tr><td><code>part_budget_ms</code></td><td>20,000 ms</td><td>500 ms to 120,000 ms</td><td><code>limits.part_budget_ms</code></td><td>Time for all hearings of one part, from the moment it can be heard. 20 s leaves the local fallback room after a cloud recogniser gave up.</td></tr>
+<tr><td><code>answer_budget_ms</code></td><td>6,000 ms</td><td>100 ms to 120,000 ms</td><td><code>RecogniserDraft::answer_budget_ms</code></td><td>Time one recogniser has to answer, when its settings name none.</td></tr>
+<tr><td><code>part_wait_ms</code></td><td>1,500 ms</td><td>0 ms to 60,000 ms</td><td><code>limits.part_wait_ms</code></td><td>How long missing frames or a missing part are waited for before the gap is reported.</td></tr>
+<tr><td><code>live_first_ms</code></td><td>1,200 ms</td><td>100 ms to 30,000 ms</td><td><code>limits.live_first_ms</code></td><td>Sound before the first live words are read.</td></tr>
+<tr><td><code>live_every_ms</code></td><td>600 ms</td><td>100 ms to 30,000 ms</td><td><code>limits.live_every_ms</code></td><td>New sound between two readings of live words.</td></tr>
+<tr><td><code>live_budget_ms</code></td><td>3,000 ms</td><td>100 ms to 30,000 ms</td><td><code>limits.live_budget_ms</code></td><td>Time a reading of live words may take.</td></tr>
+<tr><td><code>place_budget_ms</code></td><td>12,000 ms</td><td>100 ms to 120,000 ms</td><td><code>limits.place_budget_ms</code></td><td>Time a placement may take.</td></tr>
+<tr><td><code>open_parts_max</code></td><td>16</td><td>1 to 256</td><td><code>limits.open_parts_max</code></td><td>Parts known and not yet committed. More are refused until earlier ones are done.</td></tr>
+<tr><td><code>parallel_hearings_max</code></td><td>6</td><td>1 to 32</td><td><code>limits.parallel_hearings_max</code></td><td>Hearings of one dictation at the same time.</td></tr>
+<tr><td><code>parts_max</code></td><td>2,000</td><td>1 to 100,000</td><td><code>limits.parts_max</code></td><td>Parts in one dictation.</td></tr>
+<tr><td><code>answer_chars_max</code></td><td>2,000</td><td>16 to 100,000</td><td><code>limits.answer_chars_max</code></td><td>Code points in one answer. Longer answers are refused as hostile.</td></tr>
+<tr><td><code>words_per_second_max</code></td><td>10</td><td>1 to 100</td><td><code>limits.words_per_second_max</code></td><td>Words per second of sound above which an answer is taken as broken. Fast dictation stays well below 6; the default leaves room for languages with short words, because an answer refused for this is a phrase lost when every recogniser hears it alike.</td></tr>
+<tr><td><code>words_extra_max</code></td><td>4</td><td>0 to 100</td><td><code>limits.words_extra_max</code></td><td>Words allowed above the rate, so that a short part may hold a few quick words.</td></tr>
+<tr><td><code>repeats_max</code></td><td>4</td><td>2 to 100</td><td><code>limits.repeats_max</code></td><td>Times one run of words may follow itself in an answer. Recognisers that loop write the same words again and again; people rarely say one thing more than four times in a row.</td></tr>
+<tr><td><code>part_words_max</code></td><td>400</td><td>1 to 4,000</td><td><code>limits.part_words_max</code></td><td>Words in one part, whatever its length; bounds every comparison of two hearings.</td></tr>
+<tr><td><code>items_max</code></td><td>4,000</td><td>1 to 100,000</td><td><code>limits.items_max</code></td><td>Items placed at once.</td></tr>
+<tr><td><code>item_spans_max</code></td><td>64</td><td>1 to 4,096</td><td><code>limits.item_spans_max</code></td><td>Spans in one item.</td></tr>
+<tr><td><code>questions_max</code></td><td>256</td><td>0 to 10,000</td><td><code>limits.questions_max</code></td><td>Questions in one dictation.</td></tr>
+<tr><td><code>fields_max</code></td><td>512</td><td>not a setting</td><td>fixed: fields in the layout, groups and their fields included</td><td>Fields in a layout, groups and their fields included.</td></tr>
+<tr><td><code>name_chars_max</code></td><td>128</td><td>not a setting</td><td>fixed: code points in a language code, recogniser name or field id</td><td>Code points in an id or a name given by the host.</td></tr>
+<tr><td><code>events_max</code></td><td>100,000</td><td>16 to 10,000,000</td><td><code>limits.events_max</code></td><td>Events in one dictation. With the parts limit this bounds the journal.</td></tr>
+<tr><td><code>word_list_max</code></td><td>100</td><td>not a setting</td><td>fixed: words in each of a language's <code>words</code>, <code>decisive</code> and <code>equivalents</code></td><td>Words in one language's word list. Some cloud recognisers bill more above 100.</td></tr>
+<tr><td><code>foreign_share_permille</code></td><td>300 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>LanguageDraft::foreign_share_permille</code></td><td>Share of letters from scripts the language does not allow, above which an answer is refused.</td></tr>
+<tr><td><code>low_confidence_permille</code></td><td>0 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>SettingsDraft::low_confidence_permille</code></td><td>Confidence below which a phrase is shown as low. 0: never.</td></tr>
+<tr><td><code>part_gaps_max</code></td><td>32</td><td>1 to 1,024</td><td><code>limits.part_gaps_max</code></td><td>Gaps remembered in one part; a part with more is not heard.</td></tr>
+<tr><td><code>recognisers_max</code></td><td>16</td><td>not a setting</td><td>fixed: recognisers in <code>SettingsDraft::recognisers</code></td><td>Recognisers in the settings.</td></tr>
+<tr><td><code>languages_max</code></td><td>32</td><td>not a setting</td><td>fixed: languages in <code>SettingsDraft::languages</code></td><td>Languages in the settings.</td></tr>
+<tr><td><code>sound_block_ms</code></td><td>100 ms</td><td>10 ms to 1,000 ms</td><td><code>limits.sound_block_ms</code></td><td>Length of one block of the sound store. Smaller blocks waste less room, larger ones cost less bookkeeping; 100 ms is 1600 samples at 16 kHz.</td></tr>
+</tbody>
+</table></div>
+<p>Fields nest at most 2 deep: a group holds fields, and holds no groups.</p>
+<p>The limits must also agree with each other (<code>SettingsProblem::Inconsistent</code> names the rule):</p>
+<ul>
+<li><code>part_ms_max + sound_block_ms &lt;= kept_sound_ms_max</code></li>
+<li><code>sound_block_ms &lt;= part_ms_max</code></li>
+<li><code>events_max &gt; open_parts_max * 2 + questions_max + 4</code></li>
+</ul>
+<h2 id="changes-of-form"><a class="anchor" href="#changes-of-form">Changes of form</a></h2>
+<p>A placer gives spans, never text, so placed text is what was heard. When a form should show &quot;12 mm&quot; for &quot;twelve
+millimetres&quot;, the placer names a <strong>rule</strong> of the engine for those words, and the engine writes them. The rules are
+engine code with a name (<code>Rule::Number</code>, <code>Rule::Unit</code>), fed by the language's settings. A model may choose a rule; it
+can never write the result. If a rule does not apply to its words (&quot;left&quot; is no number), the whole placement is
+refused with <code>PlacementFault::RuleDoesNotApply</code>.</p>
+<p>A <code>ProposedForm</code> names the item by its position in the proposal, the rule, and the span of heard words, which must lie
+inside one of that item's spans.</p>
+<pre><code class="language-rust">//! A number and a unit written by the engine's rules, never by the placer.
+
+use std::io::Write;
+
+use shruti_core::{
+    Certainty, Command, Dictation, FieldDraft, FieldId, Frame, LanguageDraft, LayoutDraft, PartNo,
+    Place, Proposal, ProposedForm, ProposedItem, RecogniserDraft, Rule, SampleOffset, Samples,
+    Script, Settings, SettingsDraft, Source, Span, Spoken, TimeMs, Wish, WishAnswer, WordRange,
+};
+
+type Failed = Box&lt;dyn std::error::Error&gt;;
+
+/// English that knows a few number words and one unit.
+fn settings() -&gt; Result&lt;Settings, Failed&gt; {
+    let mut english = LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin]);
+    english.number_words = vec![(&quot;twelve&quot;.to_owned(), 12), (&quot;twenty&quot;.to_owned(), 20)];
+    english.units = vec![(&quot;millimetres&quot;.to_owned(), &quot;mm&quot;.to_owned())];
+    let draft = SettingsDraft {
+        language: &quot;en&quot;.to_owned(),
+        languages: vec![english],
+        recognisers: vec![RecogniserDraft::new(&quot;my recogniser&quot;)],
+        layout: LayoutDraft {
+            fields: vec![FieldDraft::plain(&quot;notes&quot;)],
+        },
+        live_words: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&amp;draft).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}
+
+/// Words `start..end` of part 0.
+fn words(start: u32, end: u32) -&gt; Span {
+    Span {
+        source: Source::Part(PartNo(0)),
+        words: WordRange { start, end },
+    }
+}
+
+/// One item with all five words, and two rules: &quot;twelve&quot; as a number, &quot;millimetres&quot; as a unit.
+fn proposal() -&gt; Proposal {
+    let item = ProposedItem {
+        keep: None,
+        place: Place::Field {
+            field: FieldId(&quot;notes&quot;.to_owned()),
+            row: 0,
+        },
+        certainty: Certainty::Certain,
+        spans: vec![words(0, 5)],
+    };
+    let number = ProposedForm {
+        item: 0,
+        rule: Rule::Number,
+        span: words(3, 4),
+    };
+    let unit = ProposedForm {
+        item: 0,
+        rule: Rule::Unit,
+        span: words(4, 5),
+    };
+    Proposal {
+        items: vec![item],
+        forms: vec![number, unit],
+    }
+}
+
+fn main() -&gt; Result&lt;(), Failed&gt; {
+    let (mut dictation, _) = Dictation::start(settings()?, TimeMs(0));
+    let (part, part_start) = (PartNo(0), SampleOffset(0));
+    let frame = Frame {
+        part,
+        part_start,
+        offset: Samples(0),
+        pcm: vec![1; 16_000],
+    };
+    dictation.step(TimeMs(1_000), &amp;Command::Sound(frame));
+    let cut = Command::Cut {
+        part,
+        part_start,
+        length: Samples(16_000),
+    };
+    let mut wishes = dictation.step(TimeMs(1_000), &amp;cut).wishes;
+    while let Some(wish) = wishes.pop() {
+        let (wish, answer) = match wish {
+            Wish::Hear(hear) =&gt; {
+                let text = Spoken::new(&quot;a crack of twelve millimetres&quot;.to_owned());
+                let heard = WishAnswer::Heard {
+                    text,
+                    confidence: None,
+                };
+                (hear.id, heard)
+            }
+            Wish::Place(place) =&gt; (place.id, WishAnswer::Placed(proposal())),
+            Wish::ReadLive(_) | Wish::Forget(_) =&gt; continue,
+        };
+        wishes.extend(dictation.step(TimeMs(1_500), &amp;Command::Result { wish, answer }).wishes);
+    }
+    let mut out = std::io::stdout().lock();
+    for item in dictation.board().items.iter() {
+        writeln!(out, &quot;text: {}&quot;, item.text.as_str())?;
+        for form in &amp;item.forms {
+            let heard = form.span.words;
+            let written = form.written.as_str();
+            writeln!(out, &quot;  {:?} wrote words {}..{} as {written}&quot;, form.rule, heard.start, heard.end)?;
+        }
+    }
+    Ok(())
+}</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text">text: a crack of 12 mm
+  Number wrote words 3..4 as 12
+  Unit wrote words 4..5 as mm</code></pre>
+<p><code>RulePlacer</code> and <code>anchor</code> of <code>shruti-place</code> propose no forms yet; a placer of your own can.</p>
+<h2 id="drive-a-dictation"><a class="anchor" href="#drive-a-dictation">Drive a dictation</a></h2>
+<p>A host does five things, again and again:</p>
+<ol>
+<li><strong>Send sound.</strong> <code>Command::Sound(frame)</code> for each frame, and <code>Command::Cut</code> at the end of each part. Always end
+every part with a cut or a discard.</li>
+<li><strong>Do the wishes.</strong> Answer each <code>Wish::Hear</code>, <code>Wish::ReadLive</code> and <code>Wish::Place</code> with <code>Command::Result</code>. On
+<code>Wish::Forget(id)</code>, cancel that work; an answer that still comes is ignored.</li>
+<li><strong>Keep time.</strong> Send <code>Command::Tick</code> at <code>step.next_deadline</code>, or every 100 to 500 ms.</li>
+<li><strong>Keep the events.</strong> Store every event of every step, in order, before you tell the client it was taken.</li>
+<li><strong>Show the board.</strong> Items, questions, doubt and words not placed.</li>
+</ol>
+<p>Then the person's commands: <code>Focus</code> (the cursor moved), <code>Edited</code> (they changed items), <code>Undo</code> (take a phrase out),
+<code>Answer</code> (a reply to a question), <code>Language</code> (parts from now on are in another language), <code>Pause</code> and <code>Unpause</code>, and
+finally <code>Stop { next_part }</code>.</p>
+<p>Every answer, refusal and failure, with what the host must do about it, is in
+<a href="failure-modes.html">failure-modes.md</a>.</p>
+<h2 id="rebuild-after-a-crash"><a class="anchor" href="#rebuild-after-a-crash">Rebuild after a crash</a></h2>
+<p>The events are the dictation. Keep them where a crash cannot reach (a journal on disk, a database), and after a crash
+call <code>Dictation::rebuild(events, now)</code>. The rebuilt dictation:</p>
+<ul>
+<li>has every committed phrase, item, question and answer, exactly as before;</li>
+<li>never hears a committed part again;</li>
+<li>gives new wish ids (they carry the rebuild's number, the <strong>epoch</strong>), so an answer to a wish from before the crash is
+ignored, never taken for a new one;</li>
+<li>says in its first step where the client must resend sound: <code>Note::SendAgainFrom { part, offset }</code>;</li>
+<li>asks for a placement again, since one under way was lost.</li>
+</ul>
+<p>The sound of parts not yet committed was lost with the process. If the client keeps its sound (<code>keeps_sound: true</code>),
+it sends it again from the note's part and offset, with the same part numbers. If not, those parts are reported as
+missing.</p>
+<p>The program below runs one part to the end, sends a second part without its cut, &quot;crashes&quot;, and rebuilds.</p>
+<pre><code class="language-rust">//! A crash between two parts, and the rebuild from the events alone.
+
+use std::io::Write;
+
+use shruti_core::{
+    Command, Dictation, Event, FieldDraft, Frame, LanguageDraft, LayoutDraft, PartNo,
+    RecogniserDraft, SampleOffset, Samples, Script, Settings, SettingsDraft, Spoken, TimeMs, Wish,
+    WishAnswer,
+};
+
+type Failed = Box&lt;dyn std::error::Error&gt;;
+
+fn settings() -&gt; Result&lt;Settings, Failed&gt; {
+    let draft = SettingsDraft {
+        language: &quot;en&quot;.to_owned(),
+        languages: vec![LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin])],
+        recognisers: vec![RecogniserDraft::new(&quot;my recogniser&quot;)],
+        layout: LayoutDraft {
+            fields: vec![FieldDraft::plain(&quot;notes&quot;)],
+        },
+        keeps_sound: true,
+        live_words: false,
+        placement: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&amp;draft).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}
+
+/// One second of sound for `part`, which starts at `start`.
+fn frame(part: u32, start: u64) -&gt; Command {
+    Command::Sound(Frame {
+        part: PartNo(part),
+        part_start: SampleOffset(start),
+        offset: Samples(0),
+        pcm: vec![1; 16_000],
+    })
+}
+
+/// Cuts `part` and hears it as `text`. Returns every event, for the journal.
+fn cut_and_hear(dictation: &amp;mut Dictation, part: u32, start: u64, at: TimeMs) -&gt; Vec&lt;Event&gt; {
+    let cut = Command::Cut {
+        part: PartNo(part),
+        part_start: SampleOffset(start),
+        length: Samples(16_000),
+    };
+    let step = dictation.step(at, &amp;cut);
+    let mut journal = step.events;
+    for wish in step.wishes {
+        if let Wish::Hear(hear) = wish {
+            let text = Spoken::new(format!(&quot;part {part} heard&quot;));
+            let answer = WishAnswer::Heard {
+                text,
+                confidence: None,
+            };
+            let result = dictation.step(at, &amp;Command::Result { wish: hear.id, answer });
+            journal.extend(result.events);
+        }
+    }
+    journal
+}</code></pre>
+<p>The host keeps every event in its journal. In a real host the journal is a file or a table, written before the client
+is told; here it is a vector.</p>
+<pre><code class="language-rust">fn main() -&gt; Result&lt;(), Failed&gt; {
+    let mut out = std::io::stdout().lock();
+    let (mut dictation, started) = Dictation::start(settings()?, TimeMs(0));
+    let mut journal = started.events;
+    journal.extend(dictation.step(TimeMs(1_000), &amp;frame(0, 0)).events);
+    journal.extend(cut_and_hear(&amp;mut dictation, 0, 0, TimeMs(1_000)));
+    journal.extend(dictation.step(TimeMs(2_000), &amp;frame(1, 16_000)).events);
+    drop(dictation); // the crash: part 1 was sent, but never cut or heard
+
+    let rebuilt = Dictation::rebuild(journal, TimeMs(9_000));
+    let (mut dictation, step) = rebuilt.map_err(|fault| format!(&quot;{fault:?}&quot;))?;
+    writeln!(out, &quot;phrases kept: {}&quot;, dictation.durable().phrases.len())?;
+    for note in &amp;step.notes {
+        writeln!(out, &quot;note: {note:?}&quot;)?;
+    }
+    dictation.step(TimeMs(9_100), &amp;frame(1, 16_000));
+    cut_and_hear(&amp;mut dictation, 1, 16_000, TimeMs(9_100));
+    let stop = Command::Stop {
+        next_part: PartNo(2),
+    };
+    dictation.step(TimeMs(9_200), &amp;stop);
+    writeln!(out, &quot;phrases now: {}&quot;, dictation.durable().phrases.len())?;
+    writeln!(out, &quot;finished: {}&quot;, dictation.is_finished())?;
+    Ok(())
+}</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text">phrases kept: 1
+note: SendAgainFrom { part: PartNo(1), offset: Samples(0) }
+phrases now: 2
+finished: true</code></pre>
+<p>If the journal itself is damaged (events missing, out of order, or breaking a rule), <code>rebuild</code> returns
+<code>Err(InternalFault)</code> and no dictation is made. Keep events exactly as the steps gave them.</p>
+<p><code>Dictation::events_after(seq)</code> gives the events after a number: use it to send a client what it missed after a lost
+connection.</p>
+<h2 id="show-questions-and-doubt"><a class="anchor" href="#show-questions-and-doubt">Show questions and doubt</a></h2>
+<p>The engine makes sure doubt is there; showing it is the host's job. A page that shows Shruti's words should:</p>
+<ul>
+<li><strong>Show items to confirm differently.</strong> An item with <code>certainty: Certainty::ToConfirm</code> is not settled. Mark it (an
+outline, a colour, an icon with a text label) until the person confirms or edits it.</li>
+<li><strong>Show every open question.</strong> <code>board.questions</code> holds them. Each has a <code>kind</code> (<code>HeardDifferently</code> or <code>HeardOnce</code>),
+the <code>part</code>, the <code>words</code> it holds, and <code>options</code>: option 0 is the phrase as written, option 1 what the second hearing
+wrote. Let the person choose, type, or dismiss, and send <code>Command::Answer</code>.</li>
+<li><strong>Link items to their questions.</strong> <code>item.disputes</code> names the open questions whose words the item holds or stands
+beside. Show them together.</li>
+<li><strong>Show words not placed.</strong> Items with <code>Place::NotPlaced</code> hold heard words that are in no field. Show them near the
+form, so nothing is lost.</li>
+<li><strong>Show what was not heard.</strong> <code>EventKind::NotHeard</code>, <code>EventKind::Missing</code> and the <code>gaps</code> of a phrase say where sound
+or words are missing, at their exact samples.</li>
+<li><strong>Send the person's edits.</strong> When the person changes an item, send <code>Command::Edited</code> with its id at once. A
+placement already on its way is then refused as stale, and a new one is asked for.</li>
+</ul>
+<p>The program below hears one part twice. The two recognisers differ in a side, so the engine asks. The page shows the
+item to confirm and the question; the person chooses option 1.</p>
+<pre><code class="language-rust">//! Two hearings that differ in a side: the question, the doubt, and the answer.
+
+use std::io::Write;
+
+use shruti_core::{
+    Certainty, Command, Dictation, EventKind, FieldDraft, Frame, LanguageDraft, LayoutDraft,
+    PartNo, Place, RecogniserDraft, RecogniserNo, Reply, SampleOffset, Samples, Script, Settings,
+    SettingsDraft, Spoken, TimeMs, Wish, WishAnswer,
+};
+use shruti_place::{Description, DescriptionDraft, FieldDescription, RulePlacer};
+
+type Failed = Box&lt;dyn std::error::Error&gt;;
+
+/// Two recognisers and a second hearing; sides are decisive.
+fn settings() -&gt; Result&lt;Settings, Failed&gt; {
+    let mut english = LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin]);
+    english.decisive = [&quot;left&quot;, &quot;right&quot;, &quot;no&quot;, &quot;not&quot;].map(str::to_owned).to_vec();
+    let draft = SettingsDraft {
+        language: &quot;en&quot;.to_owned(),
+        languages: vec![english],
+        recognisers: vec![RecogniserDraft::new(&quot;first&quot;), RecogniserDraft::new(&quot;second&quot;)],
+        layout: LayoutDraft {
+            fields: vec![FieldDraft::plain(&quot;notes&quot;)],
+        },
+        second_hearing: true,
+        live_words: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&amp;draft).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}
+
+/// Every sentence about a door goes to &quot;notes&quot;.
+fn placer(settings: &amp;Settings) -&gt; Result&lt;RulePlacer, Failed&gt; {
+    let draft = DescriptionDraft {
+        fields: vec![FieldDescription {
+            id: &quot;notes&quot;.to_owned(),
+            title: &quot;Notes&quot;.to_owned(),
+            other_names: Vec::new(),
+            terms: vec![&quot;door&quot;.to_owned()],
+        }],
+    };
+    let description =
+        Description::check(&amp;draft, settings).map_err(|problems| format!(&quot;{problems:?}&quot;))?;
+    Ok(RulePlacer::new(description))
+}</code></pre>
+<p>The host answers wishes until none are left. The first recogniser hears &quot;left&quot;, the second &quot;right&quot;. It also reports
+the doubt of each phrase as it comes:</p>
+<pre><code class="language-rust">/// Answers every wish until none are left, and reports each phrase's doubt.
+fn settle(
+    dictation: &amp;mut Dictation,
+    placer: &amp;RulePlacer,
+    mut wishes: Vec&lt;Wish&gt;,
+    out: &amp;mut impl Write,
+) -&gt; Result&lt;(), Failed&gt; {
+    while let Some(wish) = wishes.pop() {
+        let (wish, answer) = match wish {
+            Wish::Hear(hear) =&gt; {
+                let side = if hear.recogniser == RecogniserNo(0) { &quot;left&quot; } else { &quot;right&quot; };
+                let text = Spoken::new(format!(&quot;the {side} door is open.&quot;));
+                let heard = WishAnswer::Heard {
+                    text,
+                    confidence: None,
+                };
+                (hear.id, heard)
+            }
+            Wish::Place(place) =&gt; (place.id, WishAnswer::Placed(placer.propose(dictation))),
+            Wish::ReadLive(_) | Wish::Forget(_) =&gt; continue,
+        };
+        let step = dictation.step(TimeMs(2_000), &amp;Command::Result { wish, answer });
+        for event in &amp;step.events {
+            if let EventKind::Phrase(phrase) = &amp;event.kind {
+                writeln!(out, &quot;phrase settled: {}&quot;, phrase.doubt.is_settled())?;
+                writeln!(out, &quot;phrase disputed: {}&quot;, phrase.doubt.disputed)?;
+            }
+        }
+        wishes.extend(step.wishes);
+    }
+    Ok(())
+}</code></pre>
+<p>What a page shows, here as lines of text:</p>
+<pre><code class="language-rust">/// What a page shows: every item with its certainty, then every open question.
+fn show(dictation: &amp;Dictation, out: &amp;mut impl Write) -&gt; Result&lt;(), Failed&gt; {
+    let board = dictation.board();
+    for item in board.items.iter() {
+        let place = match &amp;item.place {
+            Place::Field { field, .. } =&gt; field.0.as_str(),
+            Place::NotPlaced =&gt; &quot;(not placed)&quot;,
+        };
+        let mark = match item.certainty {
+            Certainty::Certain =&gt; &quot;&quot;,
+            Certainty::ToConfirm =&gt; &quot;  [to confirm]&quot;,
+        };
+        writeln!(out, &quot;{place}: {}{mark}&quot;, item.text.as_str())?;
+        for question in &amp;item.disputes {
+            writeln!(out, &quot;  waits on question {}&quot;, question.0)?;
+        }
+    }
+    for question in board.questions.values() {
+        let options: Vec&lt;&amp;str&gt; = question.options.iter().map(Spoken::as_str).collect();
+        writeln!(out, &quot;question {} ({:?}): {options:?}&quot;, question.id.0, question.kind)?;
+    }
+    Ok(())
+}</code></pre>
+<p>And the run: speak, show, answer, show again.</p>
+<pre><code class="language-rust">fn main() -&gt; Result&lt;(), Failed&gt; {
+    let mut out = std::io::stdout().lock();
+    let settings = settings()?;
+    let placer = placer(&amp;settings)?;
+    let (mut dictation, _) = Dictation::start(settings, TimeMs(0));
+    let (part, part_start) = (PartNo(0), SampleOffset(0));
+    let frame = Frame {
+        part,
+        part_start,
+        offset: Samples(0),
+        pcm: vec![1; 16_000],
+    };
+    dictation.step(TimeMs(1_000), &amp;Command::Sound(frame));
+    let cut = Command::Cut {
+        part,
+        part_start,
+        length: Samples(16_000),
+    };
+    let wishes = dictation.step(TimeMs(1_000), &amp;cut).wishes;
+    settle(&amp;mut dictation, &amp;placer, wishes, &amp;mut out)?;
+    show(&amp;dictation, &amp;mut out)?;
+
+    let question = dictation.board().questions.keys().next().copied();
+    let question = question.ok_or(&quot;no question was asked&quot;)?;
+    let reply = Command::Answer {
+        question,
+        reply: Reply::Choose(1),
+    };
+    let wishes = dictation.step(TimeMs(3_000), &amp;reply).wishes;
+    settle(&amp;mut dictation, &amp;placer, wishes, &amp;mut out)?;
+    writeln!(out, &quot;after the answer:&quot;)?;
+    show(&amp;dictation, &amp;mut out)?;
+    Ok(())
+}</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text">phrase settled: false
+phrase disputed: true
+notes: the left door is open.  [to confirm]
+  waits on question 0
+question 0 (HeardDifferently): [&quot;left&quot;, &quot;right&quot;]
+after the answer:
+notes: the right door is open.</code></pre>
+<p>The phrase is written as the first recogniser heard it, marked disputed. Until the person answers, the item is to
+confirm and names its question. The answer replaces the disputed word with
+the chosen one, keeping its place in the phrase. Its words are still heard words: option 1 is what the second
+recogniser wrote, so guarantee 8 holds.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/guide.md">Read docs/guide.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

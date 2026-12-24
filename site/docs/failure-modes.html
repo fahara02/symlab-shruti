@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Failure modes of shruti-core · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Failure modes of shruti-core." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#sound">Sound</a></li>
+          <li><a href="#recognisers">Recognisers</a></li>
+          <li><a href="#placer">Placer</a></li>
+          <li><a href="#limits">Limits</a></li>
+          <li><a href="#settings">Settings</a></li>
+          <li><a href="#crash-and-rebuild">Crash and rebuild</a></li>
+          <li><a href="#internal-fault">Internal fault</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="failure-modes-of-shruti-core"><a class="anchor" href="#failure-modes-of-shruti-core">Failure modes of shruti-core</a></h1>
+<p>What can go wrong around a dictation, what it does to the dictation, how the host sees it, and what the host must do.
+Names are those of the code: <code>Answer</code>, <code>Refused</code>, <code>Ignored</code>, <code>Failure</code>, <code>Note</code>, <code>EventKind</code>, <code>NotHeardReason</code>,
+<code>AnswerFault</code>, <code>PlacementFault</code> and <code>Wish</code>. Every step returns a <code>Step</code> with its <code>answer</code>, <code>events</code>, <code>wishes</code>, <code>live</code>,
+<code>notes</code> and <code>failures</code>.</p>
+<p>Rules that hold for every row:</p>
+<ul>
+<li>A refused command changes nothing. The same command may be sent again.</li>
+<li>A command sent twice counts once: the second answer is <code>Answer::AlreadyHad</code>.</li>
+<li>A failure of the world never stops a step: it is listed in <code>Step::failures</code> and the step completes.</li>
+<li>Every wish has a moment after which it is no longer awaited. When the core gives up on one it says
+<code>Wish::Forget(id)</code>; the host should drop that work, and any answer that still comes is ignored.</li>
+<li>The core notices time only through commands. Send <code>Command::Tick</code> with the current moment regularly (every 100 to
+500 ms is enough), or budgets and waits run out only at the next command.</li>
+</ul>
+<h2 id="sound"><a class="anchor" href="#sound">Sound</a></h2>
+<div class="table"><table>
+<thead><tr><th>Fault</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td>Frame lost, client keeps its sound (<code>keeps_sound: true</code>)</td><td>The frame after the hole is not taken</td><td><code>Refused::Gap { expected }</code> for the frame after the hole</td><td>Send the part's sound again from <code>expected</code></td></tr>
+<tr><td>Frame lost, client keeps no sound</td><td>The part is heard without it</td><td>The later frame is <code>Answer::Taken</code>; the hole is in <code>Phrase::gaps</code> or <code>NotHeard::gaps</code> at its exact samples, once <code>part_wait_ms</code> has passed after the cut</td><td>Show the gap if it matters; nothing to resend</td></tr>
+<tr><td>Frame duplicated</td><td>Counts once</td><td><code>Answer::AlreadyHad</code></td><td>Nothing</td></tr>
+<tr><td>Frames swapped</td><td>Holes are filled when the later frame comes; nothing is lost</td><td><code>Answer::Taken</code> for both</td><td>Nothing</td></tr>
+<tr><td>Frame late, its part not heard yet</td><td>Fills its hole</td><td><code>Answer::Taken</code></td><td>Nothing</td></tr>
+<tr><td>Frame late, its part already heard or committed</td><td>Not heard again</td><td><code>Answer::AlreadyHad</code></td><td>Nothing</td></tr>
+<tr><td>Frame past the part's cut</td><td>Not taken</td><td><code>Refused::PastCut</code></td><td>Fix the client: the cut length is wrong, or the frame is</td></tr>
+<tr><td>Frame with another start for its part, or overlapping an earlier part</td><td>Not taken</td><td><code>Refused::Conflict { rule }</code></td><td>Fix the client's numbering</td></tr>
+<tr><td>Frame after stop, for a part the stop did not count</td><td>Not taken</td><td><code>Refused::Stopping</code></td><td>Nothing; the dictation is ending</td></tr>
+<tr><td>Frame while paused</td><td>Not taken</td><td><code>Refused::Paused</code></td><td>Send <code>Command::Unpause</code> first</td></tr>
+<tr><td>Part never arrives</td><td>Later parts wait for it, up to <code>part_wait_ms</code> after a later part is seen or stop counts it</td><td><code>EventKind::Missing</code> with <code>from</code> and <code>to</code>, the samples where it would have been</td><td>Show the missing range; nothing to resend</td></tr>
+<tr><td>Cut never arrives</td><td>The part stays open: it holds sound and keeps later parts from being committed</td><td>While running: nothing, until the part reaches <code>part_ms_max</code> (then the engine cuts it, see limits). On <code>Command::Pause</code> or <code>Command::Stop</code> the engine cuts it at what arrived: <code>Note::CutByEngine { part, length }</code>; while stopping, a part with no frame for <code>part_wait_ms</code> is cut too</td><td>Always send <code>Command::Cut</code> or <code>Command::Discard</code> for every part; send <code>Command::Stop</code> to end</td></tr>
+<tr><td>Cut sent with another length than before</td><td>Not taken</td><td><code>Refused::Conflict { rule: &quot;one length per part&quot; }</code></td><td>Fix the client</td></tr>
+</tbody>
+</table></div>
+<h2 id="recognisers"><a class="anchor" href="#recognisers">Recognisers</a></h2>
+<div class="table"><table>
+<thead><tr><th>Fault</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td>Recogniser fails</td><td>The next recogniser in the order is asked</td><td><code>Failure::HearingFailed { part, recogniser, why }</code>; a new <code>Wish::Hear</code></td><td>Answer the new wish</td></tr>
+<tr><td>Recogniser hangs</td><td>Given up at its answer budget; the next one is asked</td><td><code>Failure::HearingTimedOut { part, recogniser }</code>, <code>Wish::Forget(id)</code>, a new <code>Wish::Hear</code></td><td>Cancel the old request; answer the new wish</td></tr>
+<tr><td>Answer in a foreign script</td><td>Refused; the next recogniser is asked</td><td><code>Failure::AnswerRefused { why: AnswerFault::ForeignScript, .. }</code></td><td>Check the recogniser's language setting</td></tr>
+<tr><td>Answer floods: too long, too many words for the sound, control characters</td><td>Refused; the next recogniser is asked</td><td><code>Failure::AnswerRefused</code> with <code>AnswerFault::TooLong</code>, <code>TooManyWords</code> or <code>ControlCharacters</code></td><td>Check the recogniser</td></tr>
+<tr><td>Answers flood: repeated, late or for unknown wishes</td><td>Change nothing</td><td><code>Answer::Ignored(Ignored::LateAnswer)</code> or <code>Ignored::UnknownWish</code></td><td>Nothing; stop sending them if you can</td></tr>
+<tr><td>Answer of the wrong kind for its wish</td><td>Changes nothing; the wish is still awaited</td><td><code>Answer::Ignored(Ignored::WrongKind)</code></td><td>Fix the host's routing of answers</td></tr>
+<tr><td>Every recogniser in the order was asked and failed, timed out or was refused</td><td>No phrase for the part; later parts go on. Each recogniser has a time budget of its own, so a slow one never uses up the next one's time</td><td><code>EventKind::NotHeard</code> with <code>NotHeardReason::AllFailed</code>; <code>NoRecogniser</code> when no recogniser serves the language</td><td>Tell the person the part was not heard</td></tr>
+<tr><td>Fallback recogniser wrote the text</td><td>The phrase counts, as provisional</td><td><code>Phrase::doubt.provisional</code>; its items are <code>Certainty::ToConfirm</code></td><td>Show the text as not settled</td></tr>
+<tr><td>Confidence below <code>low_confidence_permille</code></td><td>The phrase counts, marked low</td><td><code>Phrase::doubt.low_confidence</code>; items <code>ToConfirm</code></td><td>Show the text as not settled</td></tr>
+<tr><td>Second hearing differs in a decisive word</td><td>The phrase counts; the disputed words wait in a question</td><td><code>EventKind::Asked(Question)</code> with <code>QuestionKind::HeardDifferently</code> or <code>HeardOnce</code>, in the same step as <code>EventKind::Phrase</code></td><td>Show the question; send <code>Command::Answer</code> with <code>Reply::Choose</code>, <code>Typed</code> or <code>Dismiss</code></td></tr>
+<tr><td>Second hearing differs in other words only</td><td>The first hearing stands</td><td>Nothing</td><td>Nothing</td></tr>
+<tr><td>Second hearing set but did not come</td><td>The phrase counts, marked unchecked</td><td><code>Phrase::doubt.unchecked</code>; items <code>ToConfirm</code></td><td>Show the text as not settled</td></tr>
+<tr><td>Reader of live words fails or hangs</td><td>No live words for that reading; final text is not affected</td><td><code>Failure::LiveFailed { part }</code>; <code>Wish::Forget(id)</code> after <code>live_budget_ms</code></td><td>Nothing</td></tr>
+</tbody>
+</table></div>
+<h2 id="placer"><a class="anchor" href="#placer">Placer</a></h2>
+<div class="table"><table>
+<thead><tr><th>Fault</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td>Placer fails</td><td>Nothing is placed by it; phrases are already written</td><td><code>Failure::PlacementFailed { wish }</code></td><td>Nothing; the next phrase or change asks again</td></tr>
+<tr><td>Placer hangs</td><td>Given up at <code>place_budget_ms</code></td><td><code>Failure::PlacementFailed { wish }</code>, <code>Wish::Forget(id)</code></td><td>Cancel the old request</td></tr>
+<tr><td>Placement wrong in any item</td><td>Refused as a whole; nothing changes</td><td><code>Failure::PlacementRefused { why }</code>, with <code>PlacementFault::UnknownField</code>, <code>BadRow</code>, <code>EmptySpan</code>, <code>SpanOutOfRange</code>, <code>SourceGone</code>, <code>WordTwice</code>, <code>PersonsWords</code>, <code>QuestionWords</code>, <code>UnknownItem</code>, <code>PersonsItem</code>, <code>KeptTwice</code> or <code>TooMany</code></td><td>Fix the placer</td></tr>
+<tr><td>Placement drops words</td><td>Taken; the dropped words are &quot;not placed&quot;</td><td><code>EventKind::Placed</code>, and <code>Failure::WordsNotCovered { count }</code></td><td>Show the words that are not placed</td></tr>
+<tr><td>Placement wrong in meaning (right spans, wrong field)</td><td>Taken; the core cannot see it</td><td><code>EventKind::Placed</code></td><td>Let the person check and edit; an edited item is theirs</td></tr>
+<tr><td>Placement stale: prepared before the person's last edit, undo or answer</td><td>Refused; a new placement is asked for</td><td><code>Failure::PlacementRefused { why: PlacementFault::Stale }</code>, a new <code>Wish::Place</code></td><td>Answer the new wish</td></tr>
+<tr><td>The person edits while a placement is on its way</td><td>The edit counts; the placement in flight will be stale</td><td><code>EventKind::Edited { items }</code>, later <code>PlacementFault::Stale</code> and a new <code>Wish::Place</code></td><td>Send <code>Command::Edited</code> as soon as the person changes an item</td></tr>
+</tbody>
+</table></div>
+<h2 id="limits"><a class="anchor" href="#limits">Limits</a></h2>
+<p>Every limit is a setting in <code>LimitsDraft</code>, with its default and range in <code>defaults</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Limit reached</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td><code>kept_sound_ms_max</code>: sound held, not yet heard</td><td>The frame is not taken</td><td><code>Refused::OverLimit { limit: &quot;kept_sound_ms_max&quot; }</code></td><td>Wait for parts to be heard, then send it again; or check that recognisers answer</td></tr>
+<tr><td><code>part_ms_max</code>: length of one part</td><td>The engine cuts the part at what arrived</td><td><code>Refused::OverLimit { limit: &quot;part_ms_max&quot; }</code> and <code>Note::CutByEngine { part, length }</code></td><td>Start a new part for the rest of the sound; cut parts sooner</td></tr>
+<tr><td><code>open_parts_max</code>: parts known, not yet committed</td><td>The frame or cut is not taken</td><td><code>Refused::OverLimit { limit: &quot;open_parts_max&quot; }</code></td><td>Wait until earlier parts are committed</td></tr>
+<tr><td><code>parts_max</code>: parts in one dictation</td><td>The frame or cut is not taken</td><td><code>Refused::OverLimit { limit: &quot;parts_max&quot; }</code></td><td>Stop and start a new dictation</td></tr>
+<tr><td><code>part_gaps_max</code>: holes in one part</td><td>The frame is not taken; a part with too many holes, or no sound at all, is not heard</td><td><code>Refused::OverLimit { limit: &quot;part_gaps_max&quot; }</code>; <code>NotHeard</code> with <code>NotHeardReason::TooManyGaps</code></td><td>Check the client's connection</td></tr>
+<tr><td><code>events_max</code>: events in one dictation</td><td>Commands of the person (language, focus, undo, answer, edit) are not taken</td><td><code>Refused::OverLimit { limit: &quot;events_max&quot; }</code></td><td>Stop and start a new dictation</td></tr>
+<tr><td><code>items_max</code>, <code>item_spans_max</code></td><td>The placement is refused as a whole</td><td><code>Failure::PlacementRefused { why: PlacementFault::TooMany }</code></td><td>Fix the placer, or raise the limit</td></tr>
+<tr><td><code>questions_max</code></td><td>Further disputes of later parts raise no question; the phrase is still written with its other doubt marks</td><td>Nothing more is asked</td><td>Keep the limit high enough for the dictation's length</td></tr>
+<tr><td><code>answer_chars_max</code></td><td>The answer is refused</td><td><code>AnswerFault::TooLong</code></td><td>Check the recogniser</td></tr>
+<tr><td><code>words_per_second_max</code>, <code>words_extra_max</code>, <code>part_words_max</code></td><td>The answer is refused</td><td><code>AnswerFault::TooManyWords</code></td><td>Check the recogniser</td></tr>
+<tr><td><code>parallel_hearings_max</code></td><td>Further hearings wait their turn; nothing is refused</td><td>Fewer <code>Wish::Hear</code> at a time</td><td>Nothing</td></tr>
+<tr><td>Answer budget of a recogniser</td><td>That recogniser is given up</td><td><code>Failure::HearingTimedOut</code></td><td>See &quot;Recogniser hangs&quot;</td></tr>
+<tr><td><code>part_budget_ms</code></td><td>Once one answer is in hand, recognisers still awaited (a better one, or the second hearing) are given up</td><td><code>Failure::HearingTimedOut</code>; the phrase comes from the answer in hand, <code>Doubt.unchecked</code> when the second hearing did not come</td><td>Nothing; the doubt is shown</td></tr>
+<tr><td><code>live_budget_ms</code></td><td>That reading is given up</td><td><code>Failure::LiveFailed</code></td><td>Nothing</td></tr>
+<tr><td><code>place_budget_ms</code></td><td>That placement is given up</td><td><code>Failure::PlacementFailed</code></td><td>See &quot;Placer hangs&quot;</td></tr>
+<tr><td><code>part_wait_ms</code></td><td>Waiting for missing sound or a missing part ends</td><td>Gaps in <code>Phrase::gaps</code> or <code>NotHeard::gaps</code>; <code>EventKind::Missing</code></td><td>See &quot;Frame lost&quot; and &quot;Part never arrives&quot;</td></tr>
+</tbody>
+</table></div>
+<h2 id="settings"><a class="anchor" href="#settings">Settings</a></h2>
+<div class="table"><table>
+<thead><tr><th>Fault</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td>Settings or layout out of range, inconsistent, duplicated or unknown</td><td>No dictation starts</td><td><code>Settings::check</code> returns every <code>SettingsProblem</code> at once</td><td>Fix the settings</td></tr>
+</tbody>
+</table></div>
+<h2 id="crash-and-rebuild"><a class="anchor" href="#crash-and-rebuild">Crash and rebuild</a></h2>
+<p>The host keeps every event a step returns. After a crash it calls <code>Dictation::rebuild(events, now)</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Fault</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td>Crash, client keeps its sound</td><td>Committed parts stay committed and are never heard again. Sound not yet committed was lost with the process</td><td><code>EventKind::Rebuilt { epoch }</code> and <code>Note::SendAgainFrom { part, offset }</code></td><td>Send the sound again from that part and offset, with the same part numbers</td></tr>
+<tr><td>Crash, client keeps no sound</td><td>As above, but the lost sound cannot come back</td><td>The same <code>Note::SendAgainFrom</code>; parts whose sound does not come are reported as <code>EventKind::Missing</code>, or with gaps</td><td>Go on with the next part, or stop; show the missing ranges</td></tr>
+<tr><td>Answer to a wish made before the crash</td><td>Never taken: wish ids carry the rebuild's number</td><td><code>Answer::Ignored(Ignored::UnknownWish)</code></td><td>Answer the new wishes the rebuild makes</td></tr>
+<tr><td>A cloud request that left before the crash</td><td>It may be made, and billed, again</td><td>A new <code>Wish::Hear</code> for the same part</td><td>See <code>KNOWN_ISSUES.md</code></td></tr>
+<tr><td>Events damaged or out of order</td><td>No dictation is rebuilt</td><td><code>Dictation::rebuild</code> returns <code>Err(InternalFault)</code></td><td>Keep events as the steps gave them; report the rule</td></tr>
+<tr><td>Events lost after the last journal write</td><td>The dictation is rebuilt as it was at that write</td><td>Fewer events than the client saw</td><td>Write events before answering the client</td></tr>
+</tbody>
+</table></div>
+<h2 id="internal-fault"><a class="anchor" href="#internal-fault">Internal fault</a></h2>
+<div class="table"><table>
+<thead><tr><th>Fault</th><th>Effect</th><th>How it shows</th><th>What the host must do</th></tr></thead>
+<tbody>
+<tr><td>A rule of the core's own does not hold (a bug)</td><td>Nothing of that step is committed. The dictation goes back to its last good state and takes no more commands. Other dictations are not affected, and the program is not stopped</td><td><code>Answer::Fault(InternalFault { rule })</code> for that step and every later one; <code>Dictation::fault()</code></td><td>Tell the person the dictation ended; the text so far is in its events. Start a new dictation, and report the bug with the rule's name and, if you can, the commands that led to it (no real text)</td></tr>
+</tbody>
+</table></div>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/failure-modes.md">Read docs/failure-modes.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tutorial · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Tutorial." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html" aria-current="page">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#1-your-first-dictation">1. Your first dictation</a></li>
+          <li><a href="#2-placing-with-rules">2. Placing with rules</a></li>
+          <li><a href="#3-in-the-browser">3. In the browser</a></li>
+          <li><a href="#4-local-models">4. Local models</a></li>
+          <li><a href="#how-the-code-here-is-checked">How the code here is checked</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="tutorial"><a class="anchor" href="#tutorial">Tutorial</a></h1>
+<p>Four short lessons. The first two take an hour together and need only Rust. The third puts Shruti in a web page. The
+fourth hears real speech with local models.</p>
+<ol>
+<li><a href="#1-your-first-dictation">Your first dictation</a>: settings, sound, a cut, a hearing, a placement, the end.</li>
+<li><a href="#2-placing-with-rules">Placing with rules</a>: describe your fields, and let <code>RulePlacer</code> choose where words go.</li>
+<li><a href="#3-in-the-browser">In the browser</a>: the npm package, with sound from Ison.</li>
+<li><a href="#4-local-models">Local models</a>: a recogniser on your own machine.</li>
+</ol>
+<p>You need Rust 1.85 or newer. Words in <code>code</code> are names from the crates; the <a href="guide.html">guide</a> explains each idea once.</p>
+<h2 id="1-your-first-dictation"><a class="anchor" href="#1-your-first-dictation">1. Your first dictation</a></h2>
+<p>A dictation is a conversation between your program (the <strong>host</strong>) and the engine. You send <strong>commands</strong>, each with the
+moment it happened. Every command returns a <strong>step</strong>: what it caused. A step can hold <strong>wishes</strong>: work the engine needs
+done outside, such as &quot;hear this part&quot;. You do the work and send the answer back as another command.</p>
+<p>The engine never waits, never reads a clock, never touches a file or the network. So the whole lesson runs in one
+function, with no threads.</p>
+<p>The program is <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/examples/first_dictation.rs">undefined</a>.
+Run it from a clone of the repository:</p>
+<pre><code class="language-sh">cargo run -p shruti-core --example first_dictation</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text">Field { field: FieldId(&quot;notes&quot;), row: 0 } holds &quot;no water seen&quot;
+finished: true</code></pre>
+<p>Here is how it gets there, in six steps.</p>
+<h3 id="step-1-settings"><a class="anchor" href="#step-1-settings">Step 1: settings</a></h3>
+<p>A dictation starts only from checked settings. You write a <code>SettingsDraft</code>; <code>Settings::check</code> turns it into
+<code>Settings</code>, or returns every problem at once.</p>
+<pre><code class="language-rust">/// English, one recogniser, one field.
+fn settings() -&gt; Result&lt;Settings, Failed&gt; {
+    let draft = SettingsDraft {
+        language: &quot;en&quot;.to_owned(),
+        languages: vec![LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin])],
+        recognisers: vec![RecogniserDraft::new(&quot;my recogniser&quot;)],
+        layout: LayoutDraft {
+            fields: vec![FieldDraft::plain(&quot;notes&quot;)],
+        },
+        live_words: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&amp;draft).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}</code></pre>
+<ul>
+<li><code>language</code> is the language the dictation starts in. It must be one of <code>languages</code>.</li>
+<li><code>LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin])</code> says that answers in English are written in Latin letters. An answer in
+another script is refused.</li>
+<li><code>RecogniserDraft::new(&quot;my recogniser&quot;)</code> names one recogniser. The name means something only to you; the engine
+knows it by its place in the list.</li>
+<li>The layout has one field, <code>notes</code>.</li>
+<li><code>live_words: false</code> turns off the words shown while a person still speaks. They are on by default.</li>
+</ul>
+<p>Everything else keeps its default. The <a href="guide.html#settings-reference">settings reference</a> lists every limit.</p>
+<h3 id="step-2-frames"><a class="anchor" href="#step-2-frames">Step 2: frames</a></h3>
+<p>Sound comes in <strong>parts</strong>, numbered by you from 0. A part is a stretch of speech, usually ended by a pause. Each
+<strong>frame</strong> of sound names its part, the part's first sample on the dictation's clock (<code>part_start</code>) and its own
+<code>offset</code> in the part. That is how the engine notices sound that was lost, doubled or swapped.</p>
+<pre><code class="language-rust">/// Sends one second of sound as part 0 and cuts it; returns the wishes that follow.
+fn speak(dictation: &amp;mut Dictation) -&gt; Result&lt;Vec&lt;Wish&gt;, Failed&gt; {
+    let (part, part_start) = (PartNo(0), SampleOffset(0));
+    let pcm = vec![1; 16_000];
+    let frame = Frame {
+        part,
+        part_start,
+        offset: Samples(0),
+        pcm,
+    };
+    let taken = dictation.step(TimeMs(1_000), &amp;Command::Sound(frame)).answer;
+    if taken != Answer::Taken {
+        return Err(format!(&quot;frame not taken: {taken:?}&quot;).into());
+    }</code></pre>
+<p>The sound is mono, 16-bit, at the dictation's sample rate (16 kHz unless you set another). Here it is one second of
+silence-like samples, in a single frame. A real host sends small frames, for example 20 ms each, with <code>offset</code> going
+up by the samples sent.</p>
+<p>Every step has an <code>answer</code>: <code>Taken</code>, <code>AlreadyHad</code> (you sent it before; it counts once), <code>Ignored</code> or <code>Refused</code> with a
+reason. A refused command changes nothing, so you may send it again.</p>
+<h3 id="step-3-the-cut"><a class="anchor" href="#step-3-the-cut">Step 3: the cut</a></h3>
+<p>A <strong>cut</strong> says the part is complete, and how long it is. Now the engine can hear it.</p>
+<pre><code class="language-rust">    let cut = Command::Cut {
+        part,
+        part_start,
+        length: Samples(16_000),
+    };
+    Ok(dictation.step(TimeMs(1_000), &amp;cut).wishes)
+}</code></pre>
+<p>The step that takes the cut holds a wish: <code>Wish::Hear</code>. It carries the part's sound, its language, the language's word
+list, and <code>until</code>: the moment after which the engine stops waiting and asks the next recogniser.</p>
+<h3 id="step-4-hear-the-wish"><a class="anchor" href="#step-4-hear-the-wish">Step 4: hear the wish</a></h3>
+<p>The host does the work. In this lesson, <code>world</code> plays both your recogniser and your placer. The recogniser &quot;hears&quot;
+three words:</p>
+<pre><code class="language-rust">/// The host's side: a recogniser that hears three words, a placer that puts them in &quot;notes&quot;.
+fn world(wish: Wish) -&gt; Option&lt;(WishId, WishAnswer)&gt; {
+    match wish {
+        Wish::Hear(hear) =&gt; {
+            let text = Spoken::new(&quot;no water seen&quot;.to_owned());
+            Some((
+                hear.id,
+                WishAnswer::Heard {
+                    text,
+                    confidence: None,
+                },
+            ))
+        }</code></pre>
+<p>The answer goes back as <code>Command::Result { wish, answer }</code>. The engine checks it before it counts: too long, too many
+words for one second of sound, control characters, letters of another script, the same words looping, or nothing but a
+phrase recognisers invent over silence, and it would be refused and the next recogniser asked. This one passes, and the part becomes a <strong>phrase</strong>: the event <code>EventKind::Phrase</code>.</p>
+<p><code>Spoken</code> is heard text. Its <code>Debug</code> form shows only its length, so heard words never land in a log by accident.</p>
+<h3 id="step-5-place-the-wish"><a class="anchor" href="#step-5-place-the-wish">Step 5: place the wish</a></h3>
+<p>A phrase makes the engine ask where its words go: <code>Wish::Place</code>. A <strong>placer</strong> answers with <strong>items</strong>. An item is a
+place (a field, or &quot;not placed&quot;) and <strong>spans</strong>: runs of heard words, by position. A placer cannot give text. The
+engine builds the text from the spans, so no word can appear that was not heard.</p>
+<pre><code class="language-rust">        Wish::Place(place) =&gt; {
+            let words = WordRange { start: 0, end: 3 };
+            let spans = vec![Span {
+                source: Source::Part(PartNo(0)),
+                words,
+            }];
+            let field = Place::Field {
+                field: FieldId(&quot;notes&quot;.to_owned()),
+                row: 0,
+            };
+            let item = ProposedItem {
+                keep: None,
+                place: field,
+                certainty: Certainty::Certain,
+                spans,
+            };
+            Some((
+                place.id,
+                WishAnswer::Placed(Proposal {
+                    forms: Vec::new(),
+                    items: vec![item],
+                }),
+            ))
+        }
+        Wish::ReadLive(_) | Wish::Forget(_) =&gt; None,
+    }
+}</code></pre>
+<p>Words 0 to 3 (the end is not included) of part 0 go into <code>notes</code>. <code>forms</code> stays empty here: it is where a placer
+names a rule of the engine that writes some heard words another way, such as &quot;twelve&quot; as &quot;12&quot; (see
+<a href="guide.html#changes-of-form">the guide</a>). The engine checks the whole proposal: every word
+heard, each in one item only, nothing of the person's touched, no decisive word cut off from the word after it. If one
+item is wrong, the whole proposal is refused and nothing changes. Here it passes: the event <code>EventKind::Placed</code>.</p>
+<h3 id="step-6-stop"><a class="anchor" href="#step-6-stop">Step 6: stop</a></h3>
+<p>The main loop sends each answer and collects the new wishes, then stops:</p>
+<pre><code class="language-rust">fn main() -&gt; Result&lt;(), Failed&gt; {
+    let (mut dictation, _) = Dictation::start(settings()?, TimeMs(0));
+    let mut wishes = speak(&amp;mut dictation)?;
+    let mut at: u64 = 1_000;
+    while let Some(wish) = wishes.pop() {
+        let Some((wish, answer)) = world(wish) else {
+            continue;
+        };
+        at = at.saturating_add(300);
+        wishes.extend(
+            dictation
+                .step(TimeMs(at), &amp;Command::Result { wish, answer })
+                .wishes,
+        );
+    }
+    let stopped = dictation
+        .step(
+            TimeMs(at),
+            &amp;Command::Stop {
+                next_part: PartNo(1),
+            },
+        )
+        .answer;
+    if stopped != Answer::Taken {
+        return Err(format!(&quot;stop not taken: {stopped:?}&quot;).into());
+    }</code></pre>
+<p><code>Command::Stop { next_part: PartNo(1) }</code> says &quot;I sent parts up to 0&quot;. The dictation finishes once every part before
+<code>next_part</code> is done and no placement is under way. Then <code>dictation.board()</code> holds the result: the heard words, the
+items and any open questions.</p>
+<h3 id="what-a-real-host-adds"><a class="anchor" href="#what-a-real-host-adds">What a real host adds</a></h3>
+<p>The lesson leaves out three things a real host must do:</p>
+<ul>
+<li><strong>Send <code>Command::Tick</code>.</strong> The engine notices time only through commands. Every step says when it next needs one, in
+<code>step.next_deadline</code>. Send a tick then (or every 100 to 500 ms), or a recogniser that hangs is never given up.</li>
+<li><strong>Keep the events.</strong> Every step's <code>events</code> are numbered from 1. They alone rebuild the dictation after a crash. See
+<a href="guide.html#rebuild-after-a-crash">the guide</a>.</li>
+<li><strong>Show what the engine shows.</strong> Questions, doubt and words not placed must reach the person. See
+<a href="guide.html#show-questions-and-doubt">the guide</a>.</li>
+</ul>
+<h2 id="2-placing-with-rules"><a class="anchor" href="#2-placing-with-rules">2. Placing with rules</a></h2>
+<p>Writing spans by hand is fine for one field. For a real form, the crate <code>shruti-place</code> proposes placements for you.
+<code>RulePlacer</code> follows the way people dictate into a form:</p>
+<ol>
+<li>If the cursor is set to &quot;only here&quot;, everything goes there.</li>
+<li>A sentence that is only a field's heading (&quot;Comments.&quot;) makes that field the current one. The heading's own words
+are shown as not placed, since a heading is a command, not content.</li>
+<li>While a heading is current, sentences go to its field.</li>
+<li>Otherwise a sentence goes to the field whose <strong>terms</strong> it holds most often. A tie goes to the field first on the
+page.</li>
+<li>Otherwise it goes to the cursor's field, marked to confirm. With no cursor it is not placed.</li>
+</ol>
+<p>A sentence ends at <code>.</code>, <code>?</code>, <code>!</code>, <code>;</code> or <code>:</code>, and at the end of a part.</p>
+<p>The program below is built and run with the documents (see <a href="#how-the-code-here-is-checked">how the code is checked</a>).
+Put it in <code>examples/placing_with_rules.rs</code> of a crate that depends on <code>shruti-core</code> and <code>shruti-place</code>, and run
+<code>cargo run --example placing_with_rules</code>.</p>
+<h3 id="the-settings"><a class="anchor" href="#the-settings">The settings</a></h3>
+<p>An inspection report with two fields. Sides and negations are <strong>decisive words</strong>: the engine never lets a placer cut
+&quot;not&quot; off from the word after it.</p>
+<pre><code class="language-rust">//! Placing with rules: a described layout, three spoken parts, and `RulePlacer`.
+
+use std::io::Write;
+
+use shruti_core::{
+    Answer, Command, Dictation, FieldDraft, Frame, LanguageDraft, LayoutDraft, PartNo, Place,
+    RecogniserDraft, SampleOffset, Samples, Script, Settings, SettingsDraft, Spoken, TimeMs, Wish,
+    WishAnswer,
+};
+use shruti_place::{Description, DescriptionDraft, FieldDescription, RulePlacer};
+
+type Failed = Box&lt;dyn std::error::Error&gt;;
+
+/// Samples in one second at the default rate of 16 kHz.
+const SECOND: u64 = 16_000;
+
+/// English with its decisive words, one recogniser, two fields.
+fn settings() -&gt; Result&lt;Settings, Failed&gt; {
+    let mut english = LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin]);
+    english.decisive = [&quot;left&quot;, &quot;right&quot;, &quot;no&quot;, &quot;not&quot;].map(str::to_owned).to_vec();
+    let draft = SettingsDraft {
+        language: &quot;en&quot;.to_owned(),
+        languages: vec![english],
+        recognisers: vec![RecogniserDraft::new(&quot;my recogniser&quot;)],
+        layout: LayoutDraft {
+            fields: vec![FieldDraft::plain(&quot;comments&quot;), FieldDraft::plain(&quot;action&quot;)],
+        },
+        live_words: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&amp;draft).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}</code></pre>
+<p><code>LanguageDraft::new</code> already makes every word with a digit decisive (<code>digits_are_decisive</code>), so &quot;12&quot; stays with &quot;mm&quot;.</p>
+<h3 id="the-description"><a class="anchor" href="#the-description">The description</a></h3>
+<p>The layout says which fields exist. The <strong>description</strong> says what they mean to a placer: the heading as written,
+other names it is said by, and terms that point to it. <code>Description::check</code> checks it against the layout and returns
+every problem at once.</p>
+<pre><code class="language-rust">/// What the fields mean to the placer.
+fn description(settings: &amp;Settings) -&gt; Result&lt;Description, Failed&gt; {
+    let draft = DescriptionDraft {
+        fields: vec![
+            FieldDescription {
+                id: &quot;comments&quot;.to_owned(),
+                title: &quot;Comments&quot;.to_owned(),
+                other_names: vec![&quot;what we saw&quot;.to_owned()],
+                terms: vec![&quot;crack&quot;.to_owned(), &quot;seal&quot;.to_owned()],
+            },
+            FieldDescription {
+                id: &quot;action&quot;.to_owned(),
+                title: &quot;Action&quot;.to_owned(),
+                other_names: vec![&quot;to do&quot;.to_owned()],
+                terms: vec![&quot;replace&quot;.to_owned(), &quot;order&quot;.to_owned()],
+            },
+        ],
+    };
+    Description::check(&amp;draft, settings).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}</code></pre>
+<p>A heading or term has at most <code>PHRASE_WORDS_MAX</code> (6) words. Headings and terms are compared in lower case, without
+the punctuation around words.</p>
+<h3 id="the-host"><a class="anchor" href="#the-host">The host</a></h3>
+<p>One function speaks a part and answers every wish that follows. The recogniser is played by a fixed text. The placer
+is <code>RulePlacer::propose</code>: it reads the whole dictation as it stands and proposes a placement for all of it.</p>
+<pre><code class="language-rust">/// Speaks part `number` as one second of sound, hears it as `text`, and places with the rules.
+fn speak(
+    dictation: &amp;mut Dictation,
+    placer: &amp;RulePlacer,
+    number: u32,
+    text: &amp;str,
+) -&gt; Result&lt;(), Failed&gt; {
+    let part = PartNo(number);
+    let part_start = SampleOffset(u64::from(number).saturating_mul(SECOND));
+    let at = TimeMs(u64::from(number).saturating_mul(1_000).saturating_add(1_000));
+    let frame = Frame {
+        part,
+        part_start,
+        offset: Samples(0),
+        pcm: vec![1; 16_000],
+    };
+    let taken = dictation.step(at, &amp;Command::Sound(frame)).answer;
+    if taken != Answer::Taken {
+        return Err(format!(&quot;frame not taken: {taken:?}&quot;).into());
+    }
+    let cut = Command::Cut {
+        part,
+        part_start,
+        length: Samples(SECOND),
+    };
+    let mut wishes = dictation.step(at, &amp;cut).wishes;
+    while let Some(wish) = wishes.pop() {
+        let (wish, answer) = match wish {
+            Wish::Hear(hear) =&gt; {
+                let text = Spoken::new(text.to_owned());
+                let heard = WishAnswer::Heard {
+                    text,
+                    confidence: None,
+                };
+                (hear.id, heard)
+            }
+            Wish::Place(place) =&gt; (place.id, WishAnswer::Placed(placer.propose(dictation))),
+            Wish::ReadLive(_) | Wish::Forget(_) =&gt; continue,
+        };
+        let step = dictation.step(at, &amp;Command::Result { wish, answer });
+        wishes.extend(step.wishes);
+    }
+    Ok(())
+}</code></pre>
+<p>Each new phrase asks for a new placement of the whole dictation. The placer proposes all of it again, and the engine
+turns the difference into changes: items added, replaced or removed, in one <code>EventKind::Placed</code>.</p>
+<h3 id="the-run"><a class="anchor" href="#the-run">The run</a></h3>
+<p>Three parts: a sentence with a term, a heading, and a sentence under that heading.</p>
+<pre><code class="language-rust">fn main() -&gt; Result&lt;(), Failed&gt; {
+    let settings = settings()?;
+    let placer = RulePlacer::new(description(&amp;settings)?);
+    let (mut dictation, _) = Dictation::start(settings, TimeMs(0));
+    let spoken = [
+        &quot;the left door seal is not tight.&quot;,
+        &quot;Action.&quot;,
+        &quot;order a new seal by Friday.&quot;,
+    ];
+    for (number, text) in (0_u32..).zip(spoken) {
+        speak(&amp;mut dictation, &amp;placer, number, text)?;
+    }
+    let stop = Command::Stop {
+        next_part: PartNo(3),
+    };
+    let _ = dictation.step(TimeMs(9_000), &amp;stop);
+    let mut out = std::io::stdout().lock();
+    for item in dictation.board().items.iter() {
+        let place = match &amp;item.place {
+            Place::Field { field, .. } =&gt; field.0.as_str(),
+            Place::NotPlaced =&gt; &quot;(not placed)&quot;,
+        };
+        writeln!(out, &quot;{place:&gt;12}: {}&quot;, item.text.as_str())?;
+    }
+    writeln!(out, &quot;finished: {}&quot;, dictation.is_finished())?;
+    Ok(())
+}</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text">    comments: the left door seal is not tight.
+(not placed): Action.
+      action: order a new seal by Friday.
+finished: true</code></pre>
+<ul>
+<li>&quot;seal&quot; is a term of <code>comments</code>, so the first sentence goes there (rule 4).</li>
+<li>&quot;Action.&quot; is a heading: it makes <code>action</code> current and is itself shown as not placed (rule 2).</li>
+<li>The last sentence holds &quot;seal&quot; too, but a heading is current, so it goes to <code>action</code> (rule 3).</li>
+</ul>
+<p>Every word is somewhere: in a field or shown as not placed. That is guarantee 7, and the engine checks it after every
+step.</p>
+<h3 id="a-model-instead-of-rules"><a class="anchor" href="#a-model-instead-of-rules">A model instead of rules</a></h3>
+<p>When a language model chooses the fields, ask it to copy values word for word, then give its values to
+<code>shruti_place::anchor(dictation.board(), &amp;values)</code>. Each <code>Value</code> names a field, a row and the text. <code>anchor</code> finds
+each value in the heard words and turns it into spans. A value that was never heard is dropped and counted in
+<code>Anchored::dropped</code>, never written. Words no value took are shown as not placed. Send <code>anchored.proposal</code> as the
+answer to the <code>Wish::Place</code>.</p>
+<h2 id="3-in-the-browser"><a class="anchor" href="#3-in-the-browser">3. In the browser</a></h2>
+<p>The npm package <code>@fhr-den/symlab-shruti</code> is the same engine, compiled to WebAssembly, with no other runtime
+dependency. Commands, steps, events and the board are plain objects (or JSON text) with camelCase keys; an enum with
+data is an object with a <code>kind</code>. Sound goes in through a fast path, as an <code>Int16Array</code>. The exact shapes are in
+<a href="javascript.html">docs/javascript.md</a> and in the package's TypeScript declarations, <code>index.d.ts</code>.</p>
+<div class="alert alert-note"><p class="alert-title">Note</p><p>The code in this lesson follows <code>index.d.ts</code> of the package. It is not run by the documentation check, which builds
+only Rust. The demo page of this site is the tested example.</p></div>
+<pre><code class="language-sh">npm install @fhr-den/symlab-shruti @fhr-den/symlab-ison</code></pre>
+<h3 id="settings-and-start"><a class="anchor" href="#settings-and-start">Settings and start</a></h3>
+<p>The settings are the Rust draft in camelCase. Keys you leave out keep their defaults; unknown keys are refused.
+<code>checkSettings</code> returns every problem, each with a readable <code>message</code>.</p>
+<pre><code class="language-js">import { Dictation, checkSettings } from &quot;@fhr-den/symlab-shruti&quot;;
+
+const settings = {
+  language: &quot;en&quot;,
+  languages: [{ code: &quot;en&quot;, scripts: [&quot;latin&quot;], decisive: [&quot;left&quot;, &quot;right&quot;, &quot;no&quot;, &quot;not&quot;] }],
+  recognisers: [{ name: &quot;my recogniser&quot; }],
+  layout: { fields: [{ id: &quot;notes&quot; }] },
+  liveWords: false,
+};
+const problems = checkSettings(settings);
+if (problems.length &gt; 0) throw new Error(problems.map((problem) =&gt; problem.message).join(&quot;\n&quot;));
+
+const { dictation, step } = Dictation.start(settings, Math.round(performance.now()));
+handle(step);</code></pre>
+<h3 id="sound-from-ison"><a class="anchor" href="#sound-from-ison">Sound from Ison</a></h3>
+<p><a href="https://github.com/fahara02/symlab-ison">Ison</a> captures the microphone as 16 kHz PCM frames, each with the sample it
+starts at. Each frame becomes sound of the current part. A cut ends the part, for example at a pause or when the
+person lets go of a button.</p>
+<pre><code class="language-js">import { startCapture } from &quot;@fhr-den/symlab-ison&quot;;
+import workerUrl from &quot;@fhr-den/symlab-ison/worker.js?worker&amp;url&quot;; // Vite syntax
+import workletUrl from &quot;@fhr-den/symlab-ison/worklet.js?url&quot;;
+
+let part = 0; // the part being spoken
+let partStart = 0; // its first sample on the dictation's clock
+let offset = 0; // samples of this part sent so far
+
+const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+const [track] = stream.getAudioTracks();
+const capture = await startCapture(track, {
+  workerUrl,
+  workletUrl,
+  onEvent(event) {
+    if (event.type !== &quot;frame&quot;) return;
+    // Copy now: Ison reuses event.pcm once onEvent returns.
+    const pcm = new Int16Array(event.pcm.slice(0, event.samples * 2));
+    handle(dictation.sound(Math.round(performance.now()), part, partStart, offset, pcm));
+    offset += event.samples;
+  },
+});
+
+/** Ends the part. */
+function cut() {
+  handle(dictation.step(Math.round(performance.now()), { kind: &quot;cut&quot;, part, partStart, length: offset }));
+  part += 1;
+  partStart += offset;
+  offset = 0;
+}</code></pre>
+<h3 id="the-wishes"><a class="anchor" href="#the-wishes">The wishes</a></h3>
+<p><code>handle</code> does what the Rust host did in lesson 1. For a <code>hear</code> wish, take its sound with <code>dictation.wishSound(id)</code>,
+give it to a recogniser, and answer. For a <code>place</code> wish, read <code>dictation.board()</code> and propose. For a <code>forget</code> wish,
+drop that work. Then schedule a <code>tick</code> at <code>step.nextDeadline</code>, and show the board.</p>
+<pre><code class="language-js">let timer;
+
+function handle(step) {
+  for (const wish of step.wishes) {
+    if (wish.kind === &quot;hear&quot;) hear(wish);
+    if (wish.kind === &quot;place&quot;) answer(wish.id, { kind: &quot;placed&quot;, items: placeAll(dictation.board()) });
+  }
+  clearTimeout(timer);
+  if (step.nextDeadline !== null) {
+    const wait = Math.max(0, step.nextDeadline - performance.now());
+    timer = setTimeout(() =&gt; handle(dictation.step(Math.round(performance.now()), { kind: &quot;tick&quot; })), wait);
+  }
+  show(dictation.board());
+}
+
+function answer(wish, answer) {
+  handle(dictation.step(Math.round(performance.now()), { kind: &quot;result&quot;, wish, answer }));
+}
+
+async function hear(wish) {
+  const sound = dictation.wishSound(wish.id); // Int16Array, wish.sampleRate samples a second
+  try {
+    const { text, confidence } = await myRecogniser(sound, wish.language, wish.words);
+    answer(wish.id, { kind: &quot;heard&quot;, text, confidence });
+  } catch {
+    answer(wish.id, { kind: &quot;failed&quot;, why: &quot;error&quot; });
+  }
+}</code></pre>
+<p><code>myRecogniser</code> is yours: a request to a speech service, or a model running in the page.</p>
+<p>A placer for a first page puts every word into one field. <code>board.reading</code> lists the words in spoken order; words in
+the person's items are theirs, so they are left out. Runs of words from the same source become spans:</p>
+<pre><code class="language-js">function placeAll(board) {
+  const persons = new Set();
+  for (const item of board.items.filter((item) =&gt; item.owner === &quot;person&quot;)) {
+    for (const span of item.spans) {
+      for (let word = span.words.start; word &lt; span.words.end; word += 1) {
+        persons.add(`${JSON.stringify(span.source)}/${word}`);
+      }
+    }
+  }
+  const spans = [];
+  for (const { source, word } of board.reading) {
+    if (persons.has(`${JSON.stringify(source)}/${word}`)) continue;
+    const last = spans.at(-1);
+    if (last &amp;&amp; JSON.stringify(last.source) === JSON.stringify(source) &amp;&amp; last.words.end === word) {
+      last.words.end += 1;
+    } else {
+      spans.push({ source, words: { start: word, end: word + 1 } });
+    }
+  }
+  if (spans.length === 0) return [];
+  return [{ place: { kind: &quot;field&quot;, field: &quot;notes&quot;, row: 0 }, spans }];
+}</code></pre>
+<p><code>show(board)</code> draws <code>board.items</code> (mark those with <code>certainty: &quot;toConfirm&quot;</code>), <code>board.questions</code> and the items with
+<code>place.kind === &quot;notPlaced&quot;</code>. The <a href="guide.html#show-questions-and-doubt">guide</a> says what a page must show. When the page
+is done with a dictation, call <code>dictation.free()</code>.</p>
+<h2 id="4-local-models"><a class="anchor" href="#4-local-models">4. Local models</a></h2>
+<p>A local recogniser runs on your own machine: no network, no cloud account. Two crates make that work:</p>
+<ul>
+<li><code>shruti-hear</code> says what a recogniser is (the trait <code>Recognise</code>), checks any recogniser against that contract
+(<code>contract::check</code>), and drives a dictation for you (<code>Driver</code>): it keeps the clock, does every wish with your
+recognisers and placer, and ticks when a deadline falls due.</li>
+<li><code>shruti-native</code> runs local models (sherpa-onnx, whisper.cpp, ONNX Runtime) in a worker process of their own. If a
+model's C++ runtime crashes, aborts or hangs, the hearing comes back as a failure, the worker is restarted, and the
+next recogniser in the order is asked. The dictation goes on.</li>
+</ul>
+<p>This lesson first plugs a recogniser of your own into the driver. That part runs today. Then it swaps in a local model.</p>
+<h3 id="a-recogniser-of-your-own"><a class="anchor" href="#a-recogniser-of-your-own">A recogniser of your own</a></h3>
+<p>A recogniser hears one clip at a time: <code>hear(&amp;mut self, request)</code> gets the sound, its sample rate, the language, the
+word list and a time budget, and returns the text heard or a <code>HearFailure</code>. The contract is written on the trait;
+its first rule is to refuse an empty clip before any runtime sees it.</p>
+<pre><code class="language-rust">//! A recogniser of your own, driven by `shruti_hear::Driver`.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+
+use shruti_core::{
+    Command, FieldDraft, Frame, LanguageDraft, LayoutDraft, PartNo, Place, RecogniserDraft,
+    SampleOffset, SampleRate, Samples, Script, Settings, SettingsDraft, Spoken,
+};
+use shruti_hear::contract::{ContractInput, check};
+use shruti_hear::{
+    Driver, HearFailure, Heard, Recognise, Request, RulePlace, SystemClock, World, refuse_empty,
+};
+use shruti_place::{Description, DescriptionDraft, FieldDescription, RulePlacer};
+
+type Failed = Box&lt;dyn std::error::Error&gt;;
+
+/// Stands in for a model: hears every clip as the same words.
+struct MyRecogniser;
+
+impl Recognise for MyRecogniser {
+    fn hear(&amp;mut self, request: &amp;Request&lt;'_&gt;) -&gt; Result&lt;Heard, HearFailure&gt; {
+        refuse_empty(request)?;
+        // A real recogniser gives `request.sound` to its model here, within `request.budget`.
+        let text = Spoken::new(&quot;the left door is open.&quot;.to_owned());
+        Ok(Heard {
+            text,
+            confidence: None,
+        })
+    }
+}</code></pre>
+<h3 id="settings-and-placer"><a class="anchor" href="#settings-and-placer">Settings and placer</a></h3>
+<p>The settings name the recogniser <code>&quot;local&quot;</code>; the driver finds it by that name. The placer is the <code>RulePlacer</code> of
+lesson 2, wrapped in <code>RulePlace</code> for the driver.</p>
+<pre><code class="language-rust">fn settings() -&gt; Result&lt;Settings, Failed&gt; {
+    let draft = SettingsDraft {
+        language: &quot;en&quot;.to_owned(),
+        languages: vec![LanguageDraft::new(&quot;en&quot;, &amp;[Script::Latin])],
+        recognisers: vec![RecogniserDraft::new(&quot;local&quot;)],
+        layout: LayoutDraft {
+            fields: vec![FieldDraft::plain(&quot;notes&quot;)],
+        },
+        live_words: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&amp;draft).map_err(|problems| format!(&quot;{problems:?}&quot;).into())
+}
+
+fn placer(settings: &amp;Settings) -&gt; Result&lt;RulePlace, Failed&gt; {
+    let draft = DescriptionDraft {
+        fields: vec![FieldDescription {
+            id: &quot;notes&quot;.to_owned(),
+            title: &quot;Notes&quot;.to_owned(),
+            other_names: Vec::new(),
+            terms: vec![&quot;door&quot;.to_owned()],
+        }],
+    };
+    let description =
+        Description::check(&amp;draft, settings).map_err(|problems| format!(&quot;{problems:?}&quot;))?;
+    Ok(RulePlace::new(RulePlacer::new(description)))
+}</code></pre>
+<h3 id="the-driver"><a class="anchor" href="#the-driver">The driver</a></h3>
+<p>The driver owns the dictation. You send it commands without moments; it reads its clock, does the wishes each step
+brings, and returns every step. Call <code>driver.tick()</code> when <code>driver.next_deadline()</code> comes.</p>
+<pre><code class="language-rust">fn main() -&gt; Result&lt;(), Failed&gt; {
+    let mut out = std::io::stdout().lock();
+    let clock = SystemClock::new();
+    let input = ContractInput::new(vec![300; 16_000], SampleRate(16_000), &quot;en&quot;);
+    let kept = check(&amp;mut MyRecogniser, &amp;clock, &amp;input);
+    writeln!(out, &quot;contract kept: {}&quot;, kept.is_ok())?;
+
+    let settings = settings()?;
+    let mut recognisers: BTreeMap&lt;String, Box&lt;dyn Recognise&gt;&gt; = BTreeMap::new();
+    let _ = recognisers.insert(&quot;local&quot;.to_owned(), Box::new(MyRecogniser));
+    let world = World {
+        recognisers,
+        live: None,
+        place: Some(Box::new(placer(&amp;settings)?)),
+        clock: Box::new(clock),
+    };
+    let (mut driver, _) = Driver::start(settings, world);
+    let (part, part_start) = (PartNo(0), SampleOffset(0));
+    let frame = Frame {
+        part,
+        part_start,
+        offset: Samples(0),
+        pcm: vec![300; 16_000],
+    };
+    let _ = driver.command(&amp;Command::Sound(frame));
+    let cut = Command::Cut {
+        part,
+        part_start,
+        length: Samples(16_000),
+    };
+    let _ = driver.command(&amp;cut);
+    let _ = driver.command(&amp;Command::Stop {
+        next_part: PartNo(1),
+    });
+    for item in driver.dictation().board().items.iter() {
+        if let Place::Field { field, .. } = &amp;item.place {
+            writeln!(out, &quot;{}: {}&quot;, field.0, item.text.as_str())?;
+        }
+    }
+    writeln!(out, &quot;finished: {}&quot;, driver.dictation().is_finished())?;
+    Ok(())
+}</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text">contract kept: true
+notes: the left door is open.
+finished: true</code></pre>
+<p>The driver is synchronous: each wish is done inside the call that brought it. That keeps tests exact. A host that
+must take sound while a part is heard runs the driver on a thread of its own, or does the wishes itself, as in
+lessons 1 and 2.</p>
+<h3 id="a-local-model"><a class="anchor" href="#a-local-model">A local model</a></h3>
+<div class="alert alert-important"><p class="alert-title">Important</p><p>To fill when <a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/native.md">docs/native.md</a> is written. <code>shruti-native</code> is being built; nothing below names its API
+yet.</p></div>
+<p>The steps will be:</p>
+<ol>
+<li><strong>Choose a model.</strong> Each model Shruti can load has a row in <code>docs/models.md</code>: publisher, source address,
+version, checksum and licence. Models are not in the repository; you download them from their publisher, and the
+checksum is checked before anything loads them.</li>
+<li><strong>Build with the runtime you need.</strong> Each runtime is a cargo feature of <code>shruti-native</code>, so you build only what
+you use. To fill: the feature names.</li>
+<li><strong>Make the recogniser.</strong> It implements <code>Recognise</code>, so it takes the place of <code>MyRecogniser</code> above, under the name
+the settings give it. To fill: how to point it at the model files.</li>
+<li><strong>Check it.</strong> Run <code>contract::check</code> on it with a clip of real speech, as above.</li>
+<li><strong>Order the recognisers.</strong> Put a cloud recogniser first and the local model after it, with
+<code>fallback: true</code> on the local one if its text should be shown as provisional. Or put the local model first and use
+no network at all.</li>
+</ol>
+<h2 id="how-the-code-here-is-checked"><a class="anchor" href="#how-the-code-here-is-checked">How the code here is checked</a></h2>
+<p>The code in these documents is kept true by <code>node site/build-docs.mjs</code>:</p>
+<ul>
+<li>A block copied from a file (lesson 1) must still be word for word in that file.</li>
+<li>The blocks of a program (lessons 2 and 4) are joined, built against the crates and run. Its printed output must
+match the output shown.</li>
+<li>The JavaScript of lesson 3 is not run by this check; it follows the package's <code>index.d.ts</code>, and the demo page is
+its tested counterpart.</li>
+<li>What is still to be written is marked &quot;To fill&quot;, and names nothing that does not exist.</li>
+</ul>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/tutorial.md">Read docs/tutorial.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

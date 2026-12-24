@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Requirements of shruti-core · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Requirements of shruti-core." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#1-nothing-throws">1 Nothing throws</a></li>
+          <li><a href="#2-always-keeps-working">2 Always keeps working</a></li>
+          <li><a href="#3-action-faults-dont-halt">3 Action faults don't halt</a></li>
+          <li><a href="#4-atomic">4 Atomic</a></li>
+          <li><a href="#5-idempotent">5 Idempotent</a></li>
+          <li><a href="#6-one-step-at-a-time">6 One step at a time</a></li>
+          <li><a href="#7-every-word-is-accounted-for">7 Every word is accounted for</a></li>
+          <li><a href="#8-no-word-of-its-own">8 No word of its own</a></li>
+          <li><a href="#9-the-users-text-is-the-users">9 The user's text is the user's</a></li>
+          <li><a href="#10-doubt-is-shown">10 Doubt is shown</a></li>
+          <li><a href="#11-bounded">11 Bounded</a></li>
+          <li><a href="#12-leaves-nothing-behind">12 Leaves nothing behind</a></li>
+          <li><a href="#13-same-in-same-out">13 Same in, same out</a></li>
+          <li><a href="#fixed-when-it-compiles">Fixed when it compiles</a></li>
+          <li><a href="#live-words">Live words</a></li>
+          <li><a href="#simulation">Simulation</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="requirements-of-shruti-core"><a class="anchor" href="#requirements-of-shruti-core">Requirements of shruti-core</a></h1>
+<p>Numbered and testable. Every requirement is covered by at least one test that carries its id in a
+<code>// covers:</code> comment; <code>cargo xtask check</code> fails when one has none, and <code>cargo xtask trace</code> prints the
+table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
+<h2 id="1-nothing-throws"><a class="anchor" href="#1-nothing-throws">1 Nothing throws</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-THROW-001</td><td>No sequence of commands, answers and moments makes a step panic or end in an internal fault.</td></tr>
+<tr><td>REQ-THROW-002</td><td>Settings and layouts with any content are checked without panicking; every problem is reported at once.</td></tr>
+<tr><td>REQ-THROW-003</td><td>A hostile answer (huge, control characters, wrong kind, wrong wish) is a typed refusal or is ignored.</td></tr>
+<tr><td>REQ-THROW-004</td><td>A finished dictation answers every command with a typed answer, never a fault: a tick is taken and changes nothing, so a host's timer never looks like an error; every other command is refused as finished.</td></tr>
+</tbody>
+</table></div>
+<h2 id="2-always-keeps-working"><a class="anchor" href="#2-always-keeps-working">2 Always keeps working</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-WORK-001</td><td>Every recogniser in the order has a time budget of its own. One that never answers is given up at its budget and the next one is asked; a part is given up only after each recogniser in the order was asked and failed, timed out or was refused. The part budget bounds only the wait for a better or second answer once one answer is in hand.</td></tr>
+<tr><td>REQ-WORK-002</td><td>After any fault of a recogniser, placer or reader of live words, the next part is heard normally.</td></tr>
+<tr><td>REQ-WORK-003</td><td>A moment earlier than the last counts as the last; a jump forward ends every wait that is due.</td></tr>
+<tr><td>REQ-WORK-004</td><td>A stopped dictation finishes within its budgets, whatever the world does or fails to do.</td></tr>
+</tbody>
+</table></div>
+<h2 id="3-action-faults-dont-halt"><a class="anchor" href="#3-action-faults-dont-halt">3 Action faults don't halt</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-HALT-001</td><td>A failing recogniser, placer or reader of live words becomes an entry in the step's failures; the step completes.</td></tr>
+<tr><td>REQ-HALT-002</td><td>Phrases are written even when every placement fails or is refused.</td></tr>
+<tr><td>REQ-HALT-003</td><td>When the last placement failed, timed out or was refused, a stopping dictation asks for one more before it finishes, once.</td></tr>
+<tr><td>REQ-HALT-004</td><td>A placement refused as a whole is asked for once more, and the wish says why; after a second refusal the core itself puts every word no item holds &quot;not placed&quot;, in a placement event followed by an event with the reason, so the words stand in the board and the journal.</td></tr>
+</tbody>
+</table></div>
+<h2 id="4-atomic"><a class="anchor" href="#4-atomic">4 Atomic</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-ATOM-001</td><td>A placement wrong in any one item changes nothing.</td></tr>
+<tr><td>REQ-ATOM-002</td><td>A phrase and the questions it raises are committed in one step.</td></tr>
+<tr><td>REQ-ATOM-003</td><td>When a rule of the core breaks, nothing of that step is committed; the dictation returns to its last good state and answers every later command with the fault. A journal that breaks a rule, word accounting included, is refused by the rebuild.</td></tr>
+</tbody>
+</table></div>
+<h2 id="5-idempotent"><a class="anchor" href="#5-idempotent">5 Idempotent</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-IDEM-001</td><td>A frame, cut, discard, pause, stop, answer or edit sent twice counts once.</td></tr>
+<tr><td>REQ-IDEM-002</td><td>A committed part is never heard again, also after a rebuild.</td></tr>
+<tr><td>REQ-IDEM-003</td><td>A late, doubled or unknown answer to a wish changes nothing.</td></tr>
+<tr><td>REQ-IDEM-004</td><td>Wish ids carry the rebuild's number, so an answer to a wish made before a crash is never taken.</td></tr>
+<tr><td>REQ-IDEM-005</td><td>A finished dictation rebuilds finished, with no new event; after any other rebuild, words not placed are placed again.</td></tr>
+</tbody>
+</table></div>
+<h2 id="6-one-step-at-a-time"><a class="anchor" href="#6-one-step-at-a-time">6 One step at a time</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-ORDER-001</td><td>Parts end (phrase, not heard, discarded, missing) exactly once each, in the order spoken, whatever order results come in.</td></tr>
+<tr><td>REQ-ORDER-002</td><td>Frames that arrive in another order fill their holes; nothing is lost by reordering.</td></tr>
+<tr><td>REQ-ORDER-003</td><td>Sound that never arrived is reported at its exact samples.</td></tr>
+<tr><td>REQ-ORDER-004</td><td>A part that never arrives is reported with the samples around it, once later parts are known and its wait is over.</td></tr>
+<tr><td>REQ-ORDER-005</td><td>A client that keeps its sound is told the exact offset to send again from, and the refused frame changes nothing.</td></tr>
+</tbody>
+</table></div>
+<h2 id="7-every-word-is-accounted-for"><a class="anchor" href="#7-every-word-is-accounted-for">7 Every word is accounted for</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-ACC-001</td><td>After every step each heard word is in exactly one place: a field, not placed, an open question, the person's, withdrawn or replaced.</td></tr>
+<tr><td>REQ-ACC-002</td><td>A placement that drops words is taken, the dropped words are not placed and their number is reported; one that doubles or overlaps words is refused.</td></tr>
+<tr><td>REQ-ACC-003</td><td>An undo takes its phrase's words out, and the words chosen in answer to its questions; words of other phrases in the removed items go back to &quot;not placed&quot;.</td></tr>
+</tbody>
+</table></div>
+<h2 id="8-no-word-of-its-own"><a class="anchor" href="#8-no-word-of-its-own">8 No word of its own</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-WORD-001</td><td>The text of every item is built by the core from its spans; a placer cannot give text.</td></tr>
+<tr><td>REQ-WORD-002</td><td>A span outside its source, of a source that is gone, or of withdrawn or replaced words is refused.</td></tr>
+<tr><td>REQ-WORD-003</td><td>Changes of form come only from named rules of the engine (numbers, units, by the language's settings): a placer names a rule for a span inside an item, the core computes what it writes, keeps the link to the words heard, and refuses the whole placement when the rule does not apply or the form lies outside its item or over another.</td></tr>
+</tbody>
+</table></div>
+<h2 id="9-the-users-text-is-the-users"><a class="anchor" href="#9-the-users-text-is-the-users">9 The user's text is the user's</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-USER-001</td><td>An item the person edited is never changed, moved or removed by the engine.</td></tr>
+<tr><td>REQ-USER-002</td><td>A placement prepared before the person's last edit, undo or answer is refused as stale, and a new one is asked for.</td></tr>
+<tr><td>REQ-USER-003</td><td>An undo leaves the person's items built from that phrase alone and names them in its event.</td></tr>
+<tr><td>REQ-USER-004</td><td>Text the person typed in answer to a question is theirs and is never placed by the engine.</td></tr>
+</tbody>
+</table></div>
+<h2 id="10-doubt-is-shown"><a class="anchor" href="#10-doubt-is-shown">10 Doubt is shown</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-DOUBT-001</td><td>Text written by a fallback recogniser is marked provisional.</td></tr>
+<tr><td>REQ-DOUBT-002</td><td>Two hearings that differ in a decisive word mark the phrase as disputed and raise a question while the limit of questions allows; other differences do neither, nor do words a language lists as equivalent (such as &quot;18&quot; and &quot;eighteen&quot;).</td></tr>
+<tr><td>REQ-DOUBT-003</td><td>An answer in a script the language does not allow is refused, and the next recogniser is asked.</td></tr>
+<tr><td>REQ-DOUBT-004</td><td>Confidence below the setting marks a phrase as low; a second hearing that was set and did not come marks it unchecked.</td></tr>
+<tr><td>REQ-DOUBT-005</td><td>Items holding words in doubt are shown as &quot;to confirm&quot;, whatever the placer said.</td></tr>
+<tr><td>REQ-DOUBT-007</td><td>An item that holds, stands directly beside or jumps over words of an open question names that question and is shown &quot;to confirm&quot; until it is answered; no item's text lacks a disputed word without saying so. A dispute answered by the person no longer keeps the phrase's words in doubt; one that could not be asked does.</td></tr>
+<tr><td>REQ-DOUBT-008</td><td>Words chosen in answer to a question keep the place of the words they replace, also for words only the second hearing had; the core reads the dictation in spoken order with them in it.</td></tr>
+<tr><td>REQ-DOUBT-009</td><td>A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole.</td></tr>
+<tr><td>REQ-DOUBT-010</td><td>An answer that is nothing but a phrase the language lists as invented over silence, or that repeats one run of words more than <code>repeats_max</code> times in a row, is refused, and the next recogniser is asked.</td></tr>
+<tr><td>REQ-DOUBT-006</td><td>Decisive words and word lists belong to a language; a hearing wish carries its own language's list only.</td></tr>
+</tbody>
+</table></div>
+<h2 id="11-bounded"><a class="anchor" href="#11-bounded">11 Bounded</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-BOUND-001</td><td>Sound held by one dictation never passes its limit, whatever the rate and block length; a frame over it is refused and changes nothing.</td></tr>
+<tr><td>REQ-BOUND-002</td><td>Open parts, parts, part length, gaps, events, items, spans and questions each have a limit, and reaching one is a typed answer. New parts and the person's commands stop at the events limit less a reserve that lets work already begun finish, so the events of a dictation never pass their limit; each rebuild adds at most two.</td></tr>
+<tr><td>REQ-BOUND-003</td><td>Every wish has a moment after which it is no longer awaited.</td></tr>
+<tr><td>REQ-BOUND-004</td><td>After start, a sound frame allocates no memory in the core.</td></tr>
+</tbody>
+</table></div>
+<h2 id="12-leaves-nothing-behind"><a class="anchor" href="#12-leaves-nothing-behind">12 Leaves nothing behind</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-PRIV-001</td><td><code>Debug</code> of heard text, sound clips and frames shows lengths, never content.</td></tr>
+<tr><td>REQ-PRIV-002</td><td>Heard words and sound never appear in the <code>Debug</code> form of steps, answers, refusals, failures, faults, settings problems, or of the dictation, its board and its durable state.</td></tr>
+<tr><td>REQ-PRIV-003</td><td>A part's sound is released once it is heard; a finished dictation holds no sound.</td></tr>
+</tbody>
+</table></div>
+<h2 id="13-same-in-same-out"><a class="anchor" href="#13-same-in-same-out">13 Same in, same out</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-SAME-001</td><td>The same seed, commands, moments and answers give the same events, byte for byte.</td></tr>
+<tr><td>REQ-SAME-002</td><td>The encoding is canonical and starts with its version.</td></tr>
+<tr><td>REQ-SAME-003</td><td>Rebuilding from the events gives the same durable state as the live run, at every step.</td></tr>
+<tr><td>REQ-SAME-004</td><td>Fixed seeds give fixed digests, the same on Linux and Windows.</td></tr>
+</tbody>
+</table></div>
+<h2 id="fixed-when-it-compiles"><a class="anchor" href="#fixed-when-it-compiles">Fixed when it compiles</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-TYPE-001</td><td>A dictation can only be started from checked settings; checked settings can only be made by the check.</td></tr>
+<tr><td>REQ-TYPE-002</td><td>Sample offsets, sample counts, moments, durations, part numbers, event numbers and revisions are types of their own and do not mix.</td></tr>
+<tr><td>REQ-TYPE-003</td><td>A proposed placement has no field for text.</td></tr>
+</tbody>
+</table></div>
+<h2 id="live-words"><a class="anchor" href="#live-words">Live words</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-LIVE-001</td><td>A word of live text stands still once two readings in a row agree on it, except the last word of a reading and a number at the end, which may still grow; repeated words are kept.</td></tr>
+<tr><td>REQ-LIVE-002</td><td>Live words are read for open parts only, one reading at a time, after the set amount of new sound.</td></tr>
+</tbody>
+</table></div>
+<h2 id="simulation"><a class="anchor" href="#simulation">Simulation</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-SIM-001</td><td>Seeded whole dictations with every fault of the world keep all checks at every step; a failing seed is printed and runs again alone.</td></tr>
+</tbody>
+</table></div>
+<h1 id="requirements-of-shruti-place"><a class="anchor" href="#requirements-of-shruti-place">Requirements of shruti-place</a></h1>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-PLACE-001</td><td>The rule placer sends a sentence that is nothing but a field's heading to &quot;not placed&quot; and the words after it to that field; otherwise a sentence goes to the field whose terms it holds most (a tie to the first on the page), else to the cursor's field to confirm, else &quot;not placed&quot;.</td></tr>
+<tr><td>REQ-PLACE-002</td><td>A model's value becomes spans of heard words, found whole and in spoken order; a value not heard is dropped and counted, never written; words no value took are shown as not placed.</td></tr>
+<tr><td>REQ-PLACE-003</td><td>A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once.</td></tr>
+<tr><td>REQ-PLACE-004</td><td>The core takes every proposal of the rule placer: no refusal and no word left out.</td></tr>
+</tbody>
+</table></div>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/requirements.md">Read docs/requirements.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

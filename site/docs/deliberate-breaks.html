@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deliberate breaks · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Deliberate breaks." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      
+      <main id="main">
+        <article>
+<h1 id="deliberate-breaks"><a class="anchor" href="#deliberate-breaks">Deliberate breaks</a></h1>
+<p>A test that never fails proves little. For each guarantee, the core was broken once on purpose, in a
+throwaway copy on the build server, and the guarantee's attack file was run against it. Each change
+below made the named test fail; the real source was never changed. Paths are under
+<code>crates/shruti-core/src/</code>, tests under <code>crates/shruti-core/tests/guarantees/</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Guarantee</th><th>Change to the core</th><th>Caught by</th></tr></thead>
+<tbody>
+<tr><td>1 Nothing throws</td><td><code>base/units.rs</code>: <code>SampleOffset::plus</code> adds without a check (<code>self.0 + count.0</code>)</td><td><code>nothing_throws.rs</code>: <code>a_part_at_the_end_of_the_sound_clock_is_heard_without_a_fault</code>, and the fuzzer</td></tr>
+<tr><td>2 Always keeps working</td><td><code>recognition/hearing.rs</code>: an ask is never given up when its time has come</td><td><code>keeps_working.rs</code>: <code>a_recogniser_that_never_answers_is_given_up_at_its_budget_and_the_next_is_asked</code> (12 of 14 tests)</td></tr>
+<tr><td>3 Action faults don't halt</td><td><code>dictation/stepper.rs</code>: failures are dropped instead of listed</td><td><code>action_faults_dont_halt.rs</code>: <code>a_failing_recogniser_is_an_entry_in_the_failures_and_the_step_goes_on</code> (12 of 15)</td></tr>
+<tr><td>4 Atomic</td><td><code>placement/validate.rs</code>: a placement keeps the items before a wrong one</td><td><code>atomic.rs</code>: <code>a_placement_right_but_for_its_last_item_changes_nothing</code></td></tr>
+<tr><td>5 Idempotent</td><td><code>dictation/sound_commands.rs</code>: the part gate forgets committed parts</td><td><code>idempotent.rs</code>: <code>a_committed_part_is_never_heard_again</code></td></tr>
+<tr><td>6 One step at a time</td><td><code>sound/store.rs</code>: a gap is reported from the part's start instead of the dictation's clock</td><td><code>one_step_at_a_time.rs</code>: <code>a_frame_lost_in_the_middle_is_reported_at_its_exact_samples</code></td></tr>
+<tr><td>7 Every word is accounted for</td><td><code>placement/validate.rs</code>: a word placed twice is not noticed</td><td><code>every_word_accounted.rs</code>: <code>a_placement_that_doubles_a_word_in_one_item_is_refused_and_changes_nothing</code></td></tr>
+<tr><td>8 No word of its own</td><td><code>placement/validate.rs</code>: the item's text turns &quot;left&quot; into &quot;right&quot;</td><td><code>no_word_of_its_own.rs</code>: <code>item_text_is_the_heard_words_joined_by_one_space</code></td></tr>
+<tr><td>9 The user's text is the user's</td><td><code>placement/items.rs</code>: the person's items are diffed like the engine's</td><td><code>users_text.rs</code>: <code>a_placement_that_leaves_the_persons_item_out_does_not_remove_it</code></td></tr>
+<tr><td>10 Doubt is shown</td><td><code>dictation/advance.rs</code>: the fallback mark is inverted</td><td><code>doubt_is_shown.rs</code>: <code>text_of_the_fallback_is_provisional_and_shown_to_confirm</code></td></tr>
+<tr><td>11 Bounded</td><td><code>sound/store.rs</code>: the check of free blocks is skipped</td><td><code>bounded.rs</code>: <code>a_frame_over_the_sound_limit_is_refused_changes_nothing_and_can_be_sent_again</code></td></tr>
+<tr><td>12 Leaves nothing behind</td><td><code>base/spoken.rs</code>: <code>Debug</code> of heard text prints the text</td><td><code>leaves_nothing_behind.rs</code>: <code>heard_words_never_appear_in_the_debug_of_any_step</code></td></tr>
+<tr><td>13 Same in, same out</td><td><code>model/event.rs</code>: an event's moment is left out of its encoding</td><td><code>same_in_same_out.rs</code>: <code>fixed_seeds_give_fixed_digests</code></td></tr>
+</tbody>
+</table></div>
+<p>The exact <code>sed</code> commands are at the end of each attack file, under &quot;Deliberate break&quot;.</p>
+<h2 id="faults-the-attacks-found-in-the-core"><a class="anchor" href="#faults-the-attacks-found-in-the-core">Faults the attacks found in the core</a></h2>
+<p>Fourteen faults were found while the attack files were written, each fixed with its test left in place:
+rebuilding a finished dictation broke it; a placement in flight at a crash was never asked again; a
+journal that broke word accounting was accepted by the rebuild; undo left the words chosen in answer to
+the phrase's questions on the page; <code>Debug</code> of the dictation, its board, the sound pool and live readings
+printed heard words and samples; a decisive disagreement past the limit of questions left no mark;
+pause or unpause after the end broke the dictation; a slower preferred recogniser was waited for past
+the part budget; one recogniser could use up the time of the next; the events limit held only for the
+person's commands; sound held could pass its limit by one block; every frame allocated; a part reopened
+by late frames after a crash waited for ever; a new part's first frame was refused.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/deliberate-breaks.md">Read docs/deliberate-breaks.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

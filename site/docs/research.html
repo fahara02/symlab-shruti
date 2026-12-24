@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Research behind Shruti · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Research behind Shruti." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#1-streaming-recognition">1. Streaming recognition</a></li>
+          <li><a href="#2-placing-words-into-fields">2. Placing words into fields</a></li>
+          <li><a href="#3-reliability-engineering">3. Reliability engineering</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="research-behind-shruti"><a class="anchor" href="#research-behind-shruti">Research behind Shruti</a></h1>
+<p>What published work says about the three hard parts of a dictation engine, and what Shruti takes from it.
+Written in December 2026 from three reviews of papers, official documentation and source code.</p>
+<p>Rules for this page:</p>
+<ul>
+<li>Only sources the reviews read in the original (the paper, its abstract, the official docs or the source code) are listed.
+Claims seen only in search summaries or vendor material are left out, or are marked <strong>unconfirmed</strong>.</li>
+<li>Numbers are the sources' own, on their own data. They are not measurements of Shruti.</li>
+<li>&quot;Taken now&quot; means it is in the code today and covered by tests. &quot;Planned&quot; means it is not built yet.</li>
+</ul>
+<p>The three areas:</p>
+<ol>
+<li><a href="#1-streaming-recognition">Streaming recognition</a></li>
+<li><a href="#2-placing-words-into-fields">Placing words into fields</a></li>
+<li><a href="#3-reliability-engineering">Reliability engineering</a></li>
+</ol>
+<hr />
+<h2 id="1-streaming-recognition"><a class="anchor" href="#1-streaming-recognition">1. Streaming recognition</a></h2>
+<h3 id="what-the-field-does"><a class="anchor" href="#what-the-field-does">What the field does</a></h3>
+<ul>
+<li><strong>Live words from models that read the sound again.</strong> Whisper-type models read a growing buffer again at every step.
+The usual way to keep live words still is LocalAgreement-2: a word stands once two readings in a row agree on it.
+On English with 1 s steps this cost little accuracy (8.1 % wrong words against 7.9 % offline), but the latency is about
+twice the step plus the computing time, and the whole buffer is read again each time.</li>
+<li><strong>The last word is not settled.</strong> SimulStreaming stops reading near the end of the buffer and drops the last word unless a
+small model says the word has ended. One cloud service waits by default until a number, date or amount has been fully
+spoken before it settles it; its own example is a live &quot;30&quot; that becomes a final &quot;35&quot;.</li>
+<li><strong>Models that only append.</strong> Newer models built for streaming keep their state and only add words. On a 32-core CPU, a
+0.6B cache-aware model reached about 7.3 % wrong words at about 0.56 s delay, faster than real time. Models built for
+whole files lost much more when cut into chunks. 8-bit weights cost almost nothing in accuracy.</li>
+<li><strong>Voting needs three.</strong> ROVER aligns several transcripts and votes word by word. With two systems there is no majority,
+and in one 2026 study a ROVER ensemble made the error rate worse through inserted words.</li>
+<li><strong>Language models that rewrite transcripts invent text.</strong> Plain prompting raised one character error rate from 5 % to
+53 %. Even with every guard the authors tried, about 6 % of the sentences the model changed had been right before.</li>
+<li><strong>Speech detection is small and fast.</strong> Silero VAD is about 2 MB and needs under 1 ms per 30 ms chunk on one CPU thread.
+Detectors of the end of a turn (Smart Turn) are built for conversation, not dictation.</li>
+</ul>
+<h3 id="strongest-sources"><a class="anchor" href="#strongest-sources">Strongest sources</a></h3>
+<div class="table"><table>
+<thead><tr><th>Source</th><th>What it shows</th></tr></thead>
+<tbody>
+<tr><td>whisper_streaming / LocalAgreement-n: https://arxiv.org/abs/2307.14743</td><td>Agreement of two readings as a stability policy; its cost and latency</td></tr>
+<tr><td>SimulStreaming: https://github.com/ufal/SimulStreaming</td><td>Dropping the last word until it has ended; its speed claim over whisper_streaming is <strong>unconfirmed</strong></td></tr>
+<tr><td>CPU streaming study: https://arxiv.org/abs/2604.14493</td><td>Streaming models on CPU only; effect of chunking and of 8-bit and 4-bit weights</td></tr>
+<tr><td>Voxtral Realtime: https://arxiv.org/abs/2602.11298</td><td>Delay chosen at run time; word boundaries learned without a separate speech detector</td></tr>
+<tr><td>Kyutai DSM: https://github.com/kyutai-labs/delayed-streams-modeling</td><td>Word times and a built-in end-of-speech detector</td></tr>
+<tr><td>Speechmatics latency: https://docs.speechmatics.com/features/realtime-latency</td><td>Partials versus finals; holding a final until a number is complete</td></tr>
+<tr><td>RECOVER: https://arxiv.org/abs/2603.16411</td><td>ROVER making results worse; a model that may only choose, never write</td></tr>
+<tr><td>LLM correction hallucination: https://arxiv.org/abs/2505.24347</td><td>How often rewriting by a language model invents or changes text</td></tr>
+<tr><td>Silero VAD: https://github.com/snakers4/silero-vad</td><td>Size and speed of a CPU speech detector</td></tr>
+<tr><td>Smart Turn: https://github.com/pipecat-ai/smart-turn</td><td>Detecting the end of a phrase from meaning; built for conversation</td></tr>
+<tr><td>whisper.cpp: https://github.com/ggml-org/whisper.cpp</td><td>Local runtime with speech detection built in; word times still experimental</td></tr>
+</tbody>
+</table></div>
+<h3 id="what-shruti-takes"><a class="anchor" href="#what-shruti-takes">What Shruti takes</a></h3>
+<div class="table"><table>
+<thead><tr><th></th><th>What</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><strong>Taken now</strong></td><td>Every recogniser in the order has a time budget of its own; a slow one cannot use up the next one's time</td><td>A recogniser that never answers must not stop the dictation</td></tr>
+<tr><td></td><td>A second hearing that differs in a decisive word raises a question; there is no vote between recognisers</td><td>Two systems cannot vote, and voting can make results worse (RECOVER)</td></tr>
+<tr><td></td><td>Hearings are compared word by word with per-language equivalents, so &quot;18&quot; and &quot;eighteen&quot; raise no question</td><td>Differences of form alone must not raise false questions</td></tr>
+<tr><td></td><td>The last live word and a trailing number are never settled early</td><td>SimulStreaming drops the last word; a live &quot;30&quot; may still become &quot;35&quot;</td></tr>
+<tr><td></td><td>No text of the engine's own: placed text is what a recogniser returned</td><td>Rewriting by a language model invents text (2505.24347)</td></tr>
+<tr><td></td><td>The C++ models run in a worker process of their own, so a crash comes back as a result (the <code>shruti-native</code> crate, not written yet)</td><td>Native runtimes do not promise to survive bad input or lack of memory</td></tr>
+<tr><td><strong>Planned</strong></td><td>Word times (sample spans) on every heard word</td><td>Needed to align two hearings, to hear a short span again, and to check words per second</td></tr>
+<tr><td></td><td>Defences against text &quot;heard&quot; in silence or noise: a speech check before a part is sent, per-language lists of known invented phrases (marked low, never dropped silently), a repetition check</td><td>Whisper-type models return text for much non-speech; their built-in thresholds catch it poorly</td></tr>
+<tr><td></td><td>Confidence calibrated per recogniser and per language, used per decisive word</td><td>Raw confidence is over-confident and differs between recognisers</td></tr>
+<tr><td></td><td>Stability policy per recogniser: agreement of two readings for models that read again, the model's own finality for models that only append or for cloud finals</td><td>Agreement only adds lag to models that never revise</td></tr>
+<tr><td></td><td>Force the language per part; never let a recogniser guess it</td><td>Guessing on short parts is unreliable</td></tr>
+<tr><td></td><td>Measure flicker and the time from spoken to settled</td><td>Without numbers there is nothing to compare policies against</td></tr>
+<tr><td></td><td><strong>Unconfirmed:</strong> a third hearing of only the disputed span, to pre-select one side of the question (still asked)</td><td>No study tests it for dictation</td></tr>
+<tr><td></td><td><strong>Unconfirmed:</strong> TEN VAD for sharper ends of speech</td><td>Only the vendor's own benchmark</td></tr>
+<tr><td><strong>Not taken, and why</strong></td><td>A language model that rewrites or corrects transcripts</td><td>It invents and changes correct text, even when guarded</td></tr>
+<tr><td></td><td>ROVER-style voting with two recognisers</td><td>Two systems cannot form a majority; voting can raise the error rate</td></tr>
+<tr><td></td><td>Turn detectors as the only way to cut parts</td><td>Built for conversation; a wrong cut in dictation can split a number or a &quot;not&quot; from its word</td></tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="2-placing-words-into-fields"><a class="anchor" href="#2-placing-words-into-fields">2. Placing words into fields</a></h2>
+<h3 id="what-the-field-does-1"><a class="anchor" href="#what-the-field-does-1">What the field does</a></h3>
+<ul>
+<li><strong>Model writes, code searches.</strong> Grounded extraction tools such as LangExtract let a model write the extracted text and then
+look for it in the source: exact match first, then a fuzzy match that accepts 75 % of the words. Text that cannot be found
+gets no position. The fuzzy step can attach a paraphrase to the wrong place.</li>
+<li><strong>Pointers instead of text.</strong> Some APIs return positions taken from the source rather than generated text, so the pointer is
+always valid. Grammar-constrained decoding (for example a &quot;copy a slice of this text&quot; constraint) makes a malformed answer
+impossible to emit.</li>
+<li><strong>Open-ended spoken editing is far from reliable.</strong> In the TERTiUS study, a system had to tell dictation from spoken commands
+and apply the edits; the best end-state accuracy was 55 % at 7 s, and 30 % for a small model at 1.3 s. Products use a small
+closed set of command phrases instead (&quot;next field&quot;, &quot;scratch that&quot;).</li>
+<li><strong>Changes of form go through a typed value.</strong> Rule engines for turning spoken words into written form (Kestrel and
+Sparrowhawk, NeMo ITN) first classify words into a typed value (an amount, a unit, a date) and then write that value out.
+Mapping written characters back to spoken words afterwards is heuristic and breaks when words are reordered. Thutmose tags
+each spoken word with its written fragment, chosen explicitly because sequence-to-sequence models invent text.
+Duckling returns a typed value with the start and end of its source.</li>
+</ul>
+<h3 id="strongest-sources-1"><a class="anchor" href="#strongest-sources-1">Strongest sources</a></h3>
+<div class="table"><table>
+<thead><tr><th>Source</th><th>What it shows</th></tr></thead>
+<tbody>
+<tr><td>Google LangExtract: github.com/google/langextract</td><td>Exact-then-fuzzy alignment of model-written text back to the source</td></tr>
+<tr><td>Claude Citations: platform.claude.com/docs/en/build-with-claude/citations</td><td>Pointers extracted by the API, not generated; not combinable with structured outputs</td></tr>
+<tr><td>&quot;Toward Interactive Dictation&quot; (ACL 2023): https://arxiv.org/abs/2307.04008</td><td>Accuracy of open-ended spoken editing</td></tr>
+<tr><td>Thutmose Tagger: https://arxiv.org/abs/2208.00064</td><td>Written form attached to each spoken word; avoids invented text</td></tr>
+<tr><td>Duckling: github.com/facebook/duckling</td><td>A rule-based parser that returns a typed value with source offsets</td></tr>
+</tbody>
+</table></div>
+<h3 id="what-shruti-takes-1"><a class="anchor" href="#what-shruti-takes-1">What Shruti takes</a></h3>
+<div class="table"><table>
+<thead><tr><th></th><th>What</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><strong>Taken now</strong></td><td>A placer gives spans of heard words, never text; the core builds the text</td><td>Removes the whole class of invented or misattached text that model-writes-code-searches allows</td></tr>
+<tr><td></td><td>A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that splits them is refused</td><td>Every word can be accounted for while the meaning is lost</td></tr>
+<tr><td></td><td>An item that holds, stands beside or jumps over words of an open question names that question and is &quot;to confirm&quot; until it is answered</td><td>No item may look settled while a word in or next to it is disputed</td></tr>
+<tr><td></td><td>Words chosen in answer to a question keep the place of the words they replace</td><td>The answer must land where the words were spoken</td></tr>
+<tr><td><strong>Planned</strong></td><td>A place for heading and command words (&quot;summary:&quot;, &quot;next field&quot;, &quot;full stop&quot;), still pointing at their word ids, visible and undoable</td><td>Today such words count as &quot;not placed&quot;, a false failure on every heading</td></tr>
+<tr><td></td><td>A fixed set of correction phrases per language (&quot;X no Y&quot;, &quot;scratch that&quot;, &quot;change X to Y&quot;), marking the corrected words as superseded, shown struck through and restorable</td><td>Open-ended spoken editing is too unreliable to apply silently (TERTiUS)</td></tr>
+<tr><td></td><td>Named rules that can be recomputed: span → typed value → written form, stored as rule name, version and span; rules accept spoken and written input (&quot;eighteen&quot;, &quot;18&quot;, &quot;18mg&quot;)</td><td>The typed value keeps the link to the heard words by construction</td></tr>
+<tr><td></td><td>Compare two hearings on rule values once rules exist, so &quot;fifteen&quot; and &quot;fifty&quot; still differ</td><td>Fewer and truer questions</td></tr>
+<tr><td></td><td>For model placers: numbered words in, and the placer echoes the words of each span, checked before the core sees it</td><td>Catches spans off by one, which the core cannot tell from right ones</td></tr>
+<tr><td></td><td><strong>Unconfirmed:</strong> a named anchor (heading or term) on each item, with unanchored model items held &quot;to confirm&quot;</td><td>The evidence that showing sources helps people is indirect</td></tr>
+<tr><td></td><td><strong>Unconfirmed:</strong> a finish summary of words not placed, open questions and items to confirm</td><td>Omissions are what reviewers miss most; no test for this engine yet</td></tr>
+<tr><td><strong>Not taken, and why</strong></td><td>Fuzzy matching of model-written values back to heard words</td><td>Brings back the wrong-place and paraphrase errors that spans remove</td></tr>
+<tr><td></td><td>Open-ended spoken editing by a model</td><td>30–55 % end-state accuracy</td></tr>
+<tr><td></td><td>Sequence-to-sequence or language-model rules for written form</td><td>Not recomputable, and they invent text</td></tr>
+<tr><td></td><td>Trained parsers as rules, unless frozen and versioned with the events</td><td>Otherwise the same input could give different events</td></tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="3-reliability-engineering"><a class="anchor" href="#3-reliability-engineering">3. Reliability engineering</a></h2>
+<h3 id="what-the-field-does-2"><a class="anchor" href="#what-the-field-does-2">What the field does</a></h3>
+<ul>
+<li><strong>Deterministic simulation.</strong> FoundationDB runs its real code in a single-threaded simulation where the network, disk, time
+and chance are all inputs. Each run draws its own configuration and fault rates and switches a random subset of injected
+faults on or off. Rates are tuned so too many faults do not trap the system in a small corner of its states. Counters record
+how many runs reached each rare condition.</li>
+<li><strong>Swarm testing.</strong> Random configurations that leave features out found 42 % more distinct crashes in C compilers than the
+tuned default, because some faults hide others.</li>
+<li><strong>Safety, then liveness.</strong> TigerBeetle's simulator draws fault rates per seed by default, then heals the system and checks
+that it converges within a bound. That second phase found a bug the first could never show.</li>
+<li><strong>&quot;Sometimes&quot; checks.</strong> Antithesis distinguishes checks that must always hold from checks that must hold at least once:
+the second kind proves a situation was really reached.</li>
+<li><strong>The next deadline.</strong> Sans-IO libraries (quinn-proto, str0m, Firezone) report when they next need to be woken, so the host
+sleeps exactly that long. Firezone names the bug to test for: a deadline that does not move after it is handled makes a busy
+loop.</li>
+<li><strong>Shrinking.</strong> Hypothesis shrinks the sequence of random choices, so every smaller case is one the generator could have made.</li>
+<li><strong>Bounded proofs and mutation testing.</strong> Kani checks small Rust functions for all inputs within bounds; practitioners keep
+harnesses small. cargo-mutants changes code and reports changes no test notices, and can run on changed lines only.
+Full proof tools (Verus) verified a few thousand lines in under 2.5 person-years.</li>
+<li><strong>Journals tear.</strong> ALICE found 60 crash vulnerabilities in 11 widely used applications; LazyFS, which loses unsynced data and
+tears writes, found 8 new bugs in 7 systems.</li>
+</ul>
+<h3 id="strongest-sources-2"><a class="anchor" href="#strongest-sources-2">Strongest sources</a></h3>
+<div class="table"><table>
+<thead><tr><th>Source</th><th>What it shows</th></tr></thead>
+<tbody>
+<tr><td>FoundationDB SIGMOD 2021 paper: https://www.foundationdb.org/files/fdb-paper.pdf</td><td>Simulation, per-run fault rates, condition counters, recovery check</td></tr>
+<tr><td>FoundationDB, Simulation and Testing: https://apple.github.io/foundationdb/testing.html</td><td>Scale of simulation in practice</td></tr>
+<tr><td>TigerBeetle VOPR source: https://raw.githubusercontent.com/tigerbeetle/tigerbeetle/main/src/vopr.zig</td><td>Fault rates drawn per seed; liveness phase</td></tr>
+<tr><td>TigerBeetle, Simulation Testing for Liveness (2023): https://tigerbeetle.com/blog/2023-07-06-simulation-testing-for-liveness/</td><td>A bug only the liveness phase found</td></tr>
+<tr><td>Polar Signals, DST in Rust (2025): https://www.polarsignals.com/blog/posts/2025/07/08/dst-rust</td><td>State machines with time as input; keep the driver thin</td></tr>
+<tr><td>S2, DST for async Rust (2025): https://s2.dev/blog/dst</td><td>Same seed twice, traces compared, in CI</td></tr>
+<tr><td>Antithesis sometimes assertions: https://antithesis.com/docs/best_practices/sometimes_assertions/</td><td>Checks that a situation was reached</td></tr>
+<tr><td>Swarm testing (ISSTA 2012): https://www.cefns.nau.edu/~adg326/issta12.pdf</td><td>Leaving features out finds more bugs</td></tr>
+<tr><td>Hypothesis reducer (ECOOP 2020): https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ECOOP.2020.13</td><td>Shrinking the sequence of random choices</td></tr>
+<tr><td>quinn-proto Connection: https://docs.rs/quinn-proto/latest/quinn_proto/struct.Connection.html</td><td><code>poll_timeout</code> / <code>handle_timeout</code></td></tr>
+<tr><td>str0m: https://docs.rs/str0m/latest/str0m/</td><td>All time is external input; the deadline is an output</td></tr>
+<tr><td>Firezone, sans-IO (2024): https://www.firezone.dev/blog/sans-io</td><td>Next deadline; the busy-loop bug</td></tr>
+<tr><td>Kani paper (2026): https://arxiv.org/abs/2607.01504 ; usage: https://model-checking.github.io/kani/usage.html</td><td>Bounded proofs of Rust code without a Cargo dependency</td></tr>
+<tr><td>BMC in practice (2026): https://arxiv.org/abs/2611.19267</td><td>Small harnesses are what works</td></tr>
+<tr><td>cargo-mutants: https://github.com/sourcefrog/cargo-mutants</td><td>Mutation testing, also on changed lines only</td></tr>
+<tr><td>Atmosphere (SOSP 2025): https://mars-research.github.io/doc/2025-sosp-atmo.pdf</td><td>What a full proof costs</td></tr>
+<tr><td>ALICE (OSDI 2014): https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai</td><td>Crash vulnerabilities in real applications</td></tr>
+<tr><td>LazyFS (VLDB 2024): https://www.vldb.org/pvldb/vol17/p3017-ramos.pdf</td><td>Testing with lost and torn writes</td></tr>
+</tbody>
+</table></div>
+<h3 id="what-shruti-takes-2"><a class="anchor" href="#what-shruti-takes-2">What Shruti takes</a></h3>
+<div class="table"><table>
+<thead><tr><th></th><th>What</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><strong>Taken now</strong></td><td>Swarm testing: the simulator draws its fault rates per seed, and some seeds turn whole fault classes off</td><td>Fixed rates sample the same mixture every time; some faults hide others</td></tr>
+<tr><td></td><td>Situation counters: the simulator counts how many runs reached each rare situation and fails if one is never reached</td><td>A count of green seeds says nothing about which dangerous combinations happened</td></tr>
+<tr><td></td><td>Every step reports its next deadline; a tick earlier than it changes nothing</td><td>The host can sleep exactly, and the exact boundary becomes testable</td></tr>
+<tr><td><strong>Planned</strong></td><td>A strict decoder for the journal: rejects wrong version, overlong numbers, unknown tags, oversized lengths and trailing bytes; fuzzed from a separate crate so the core keeps no dependencies</td><td>After a crash the journal is the only input, and today it is never read back as bytes</td></tr>
+<tr><td></td><td>Torn and corrupted journal tests: a bad record at the end is a torn write and is cut off; a bad record before the end is a typed fault, never a silently shorter dictation</td><td>Journals are where crash bugs live (ALICE, LazyFS)</td></tr>
+<tr><td></td><td>Shrinking failing seeds to a short list of deliveries, printed as a ready test</td><td>A failing run of thousands of steps is hard to read</td></tr>
+<tr><td></td><td>cargo-mutants on changed lines in CI</td><td>Every line checked on every change, not only once per release</td></tr>
+<tr><td></td><td>The wasm32 build in the same-in-same-out digest comparison</td><td>Same out must hold on a 32-bit target too, not only on two 64-bit systems</td></tr>
+<tr><td></td><td>A liveness phase with a bound computed from the settings</td><td>A fixed generous limit can hide a wait far longer than the settings promise</td></tr>
+<tr><td></td><td>Kani proofs of small functions: encoding, unit arithmetic, small span checks, settings bounds</td><td>Proof for all inputs within bounds instead of sampling</td></tr>
+<tr><td><strong>Not taken, and why</strong></td><td>Full proof tools (Verus, Creusot) for the core</td><td>They cost person-years and their own toolchains</td></tr>
+<tr><td></td><td>loom and Miri</td><td>The core has no threads and no unsafe code</td></tr>
+<tr><td></td><td>Snapshots of the journal</td><td>A dictation is bounded in size; add only with a measured need</td></tr>
+</tbody>
+</table></div>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/research.md">Read docs/research.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

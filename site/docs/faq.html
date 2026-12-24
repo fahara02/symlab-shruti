@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FAQ · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: FAQ." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="faq.html" aria-current="page">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#using-it">Using it</a></li>
+          <li><a href="#versions-and-platforms">Versions and platforms</a></li>
+          <li><a href="#support">Support</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="faq"><a class="anchor" href="#faq">FAQ</a></h1>
+<p>Short answers, with a link to the long one.</p>
+<h2 id="using-it"><a class="anchor" href="#using-it">Using it</a></h2>
+<h3 id="does-shruti-recognise-speech-by-itself"><a class="anchor" href="#does-shruti-recognise-speech-by-itself">Does Shruti recognise speech by itself?</a></h3>
+<p>No. <code>shruti-core</code> decides which sound to hear, when, by whom, and what to do with the answer. The hearing is done by
+recognisers the host provides: a cloud service, or a local model. <code>shruti-native</code> will run local models in a worker
+process of their own; see <a href="tutorial.html#4-local-models">lesson 4 of the tutorial</a>.</p>
+<h3 id="why-does-it-never-wait-and-why-do-i-send-the-time"><a class="anchor" href="#why-does-it-never-wait-and-why-do-i-send-the-time">Why does it never wait, and why do I send the time?</a></h3>
+<p>The core has no clock and no threads, so the same commands always give the same result, and a crash can be rebuilt
+from the events. You send the moment with every command, and a <code>Command::Tick</code> at <code>step.next_deadline</code>. If you never
+tick, a recogniser that hangs is given up only at your next command.</p>
+<h3 id="what-happens-when-a-recogniser-fails-or-hangs"><a class="anchor" href="#what-happens-when-a-recogniser-fails-or-hangs">What happens when a recogniser fails or hangs?</a></h3>
+<p>The next recogniser in the order is asked. Each has its own time budget (<code>answer_budget_ms</code>), so a slow one never uses
+up the next one's time. When every recogniser has failed, the part is reported as <code>EventKind::NotHeard</code> and the
+dictation goes on with the next part. Details: <a href="failure-modes.html#recognisers">failure-modes.md</a>.</p>
+<h3 id="can-a-placer-or-a-language-model-write-words-that-were-not-said"><a class="anchor" href="#can-a-placer-or-a-language-model-write-words-that-were-not-said">Can a placer or a language model write words that were not said?</a></h3>
+<p>No. A placer gives spans of heard words; the engine builds the text. A model's values go through
+<code>shruti_place::anchor</code>, which finds them in the heard words or drops them. See guarantee 8 in the
+<a href="guide.html#the-thirteen-guarantees">guide</a>.</p>
+<h3 id="why-was-my-placement-refused"><a class="anchor" href="#why-was-my-placement-refused">Why was my placement refused?</a></h3>
+<p>A placement is checked as a whole and refused as a whole. The step's failures say why:
+<code>Failure::PlacementRefused { why }</code>. Common reasons: a field the layout does not have (<code>UnknownField</code>), a word in two
+items (<code>WordTwice</code>), a decisive word cut off from the word after it (<code>SplitsDecisive</code>), words of the person's
+(<code>PersonsWords</code>), or a placement prepared before the person's last change (<code>Stale</code>). The engine asks once more and
+tells the placer why in <code>PlaceWish::refused</code>. If that one is refused too, the words are shown as not placed.</p>
+<h3 id="what-is-a-decisive-word-and-which-are-mine"><a class="anchor" href="#what-is-a-decisive-word-and-which-are-mine">What is a decisive word, and which are mine?</a></h3>
+<p>A word whose change alters the meaning: a side, a negation, a number, a unit. You list them per language in
+<code>LanguageDraft::decisive</code>; every word with a digit counts too, unless you turn off <code>digits_are_decisive</code>. A word not
+on the list is compared like any other, so the list is yours to get right.</p>
+<h3 id="do-i-need-two-recognisers"><a class="anchor" href="#do-i-need-two-recognisers">Do I need two recognisers?</a></h3>
+<p>No, one is enough to run. A second hearing (<code>second_hearing: true</code>) asks the next recogniser too and turns a
+disagreement in a decisive word into a question. It catches some mistakes that one recogniser cannot catch by itself;
+nothing catches a mistake every recogniser makes alike.</p>
+<h3 id="can-i-turn-placement-off"><a class="anchor" href="#can-i-turn-placement-off">Can I turn placement off?</a></h3>
+<p>Yes: <code>placement: false</code>. Phrases are still written, and their events hold every word. This is the way to start when
+you only want text.</p>
+<h3 id="what-happens-to-the-sound"><a class="anchor" href="#what-happens-to-the-sound">What happens to the sound?</a></h3>
+<p>It is held only until its part is heard (twice, with a second hearing), then released. It is never in an event, so
+never in a journal. A finished dictation holds no sound. Live words take a copy of the sound so far while they are
+read.</p>
+<h3 id="where-are-the-words-kept"><a class="anchor" href="#where-are-the-words-kept">Where are the words kept?</a></h3>
+<p>In the events, in memory, inside the <code>Dictation</code>. Where you write them, for how long, and who may read them is your
+decision. Heard words never appear in the <code>Debug</code> form of steps, errors or settings problems.</p>
+<h3 id="how-do-i-rebuild-after-a-crash"><a class="anchor" href="#how-do-i-rebuild-after-a-crash">How do I rebuild after a crash?</a></h3>
+<p>Keep every event, then call <code>Dictation::rebuild(events, now)</code>. See
+<a href="guide.html#rebuild-after-a-crash">the guide</a>.</p>
+<h3 id="can-i-use-it-in-a-browser"><a class="anchor" href="#can-i-use-it-in-a-browser">Can I use it in a browser?</a></h3>
+<p>Yes, through the npm package <code>@fhr-den/symlab-shruti</code>, which is the same engine in WebAssembly. See
+<a href="tutorial.html#3-in-the-browser">lesson 3</a>.</p>
+<h3 id="is-shruti-certified-for-any-use"><a class="anchor" href="#is-shruti-certified-for-any-use">Is Shruti certified for any use?</a></h3>
+<p>No. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard. It makes
+known doubt visible; it cannot promise that recognition is right.</p>
+<h2 id="versions-and-platforms"><a class="anchor" href="#versions-and-platforms">Versions and platforms</a></h2>
+<div class="table"><table>
+<thead><tr><th></th><th>Supported</th></tr></thead>
+<tbody>
+<tr><td>Shruti</td><td>0.1.x, pre-release. The public API may change between minor versions until 1.0</td></tr>
+<tr><td>Rust</td><td>1.85 or newer, edition 2024. CI builds with the latest stable Rust</td></tr>
+<tr><td>Operating systems</td><td><code>shruti-core</code> and <code>shruti-place</code> use only the standard library and run wherever Rust's <code>std</code> does. CI checks Linux and Windows on every push</td></tr>
+<tr><td>WebAssembly</td><td><code>wasm32-unknown-unknown</code>, for the npm package</td></tr>
+<tr><td>Node</td><td>22 or newer for the npm package <code>@fhr-den/symlab-shruti</code> (its <code>engines</code> field). The documentation build needs Node 18 or newer</td></tr>
+<tr><td>Browsers</td><td>Browsers with WebAssembly. Capturing sound with Ison also needs <code>AudioWorklet</code>; see Ison's own page</td></tr>
+<tr><td>Local models</td><td>To fill from <a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/native.md">native.md</a>: platforms and runtimes of <code>shruti-native</code></td></tr>
+</tbody>
+</table></div>
+<h2 id="support"><a class="anchor" href="#support">Support</a></h2>
+<h3 id="report-a-problem"><a class="anchor" href="#report-a-problem">Report a problem</a></h3>
+<p>Open an issue at <a href="https://github.com/fahara02/symlab-shruti/issues">github.com/fahara02/symlab-shruti/issues</a>. Please
+include:</p>
+<ul>
+<li>the version, your operating system, and your Rust or Node version;</li>
+<li>the settings, and the commands, moments and answers that lead to the problem, or a simulator seed
+(<code>SHRUTI_SEED=1234</code> runs one seed alone);</li>
+<li>what you expected, and what happened: the step's <code>answer</code> and <code>failures</code>, or the <code>InternalFault</code> rule.</li>
+</ul>
+<p>Do not send real recordings or real dictated text. Made-up words show a problem just as well.</p>
+<p>An <code>Answer::Fault(InternalFault { rule })</code> is always a bug of ours. The dictation stops taking commands; the text so far
+is in its events. Report the rule's name.</p>
+<h3 id="report-a-security-problem"><a class="anchor" href="#report-a-security-problem">Report a security problem</a></h3>
+<p>Do not open a public issue. Report it privately through
+<a href="https://github.com/fahara02/symlab-shruti/security/advisories/new">GitHub Security Advisories</a>, as
+<a href="https://github.com/fahara02/symlab-shruti/blob/main/SECURITY.md">SECURITY.md</a> explains. That includes anything that crashes the engine, makes a dictation never end,
+passes a memory limit, or shows heard text or sound where it should not be.</p>
+<h3 id="known-issues"><a class="anchor" href="#known-issues">Known issues</a></h3>
+<p>Known limits of each version, with a way around, are in <a href="https://github.com/fahara02/symlab-shruti/blob/main/KNOWN_ISSUES.md">KNOWN_ISSUES.md</a>. Changes are in
+<a href="https://github.com/fahara02/symlab-shruti/blob/main/CHANGELOG.md">CHANGELOG.md</a>.</p>
+<h3 id="contribute"><a class="anchor" href="#contribute">Contribute</a></h3>
+<p><a href="https://github.com/fahara02/symlab-shruti/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> has the code standard and the one command that checks everything:
+<code>cargo xtask check</code>.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/faq.md">Read docs/faq.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

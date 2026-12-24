@@ -157,12 +157,29 @@ The thirteen guarantees are about what the engine does with what it hears. They 
 Record or archive sound, tell speakers apart, translate, summarise, write text for the person, or act on voice
 commands for the rest of an application.
 
-## What comes next
+## The parts
 
-`shruti-core` is the first crate. Then: `shruti-place` (layouts, rules for changes of form such as "eighteen" to 18,
-spoken corrections), `shruti-hear` (recogniser interface, cloud recognisers), `shruti-native` (local models in a
-supervised worker process), `shruti-server` (gRPC and WebSocket, journal, resume) and a demo page. See
-[DESIGN.md](DESIGN.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md) and [docs/failure-modes.md](docs/failure-modes.md).
+| Part | What it does |
+|---|---|
+| `shruti-core` | The dictation as a pure state machine: the door, ordered commit, recogniser order, word accounting, owners, questions, rules of form |
+| `shruti-place` | Proposes placements: spoken headings, terms, the cursor; anchors a model's values to heard words |
+| `shruti-hear` | What a recogniser is, a contract suite any implementation can run, and a driver that does a dictation's wishes |
+| `shruti-native` | The bridge to native runtimes (sherpa-onnx on ONNX Runtime, whisper.cpp, ONNX Runtime itself) in a supervised worker process: a crash in C++ comes back as a result |
+| `@fhr-den/symlab-shruti` | The core in the browser, as WebAssembly, next to Ison |
+
+Still to come: a server (gRPC and WebSocket, journal, resume) and more rules of form. See [DESIGN.md](DESIGN.md),
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md) and [docs/failure-modes.md](docs/failure-modes.md).
+
+## Learn it
+
+- [Tutorial](docs/tutorial.md): your first dictation, placing with rules, the browser, local models.
+- [Guide](docs/guide.md): every idea, the guarantees in plain words, every setting with its default and range,
+  rebuilding after a crash, showing doubt.
+- [FAQ and support](docs/faq.md).
+
+The same pages are on the site: https://fahara02.github.io/symlab-shruti/docs/
+
+Shruti is not certified and is not a medical device. It makes no claim of compliance with any standard.
 
 ## Develop
 
