@@ -52,3 +52,26 @@ number, so the old answer is ignored and the text still counts once.
 - **Effect:** the provider may bill the request twice.
 - **Way around:** write events to the journal as soon as a step returns, and keep crashes rare. Where the provider takes
   a key that makes a request safe to repeat, the host can derive one from the dictation and the part.
+
+### 6. Every step that changes the page counts all words
+
+After each step with events, the core checks the word accounting over the whole dictation. One check is quick, but over
+a long dictation the total grows with the square of its words.
+
+- **Effect:** measured 72 ms for one placement at 200,000 words; ordinary dictations are far smaller.
+- **Way around:** keep `parts_max` and `part_words_max` at sizes a person dictates. Counting only what a step touched
+  is planned.
+
+### 7. Settings print their word lists
+
+`Debug` of settings shows the word lists, decisive words and equivalents of each language. Heard words and sound never
+appear in `Debug`, but a vocabulary that is itself private would.
+
+- **Way around:** do not log settings, or keep private terms out of the word lists.
+
+### 8. A run of missing parts is reported part by part
+
+Each part that never arrived gets its own `Missing` event, after its own wait. A stop can name at most
+`open_parts_max` parts beyond the last committed one, which bounds these events.
+
+- **Way around:** none needed; the host may join neighbouring `Missing` events when it shows them.

@@ -1,7 +1,7 @@
 //! The layout: the fields words can be placed in. The core needs only their ids and which fields
 //! repeat in rows (the fields of a group). What a field means is the placer's business.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{FIELD_DEPTH_MAX, FIELDS_MAX};
@@ -20,6 +20,9 @@ pub struct FieldDraft {
     pub id: String,
     /// The fields of a group; empty for a plain field.
     pub fields: Vec<FieldDraft>,
+    /// The field takes a decisive word by itself: a side, a number whose unit the form shows,
+    /// a yes or no. Only here may a decisive word be placed apart from the word after it.
+    pub holds_alone: bool,
 }
 
 impl FieldDraft {
@@ -29,6 +32,17 @@ impl FieldDraft {
         FieldDraft {
             id: id.to_owned(),
             fields: Vec::new(),
+            holds_alone: false,
+        }
+    }
+
+    /// A plain field that takes a decisive word by itself.
+    #[must_use]
+    pub fn alone(id: &str) -> FieldDraft {
+        FieldDraft {
+            id: id.to_owned(),
+            fields: Vec::new(),
+            holds_alone: true,
         }
     }
 }
@@ -55,6 +69,7 @@ pub enum FieldShape {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     fields: BTreeMap<FieldId, FieldShape>,
+    alone: BTreeSet<FieldId>,
     order: Vec<FieldId>,
 }
 
@@ -102,6 +117,9 @@ impl Layout {
         }
         let shape = shape_of(field, depth);
         let id = FieldId(field.id.clone());
+        if field.holds_alone && shape != FieldShape::Group {
+            let _new = self.alone.insert(id.clone());
+        }
         if self.fields.insert(id.clone(), shape).is_some() {
             problems.push(SettingsProblem::Duplicate {
                 what: "field id",
@@ -110,6 +128,12 @@ impl Layout {
             return;
         }
         self.order.push(id);
+    }
+
+    /// True when the field takes a decisive word by itself.
+    #[must_use]
+    pub fn holds_alone(&self, field: &FieldId) -> bool {
+        self.alone.contains(field)
     }
 
     /// The shape of a field, or `None` when the layout has no such field.
@@ -160,6 +184,7 @@ impl Encode for Layout {
                 Some(FieldShape::InRows) => 2,
             };
             out.tag(tag);
+            out.bool(self.alone.contains(id));
         }
     }
 }

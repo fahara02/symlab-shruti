@@ -113,6 +113,7 @@ impl Dictation {
         };
         command(&mut stepper);
         stepper.advance();
+        stepper.step.next_deadline = stepper.next_deadline();
         let (step, fault) = (stepper.step, stepper.fault);
         let armed = self.armed.take().map(|rule| InternalFault { rule });
         let fault = fault.or(armed).or_else(|| self.check_after(&step));

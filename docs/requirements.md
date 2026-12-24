@@ -10,7 +10,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-THROW-001 | No sequence of commands, answers and moments makes a step panic or end in an internal fault. |
 | REQ-THROW-002 | Settings and layouts with any content are checked without panicking; every problem is reported at once. |
 | REQ-THROW-003 | A hostile answer (huge, control characters, wrong kind, wrong wish) is a typed refusal or is ignored. |
-| REQ-THROW-004 | A finished dictation answers every command with a typed answer, never a fault. |
+| REQ-THROW-004 | A finished dictation answers every command with a typed answer, never a fault: a tick is taken and changes nothing, so a host's timer never looks like an error; every other command is refused as finished. |
 
 ## 2 Always keeps working
 | Id | Requirement |
@@ -25,6 +25,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 |---|---|
 | REQ-HALT-001 | A failing recogniser, placer or reader of live words becomes an entry in the step's failures; the step completes. |
 | REQ-HALT-002 | Phrases are written even when every placement fails or is refused. |
+| REQ-HALT-003 | When the last placement failed, timed out or was refused, a stopping dictation asks for one more before it finishes, once. |
 
 ## 4 Atomic
 | Id | Requirement |
@@ -76,10 +77,13 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | Id | Requirement |
 |---|---|
 | REQ-DOUBT-001 | Text written by a fallback recogniser is marked provisional. |
-| REQ-DOUBT-002 | Two hearings that differ in a decisive word mark the phrase as disputed and raise a question while the limit of questions allows; other differences do neither. |
+| REQ-DOUBT-002 | Two hearings that differ in a decisive word mark the phrase as disputed and raise a question while the limit of questions allows; other differences do neither, nor do words a language lists as equivalent (such as "18" and "eighteen"). |
 | REQ-DOUBT-003 | An answer in a script the language does not allow is refused, and the next recogniser is asked. |
 | REQ-DOUBT-004 | Confidence below the setting marks a phrase as low; a second hearing that was set and did not come marks it unchecked. |
 | REQ-DOUBT-005 | Items holding words in doubt are shown as "to confirm", whatever the placer said. |
+| REQ-DOUBT-007 | An item that holds, stands directly beside or jumps over words of an open question names that question and is shown "to confirm" until it is answered; no item's text lacks a disputed word without saying so. A dispute answered by the person no longer keeps the phrase's words in doubt; one that could not be asked does. |
+| REQ-DOUBT-008 | Words chosen in answer to a question keep the place of the words they replace, also for words only the second hearing had; the core reads the dictation in spoken order with them in it. |
+| REQ-DOUBT-009 | A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole. |
 | REQ-DOUBT-006 | Decisive words and word lists belong to a language; a hearing wish carries its own language's list only. |
 
 ## 11 Bounded
@@ -115,7 +119,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 ## Live words
 | Id | Requirement |
 |---|---|
-| REQ-LIVE-001 | A word of live text stands still once two readings in a row agree on it; repeated words are kept. |
+| REQ-LIVE-001 | A word of live text stands still once two readings in a row agree on it, except the last word of a reading and a number at the end, which may still grow; repeated words are kept. |
 | REQ-LIVE-002 | Live words are read for open parts only, one reading at a time, after the set amount of new sound. |
 
 ## Simulation

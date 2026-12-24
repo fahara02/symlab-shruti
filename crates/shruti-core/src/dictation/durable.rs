@@ -10,6 +10,7 @@ use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::settings::Settings;
+use crate::model::words::Source;
 use crate::placement::board::Board;
 
 /// The state rebuilt from events.
@@ -72,6 +73,10 @@ impl Durable {
             self.settings.is_some() || event.kind.tag() == 1,
             "started-first",
         )?;
+        ensure(
+            self.settings.is_none() || event.kind.tag() != 1,
+            "started-once",
+        )?;
         ensure(!self.finished, "nothing-after-finished")?;
         self.last_seq = event.seq;
         match &event.kind {
@@ -126,7 +131,12 @@ impl Durable {
                     self.board.questions.contains_key(question),
                     "answer-an-open-question",
                 )?;
-                self.board.answer(*question, reply);
+                let part = self.board.questions.get(question).map(|open| open.part);
+                let amendment = self.board.answer(*question, reply);
+                if let (Some(source), Some(part)) = (amendment, part) {
+                    let code = self.language_of(part).to_owned();
+                    self.mark_decisive(source, &code);
+                }
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
@@ -137,6 +147,18 @@ impl Durable {
             EventKind::Paused | EventKind::Unpaused => {}
         }
         Ok(())
+    }
+
+    /// Marks the decisive words of a source in a language.
+    fn mark_decisive(&mut self, source: Source, code: &str) {
+        let language = self
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.language(code));
+        let Some(language) = language else { return };
+        if let Some(text) = self.board.sources.get_mut(source) {
+            text.mark_decisive(|word| language.is_decisive(word));
+        }
     }
 
     /// Takes the settings of the first event.
@@ -160,7 +182,8 @@ impl Durable {
     fn commit_phrase(&mut self, phrase: &Phrase) -> Result<(), InternalFault> {
         self.commit(phrase.part, phrase.start.plus(phrase.length))?;
         self.board
-            .add_phrase(phrase.part, &phrase.text, !phrase.doubt.is_settled());
+            .add_phrase(phrase.part, &phrase.text, phrase.doubt.lasts());
+        self.mark_decisive(Source::Part(phrase.part), &phrase.language);
         self.phrases.push(phrase.part);
         self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())

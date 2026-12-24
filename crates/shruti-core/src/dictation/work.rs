@@ -81,6 +81,14 @@ pub struct Work {
     pub place: Option<PlaceAsk>,
     /// Something changed that the next placement should see.
     pub place_needed: bool,
+    /// The last placement failed, timed out or was refused.
+    pub last_place_failed: bool,
+    /// The one more placement a stopping dictation asks for after a failed one was asked.
+    pub place_retried: bool,
+    /// Why the last placement was refused, for the wish that asks again.
+    pub place_refused: Option<crate::model::outcome::PlacementFault>,
+    /// A placement was asked for again after a refusal; until one is taken, not again.
+    pub refusal_retried: bool,
     /// The counter of wishes in this epoch.
     pub wishes_made: u64,
     /// The highest part seen.
@@ -103,6 +111,10 @@ impl Work {
             readings: BTreeMap::new(),
             place: None,
             place_needed: false,
+            last_place_failed: false,
+            place_retried: false,
+            place_refused: None,
+            refusal_retried: false,
             wishes_made: 0,
             highest_seen: None,
             missing_since: None,

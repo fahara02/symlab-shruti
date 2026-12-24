@@ -48,20 +48,27 @@ impl Tally {
 }
 
 /// Counts every word, and checks that none is held twice and every item is made of real words.
+///
+/// A disputed word may stand in one item as heard; it is counted once, as in its question.
 pub fn tally(board: &Board) -> Result<Tally, InternalFault> {
     let mut held: BTreeSet<WordKey> = BTreeSet::new();
     let mut tally = Tally::default();
+    let (_, asked) = board.reserved_words();
     for item in board.items.iter() {
         check_item(board, item)?;
         for key in words_of_item(item) {
             ensure(held.insert(key), "word-counted-once")?;
-            bump(&mut tally, item);
+            if asked.contains(&key) {
+                tally.in_questions = tally.in_questions.saturating_add(1);
+            } else {
+                bump(&mut tally, item);
+            }
         }
     }
-    let (_, asked) = board.reserved_words();
     for key in asked {
-        ensure(held.insert(key), "word-counted-once")?;
-        tally.in_questions = tally.in_questions.saturating_add(1);
+        if held.insert(key) {
+            tally.in_questions = tally.in_questions.saturating_add(1);
+        }
     }
     count_the_rest(board, &held, &mut tally);
     Ok(tally)
@@ -77,6 +84,15 @@ fn check_item(board: &Board, item: &Item) -> Result<(), InternalFault> {
     if item.owner == Owner::Person {
         return Ok(());
     }
+    ensure(
+        item.disputes == board.disputes_of(&item.spans),
+        "item-names-its-disputes",
+    )?;
+    let shown_to_confirm = item.certainty == crate::model::item::Certainty::ToConfirm;
+    ensure(
+        item.disputes.is_empty() || shown_to_confirm,
+        "disputed-items-to-confirm",
+    )?;
     let live = words_of_item(item).all(|(source, word)| {
         board.sources.get(source).and_then(|text| text.state(word)) == Some(WordState::Live)
     });

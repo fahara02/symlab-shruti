@@ -8,7 +8,8 @@ use shruti_core::*;
 
 use super::checks::Observer;
 use super::rng::Rng;
-use super::setup::{FRAME, draft, frames, place_everything};
+use super::setup::{FRAME, draft, frames, place_everything, place_everything_with_questions};
+use super::swarm::{Swarm, weighted};
 
 /// What a recogniser does with one part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,7 @@ pub struct Outcome {
     pub steps: u64,
     pub phrases: u32,
     pub parts: u32,
+    pub seen: BTreeSet<&'static str>,
 }
 
 /// One part as spoken.
@@ -67,6 +69,11 @@ pub struct World {
     resends: BTreeMap<u32, u32>,
     deep_every: u64,
     crashes_left: u32,
+    swarm: Swarm,
+    /// The next deadline the last step announced; a tick before it must change nothing.
+    deadline: Option<u64>,
+    /// Ticks already set for announced deadlines.
+    deadline_ticks: BTreeSet<u64>,
 }
 
 impl World {
@@ -77,7 +84,9 @@ impl World {
         let (dictation, start) = Dictation::start(settings, TimeMs(0));
         let mut observer = Observer::new(format!("seed {seed}"));
         observer.see(&dictation, &start, true);
-        let crashes_left = u32::from(rng.chance(300)) + u32::from(rng.chance(100));
+        let swarm = Swarm::draw(&mut rng);
+        let crashes_left =
+            u32::from(rng.chance(swarm.crash)) + u32::from(rng.chance(swarm.crash / 3));
         let mut world = World {
             rng,
             dictation,
@@ -90,6 +99,9 @@ impl World {
             resends: BTreeMap::new(),
             deep_every,
             crashes_left,
+            swarm,
+            deadline: None,
+            deadline_ticks: BTreeSet::new(),
         };
         world.plan();
         world
@@ -161,14 +173,14 @@ impl World {
     fn plan_part(&mut self, part: u32, mut at: u64) -> u64 {
         let spoken = self.parts[part as usize].clone();
         let mut sent = frames(part, spoken.start, spoken.length);
-        if self.rng.chance(30) {
+        if self.rng.chance(self.swarm.part_lost) {
             sent.clear();
         }
         let mut index = 0;
         while index < sent.len() {
             at += 100;
             let frame = sent[index].clone();
-            if self.rng.chance(60) && index + 1 < sent.len() {
+            if self.rng.chance(self.swarm.frames_swapped) && index + 1 < sent.len() {
                 self.at(
                     at,
                     Delivery::Command(Command::Sound(sent[index + 1].clone())),
@@ -177,15 +189,15 @@ impl World {
                 index += 2;
                 continue;
             }
-            if !self.rng.chance(40) {
-                let delay = if self.rng.chance(50) {
+            if !self.rng.chance(self.swarm.frame_lost) {
+                let delay = if self.rng.chance(self.swarm.frame_late) {
                     self.rng.between(0, 3000)
                 } else {
                     0
                 };
                 self.at(at + delay, Delivery::Command(Command::Sound(frame.clone())));
             }
-            if self.rng.chance(80) {
+            if self.rng.chance(self.swarm.frame_doubled) {
                 let later = at + self.rng.between(0, 2000);
                 self.at(later, Delivery::Command(Command::Sound(frame)));
             }
@@ -196,7 +208,7 @@ impl World {
             part_start: SampleOffset(spoken.start),
             length: Samples(spoken.length as u64),
         };
-        if self.rng.chance(30) && !sent.is_empty() {
+        if self.rng.chance(self.swarm.part_discarded) && !sent.is_empty() {
             self.at(
                 at,
                 Delivery::Command(Command::Discard { part: PartNo(part) }),
@@ -204,7 +216,7 @@ impl World {
         }
         if !sent.is_empty() || self.rng.chance(500) {
             self.at(at + 20, Delivery::Command(cut.clone()));
-            if self.rng.chance(100) {
+            if self.rng.chance(self.swarm.cut_doubled) {
                 self.at(at + 400, Delivery::Command(cut));
             }
         }
@@ -258,6 +270,7 @@ impl World {
             steps: self.observer.steps,
             phrases,
             parts: self.parts.len() as u32,
+            seen: self.observer.seen.clone(),
         }
     }
 
@@ -278,6 +291,7 @@ impl World {
         }
         let deep = self.deep_every > 0 && self.observer.steps % self.deep_every == 0;
         self.observer.see(&self.dictation, &step, deep);
+        self.check_deadline(command, &step);
         if let (Command::Sound(frame), Answer::Refused(Refused::Gap { expected })) =
             (command, step.answer)
         {
@@ -285,6 +299,28 @@ impl World {
         }
         for wish in &step.wishes {
             self.answer_wish(wish);
+        }
+    }
+
+    /// A tick before the announced deadline changes nothing; one is set for every deadline.
+    fn check_deadline(&mut self, command: &Command, step: &Step) {
+        let early = self.deadline.is_none_or(|deadline| self.now < deadline);
+        if matches!(command, Command::Tick) && early && !self.dictation.is_finished() {
+            let quiet =
+                step.events.is_empty() && step.wishes.is_empty() && step.failures.is_empty();
+            assert!(
+                quiet && step.notes.is_empty() && step.live.is_empty(),
+                "{}: a tick at {} before the deadline {:?} changed something",
+                self.observer.label,
+                self.now,
+                self.deadline
+            );
+        }
+        self.deadline = step.next_deadline.map(|moment| moment.0);
+        if let Some(moment) = self.deadline {
+            if self.deadline_ticks.insert(moment) {
+                self.at(moment, Delivery::Command(Command::Tick));
+            }
         }
     }
 
@@ -318,7 +354,7 @@ impl World {
             Wish::ReadLive(live) => {
                 let text = self.text_of(live.part.0, Behaviour::Correct);
                 let delay = self.rng.between(50, 4000);
-                let answer = if self.rng.chance(100) {
+                let answer = if self.rng.chance(self.swarm.live_fails) {
                     WishAnswer::Failed(WishFailed::Error)
                 } else {
                     WishAnswer::Live { text }
@@ -344,8 +380,6 @@ impl World {
             None => {
                 let all = [
                     Behaviour::Correct,
-                    Behaviour::Correct,
-                    Behaviour::Correct,
                     Behaviour::Variant,
                     Behaviour::Fail,
                     Behaviour::Hang,
@@ -354,7 +388,7 @@ impl World {
                     Behaviour::Double,
                     Behaviour::Late,
                 ];
-                let chosen = *self.rng.pick(&all);
+                let chosen = all[weighted(&mut self.rng, &self.swarm.behaviours)];
                 self.behaviours.insert(key, chosen);
                 chosen
             }
@@ -418,12 +452,14 @@ impl World {
 
     /// The placer places everything, places wrongly, fails or hangs.
     fn answer_placement(&mut self, wish: WishId) {
-        let choice = self.rng.below(10);
+        let choice = weighted(&mut self.rng, &self.swarm.placer);
         let delay = self.rng.between(50, 3000);
         let answer = match choice {
             0 => return,
             1 => WishAnswer::Failed(WishFailed::Error),
             2 => WishAnswer::Placed(self.wrong_placement()),
+            4 => WishAnswer::Placed(place_everything_with_questions(self.dictation.board())),
+            _ if self.rng.chance(300) => WishAnswer::Placed(self.structured_placement()),
             _ => WishAnswer::Placed(place_everything(self.dictation.board())),
         };
         self.at(
@@ -432,9 +468,44 @@ impl World {
         );
     }
 
+    /// A placement for a structured form: every decisive word stands alone in the field "side",
+    /// which holds a decisive word by itself; the other words go to "notes".
+    fn structured_placement(&mut self) -> Proposal {
+        let board = self.dictation.board();
+        let mut items = Vec::new();
+        for item in place_everything(board).items {
+            for span in &item.spans {
+                let Some(text) = board.sources.get(span.source) else {
+                    continue;
+                };
+                let mut run: Option<u32> = None;
+                for word in span.words.start..span.words.end {
+                    let decisive = text.decisive.get(word as usize).copied().unwrap_or(false);
+                    if decisive {
+                        if let Some(start) = run.take() {
+                            items.push(structured_item("notes", span.source, start, word));
+                        }
+                        items.push(structured_item("side", span.source, word, word + 1));
+                    } else if run.is_none() {
+                        run = Some(word);
+                    }
+                }
+                if let Some(start) = run {
+                    items.push(structured_item("notes", span.source, start, span.words.end));
+                }
+            }
+        }
+        Proposal { items }
+    }
+
     /// A placement with one fault in it.
     fn wrong_placement(&mut self) -> Proposal {
         let mut proposal = place_everything(self.dictation.board());
+        if self.rng.chance(250) {
+            // Leaves the last item's words out: taken, and the miss is reported.
+            proposal.items.pop();
+            return proposal;
+        }
         let Some(item) = proposal.items.first_mut() else {
             return proposal;
         };
@@ -508,6 +579,7 @@ impl World {
             .unwrap_or_else(|fault| panic!("{}: rebuild {fault:?}", self.observer.label));
         self.dictation = dictation;
         self.observer.see(&self.dictation, &step, true);
+        self.deadline = step.next_deadline.map(|moment| moment.0);
         if !self.dictation.settings().keeps_sound() || self.dictation.is_finished() {
             return;
         }
@@ -536,4 +608,20 @@ fn settings_for(rng: &mut Rng) -> Settings {
         draft.recognisers.insert(1, backup);
     }
     Settings::check(&draft).expect("simulated settings are valid")
+}
+
+/// One item of a structured placement.
+fn structured_item(field: &str, source: Source, start: u32, end: u32) -> ProposedItem {
+    ProposedItem {
+        keep: None,
+        place: Place::Field {
+            field: FieldId(field.to_owned()),
+            row: 0,
+        },
+        certainty: Certainty::Certain,
+        spans: vec![Span {
+            source,
+            words: WordRange { start, end },
+        }],
+    }
 }

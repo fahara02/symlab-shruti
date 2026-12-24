@@ -3,6 +3,7 @@
 
 pub mod advance;
 pub mod commit;
+pub mod deadline;
 pub mod durable;
 pub mod machine;
 pub mod person_commands;

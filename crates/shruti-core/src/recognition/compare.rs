@@ -3,7 +3,7 @@
 //! (guarantee 10). Repeated words are compared as they stand: people do say "no no".
 
 use crate::base::spoken::Spoken;
-use crate::model::language::{Language, normal_form};
+use crate::model::language::Language;
 use crate::model::question::QuestionKind;
 use crate::model::words::{WordRange, words_of};
 
@@ -26,8 +26,14 @@ type Stretch = (WordRange, WordRange);
 pub fn disputes(first: &str, second: &str, language: &Language) -> Vec<Dispute> {
     let first_words = words_of(first);
     let second_words = words_of(second);
-    let first_normal: Vec<String> = first_words.iter().map(|word| normal_form(word)).collect();
-    let second_normal: Vec<String> = second_words.iter().map(|word| normal_form(word)).collect();
+    let first_normal: Vec<String> = first_words
+        .iter()
+        .map(|word| language.compared_form(word))
+        .collect();
+    let second_normal: Vec<String> = second_words
+        .iter()
+        .map(|word| language.compared_form(word))
+        .collect();
     let stretches = differing_stretches(&first_normal, &second_normal);
     let decisive = |words: &[&str], range: WordRange| {
         slice(words, range)
@@ -229,6 +235,27 @@ mod tests {
     fn other_differences_raise_nothing() {
         assert!(disputes("a small dent", "a tiny dent", &english()).is_empty());
         assert!(disputes("no no water", "no no water", &english()).is_empty());
+    }
+
+    // covers: REQ-DOUBT-002
+    #[test]
+    fn equivalent_forms_raise_nothing() {
+        let mut draft = LanguageDraft::new("en", &[Script::Latin]);
+        draft.decisive = vec!["left".to_owned()];
+        draft.equivalents = vec![
+            vec!["18".to_owned(), "eighteen".to_owned()],
+            vec!["left".to_owned(), "l".to_owned()],
+        ];
+        let language = Language::check(&draft, &mut Vec::new());
+        assert!(
+            disputes(
+                "size 18 mm on the left",
+                "size eighteen mm on the L",
+                &language
+            )
+            .is_empty()
+        );
+        assert_eq!(disputes("size 18 mm", "size 19 mm", &language).len(), 1);
     }
 
     #[test]

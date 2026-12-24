@@ -15,6 +15,8 @@ pub struct Observer {
     person_items: BTreeMap<ItemId, Item>,
     pub endings: Vec<(PartNo, &'static str)>,
     pub steps: u64,
+    /// Situations this run reached, to prove the seeds reach every one (situation counters).
+    pub seen: BTreeSet<&'static str>,
 }
 
 impl Observer {
@@ -27,6 +29,7 @@ impl Observer {
             person_items: BTreeMap::new(),
             endings: Vec::new(),
             steps: 0,
+            seen: BTreeSet::new(),
         }
     }
 
@@ -42,6 +45,21 @@ impl Observer {
         assert_eq!(dictation.fault(), None, "{label}: dictation broken");
         for event in &step.events {
             self.see_event(dictation, event);
+            self.seen.insert(situation_of_event(&event.kind));
+        }
+        self.seen
+            .extend(step.failures.iter().map(situation_of_failure));
+        self.seen.extend(situation_of_answer(step.answer));
+        if !step.live.is_empty() {
+            self.seen.insert("live words");
+        }
+        if dictation
+            .board()
+            .items
+            .iter()
+            .any(|item| !item.disputes.is_empty())
+        {
+            self.seen.insert("an item names a dispute");
         }
         self.check_board(dictation);
         let limit = dictation
@@ -202,3 +220,97 @@ impl Observer {
         );
     }
 }
+
+/// The situation an event shows.
+fn situation_of_event(kind: &EventKind) -> &'static str {
+    match kind {
+        EventKind::Phrase(phrase) if !phrase.gaps.is_empty() => "a phrase with gaps",
+        EventKind::Phrase(phrase) if phrase.doubt.provisional => "a provisional phrase",
+        EventKind::Phrase(phrase) if phrase.doubt.disputed => "a disputed phrase",
+        EventKind::Phrase(_) => "a phrase",
+        EventKind::NotHeard(_) => "a part not heard",
+        EventKind::Discarded { .. } => "a discarded part",
+        EventKind::Missing(_) => "a missing part",
+        EventKind::Rebuilt { .. } => "a rebuild",
+        EventKind::Undone { .. } => "an undo",
+        EventKind::Edited { .. } => "an edit",
+        EventKind::Placed(_) => "a placement",
+        EventKind::Asked(_) => "a question",
+        EventKind::Answered { .. } => "an answer",
+        EventKind::Paused | EventKind::Unpaused => "a pause",
+        EventKind::LanguageSet { .. } => "a language change",
+        EventKind::Started(_) | EventKind::FocusSet(_) => "a start or focus",
+        EventKind::Stopping { .. } | EventKind::Finished { .. } => "the end",
+    }
+}
+
+/// The situation a failure shows.
+fn situation_of_failure(failure: &Failure) -> &'static str {
+    match failure {
+        Failure::HearingFailed { .. } => "a recogniser failed",
+        Failure::AnswerRefused {
+            why: AnswerFault::ForeignScript,
+            ..
+        } => "a foreign answer refused",
+        Failure::AnswerRefused { .. } => "an answer refused",
+        Failure::HearingTimedOut { .. } => "a recogniser timed out",
+        Failure::LiveFailed { .. } => "live words failed",
+        Failure::PlacementRefused {
+            why: PlacementFault::Stale,
+        } => "a stale placement",
+        Failure::PlacementRefused {
+            why: PlacementFault::SplitsDecisive,
+        } => "a decisive word split",
+        Failure::PlacementRefused { .. } => "a placement refused",
+        Failure::PlacementFailed { .. } => "a placement failed",
+        Failure::WordsNotCovered { .. } => "words not covered",
+    }
+}
+
+/// The situation an answer shows, if a rare one.
+fn situation_of_answer(answer: Answer) -> Option<&'static str> {
+    match answer {
+        Answer::Refused(Refused::Gap { .. }) => Some("a gap refused"),
+        Answer::Refused(Refused::OverLimit { .. }) => Some("a limit reached"),
+        Answer::Ignored(Ignored::LateAnswer) => Some("a late answer"),
+        Answer::Ignored(Ignored::UnknownWish) => Some("an answer from before a crash"),
+        Answer::AlreadyHad => Some("a doubled command"),
+        _ => None,
+    }
+}
+
+/// Every situation the seeds must reach.
+pub const SITUATIONS: [&str; 32] = [
+    "a phrase with gaps",
+    "a provisional phrase",
+    "a disputed phrase",
+    "a phrase",
+    "a part not heard",
+    "a discarded part",
+    "a missing part",
+    "a rebuild",
+    "an undo",
+    "an edit",
+    "a placement",
+    "a question",
+    "an answer",
+    "a pause",
+    "a language change",
+    "the end",
+    "a recogniser failed",
+    "a foreign answer refused",
+    "an answer refused",
+    "a recogniser timed out",
+    "live words failed",
+    "a stale placement",
+    "a placement refused",
+    "a placement failed",
+    "words not covered",
+    "a gap refused",
+    "a late answer",
+    "an answer from before a crash",
+    "a doubled command",
+    "live words",
+    "an item names a dispute",
+    "a start or focus",
+];

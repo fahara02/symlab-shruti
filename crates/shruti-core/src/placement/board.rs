@@ -86,27 +86,28 @@ impl Board {
 
     /// Applies the person's reply: the first option or a dismissal keeps the words; the second
     /// option or typed text replaces them with an amendment.
-    pub fn answer(&mut self, id: QuestionId, reply: &Reply) {
-        let Some(question) = self.questions.remove(&id) else {
-            return;
-        };
+    /// Returns the amendment the reply made, if it made one.
+    pub fn answer(&mut self, id: QuestionId, reply: &Reply) -> Option<Source> {
+        let question = self.questions.remove(&id)?;
         let replacement = match reply {
-            Reply::Choose(0) | Reply::Dismiss => return,
+            Reply::Choose(0) | Reply::Dismiss => return None,
             Reply::Choose(index) => {
                 let chosen = question
                     .options
                     .get(usize::try_from(*index).unwrap_or(usize::MAX));
-                chosen.map(|text| SourceText::new(text, false, false).answering(question.part))
+                chosen.map(|text| {
+                    SourceText::new(text, false, false).answering(question.part, question.words)
+                })
             }
-            Reply::Typed(text) => Some(SourceText::new(text, false, true).answering(question.part)),
+            Reply::Typed(text) => {
+                Some(SourceText::new(text, false, true).answering(question.part, question.words))
+            }
         };
-        let Some(replacement) = replacement else {
-            return;
-        };
+        let replacement = replacement?;
         if let Some(text) = self.sources.get_mut(Source::Part(question.part)) {
             text.set_state(question.words, WordState::Replaced);
         }
-        let _source = self.sources.amend(replacement);
+        Some(self.sources.amend(replacement))
     }
 
     /// Applies the changes of a placement.

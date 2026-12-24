@@ -5,10 +5,11 @@ use crate::base::units::{ItemId, PartNo, QuestionId};
 use crate::dictation::stepper::Stepper;
 use crate::model::command::Focus;
 use crate::model::event::EventKind;
-use crate::model::item::{Change, Owner, Placement};
+use crate::model::item::{Change, Item, Owner, Placement};
 use crate::model::layout::FieldShape;
 use crate::model::outcome::{Answer, Refused};
 use crate::model::question::Reply;
+use crate::model::words::{Source, Span, WordRange};
 
 impl Stepper<'_> {
     /// Checks that the dictation takes commands of the person. `Err` carries the answer.
@@ -92,6 +93,7 @@ impl Stepper<'_> {
             kept: person,
         });
         self.remove_items(engine);
+        self.refresh_disputes();
         self.work.place_needed = true;
         self.answer(Answer::Taken);
     }
@@ -102,6 +104,51 @@ impl Stepper<'_> {
             return;
         }
         let changes = items.into_iter().map(Change::Removed).collect();
+        let revision = self.durable.placement_revision.next();
+        self.emit(EventKind::Placed(Placement { revision, changes }));
+    }
+
+    /// The engine's items holding any of these words of a phrase: an answer that replaces the
+    /// words takes them away, and their other words go back to "not placed".
+    fn items_holding(&self, part: PartNo, words: WordRange) -> Vec<ItemId> {
+        let source = Source::Part(part);
+        let holds = |span: &Span| {
+            span.source == source && span.words.start < words.end && span.words.end > words.start
+        };
+        let engine = self
+            .durable
+            .board
+            .items
+            .iter()
+            .filter(|item| item.owner == Owner::Engine);
+        engine
+            .filter(|item| item.spans.iter().any(holds))
+            .map(|item| item.id)
+            .collect()
+    }
+
+    /// Brings the engine's items up to date with the questions still open: an item no longer
+    /// touched by a closed question says so. Their text and place stay.
+    fn refresh_disputes(&mut self) {
+        let board = &self.durable.board;
+        let engine = board
+            .items
+            .iter()
+            .filter(|item| item.owner == Owner::Engine);
+        let changes: Vec<Change> = engine
+            .filter_map(|item| {
+                let disputes = board.disputes_of(&item.spans);
+                (disputes != item.disputes).then(|| {
+                    Change::Replaced(Item {
+                        disputes,
+                        ..item.clone()
+                    })
+                })
+            })
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
         let revision = self.durable.placement_revision.next();
         self.emit(EventKind::Placed(Placement { revision, changes }));
     }
@@ -120,6 +167,12 @@ impl Stepper<'_> {
             };
             return self.answer(answer);
         };
+        if let Reply::Typed(text) = reply {
+            if text.char_count() > self.settings.limits().answer_chars_max {
+                let limit = "answer_chars_max";
+                return self.answer(Answer::Refused(Refused::OverLimit { limit }));
+            }
+        }
         if let Reply::Choose(index) = reply {
             if usize::try_from(*index).map_or(true, |index| index >= open.options.len()) {
                 return self.answer(Answer::Refused(Refused::Conflict {
@@ -127,10 +180,16 @@ impl Stepper<'_> {
                 }));
             }
         }
+        let replaced = match reply {
+            Reply::Choose(0) | Reply::Dismiss => Vec::new(),
+            Reply::Choose(_) | Reply::Typed(_) => self.items_holding(open.part, open.words),
+        };
         self.emit(EventKind::Answered {
             question,
             reply: reply.clone(),
         });
+        self.remove_items(replaced);
+        self.refresh_disputes();
         self.work.place_needed = true;
         self.answer(Answer::Taken);
     }

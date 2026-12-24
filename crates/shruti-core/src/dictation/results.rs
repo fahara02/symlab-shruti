@@ -162,7 +162,7 @@ impl Stepper<'_> {
         let proposal = match answer {
             WishAnswer::Placed(proposal) => proposal,
             WishAnswer::Failed(_) => {
-                self.failure(Failure::PlacementFailed { wish: place.wish });
+                self.placement_failed(Failure::PlacementFailed { wish: place.wish });
                 return self.answer(Answer::Taken);
             }
             WishAnswer::Heard { .. } | WishAnswer::Live { .. } => {
@@ -181,6 +181,17 @@ impl Stepper<'_> {
         self.answer(Answer::Taken);
     }
 
+    /// A placement refused as a whole. The placer is asked once more, told why; if that one is
+    /// refused too, the words stay "not placed" until the next phrase or change.
+    fn placement_refused(&mut self, why: crate::model::outcome::PlacementFault) {
+        self.placement_failed(Failure::PlacementRefused { why });
+        if !self.work.refusal_retried {
+            self.work.refusal_retried = true;
+            self.work.place_refused = Some(why);
+            self.work.place_needed = true;
+        }
+    }
+
     /// Checks a placement and, when it passes, emits its changes.
     fn take_placement(&mut self, proposal: &Proposal, known: &BTreeSet<Source>) {
         let (layout, limits) = (self.settings.layout(), self.settings.limits());
@@ -191,8 +202,10 @@ impl Stepper<'_> {
         };
         let validated = match validate(&self.durable.board, proposal, context) {
             Ok(validated) => validated,
-            Err(why) => return self.failure(Failure::PlacementRefused { why }),
+            Err(why) => return self.placement_refused(why),
         };
+        self.work.last_place_failed = false;
+        self.work.refusal_retried = false;
         if validated.uncovered > 0 {
             self.failure(Failure::WordsNotCovered {
                 count: validated.uncovered,

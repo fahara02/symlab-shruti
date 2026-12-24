@@ -40,11 +40,16 @@ impl Stepper<'_> {
     /// Emits a part's ending and, for a phrase, its questions.
     fn commit_resolution(&mut self, part: PartNo, resolution: Resolution) {
         match resolution {
-            Resolution::Heard(phrase, disputes) => {
+            Resolution::Heard(mut phrase, disputes) => {
                 let has_words = !phrase.text.as_str().trim().is_empty();
+                let asked = u64::from(self.durable.board.questions_asked);
+                let room = self.settings.limits().questions_max.saturating_sub(asked);
+                let count = u64::try_from(disputes.len()).unwrap_or(u64::MAX);
+                phrase.doubt.unasked = count > room;
                 self.emit(EventKind::Phrase(phrase));
                 self.ask_disputes(part, disputes);
                 self.work.place_needed |= has_words;
+                self.work.refusal_retried &= !has_words;
             }
             Resolution::NotHeard(not_heard) => self.emit(EventKind::NotHeard(not_heard)),
             Resolution::Discarded => self.emit(EventKind::Discarded { part }),
@@ -224,10 +229,12 @@ impl Stepper<'_> {
             until,
             known,
         });
+        let refused = self.work.place_refused.take();
         self.wish(Wish::Place(PlaceWish {
             id,
             owner_revision,
             until,
+            refused,
         }));
     }
 

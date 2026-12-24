@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::base::clip::Clip;
 use crate::base::units::{PartNo, RecogniserNo, Revision, SampleRate, TimeMs, WishId};
+use crate::model::outcome::PlacementFault;
 
 /// Hear a part.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +26,8 @@ pub struct HearWish {
     pub sample_rate: SampleRate,
     /// After this moment the answer is no longer waited for.
     pub until: TimeMs,
-    /// This is the second hearing of the part.
+    /// Another recogniser's answer for this part is already in hand or awaited: this is the
+    /// second hearing, made to check the first.
     pub second: bool,
 }
 
@@ -56,6 +58,8 @@ pub struct PlaceWish {
     pub owner_revision: Revision,
     /// After this moment the answer is no longer waited for.
     pub until: TimeMs,
+    /// Why the last placement was refused, when this wish asks again after a refusal.
+    pub refused: Option<PlacementFault>,
 }
 
 /// Something the core needs done outside.

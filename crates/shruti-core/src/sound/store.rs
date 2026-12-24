@@ -137,7 +137,14 @@ impl SoundStore {
             return Admitted::Refused(Refused::PastCut);
         }
         if end > self.part_samples_max.0 {
-            return Admitted::AtLimit;
+            // Only sound that continues the part reaches its longest length; a frame far ahead
+            // is refused and changes nothing, so one wild offset cannot cut a live part.
+            if frame.offset.0 <= slot.covered.end() {
+                return Admitted::AtLimit;
+            }
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "part_ms_max",
+            });
         }
         if count == 0 || slot.covered.holds(frame.offset.0, end) {
             return Admitted::AlreadyHad;

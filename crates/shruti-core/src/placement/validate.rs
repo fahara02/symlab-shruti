@@ -1,7 +1,7 @@
 //! Checking a proposed placement. It is taken as a whole or refused as a whole (guarantee 4);
 //! every span must point at live words no one else holds (guarantees 7 to 9).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::base::spoken::Spoken;
 use crate::base::units::ItemId;
@@ -38,7 +38,8 @@ pub struct Validated {
 struct Seen {
     persons: BTreeSet<WordKey>,
     asked: BTreeSet<WordKey>,
-    placed: BTreeSet<WordKey>,
+    placed: BTreeMap<WordKey, usize>,
+    item: usize,
     kept: BTreeSet<ItemId>,
     next_id: ItemId,
 }
@@ -58,17 +59,20 @@ pub fn validate(
     let mut seen = Seen {
         persons,
         asked,
-        placed: BTreeSet::new(),
+        placed: BTreeMap::new(),
+        item: 0,
         kept: BTreeSet::new(),
         next_id,
     };
     let mut items = Vec::with_capacity(proposal.items.len());
-    for proposed in &proposal.items {
+    for (index, proposed) in proposal.items.iter().enumerate() {
+        seen.item = index;
         check_place(&proposed.place, context.layout)?;
         check_spans(board, proposed, context.limits, &mut seen)?;
         let id = item_id(board, proposed.keep, &mut seen)?;
         items.push(build_item(board, proposed, id)?);
     }
+    check_decisive_kept_whole(board, &seen, (proposal, context.layout))?;
     let uncovered = count_uncovered(board, &seen, context.known);
     Ok(Validated { items, uncovered })
 }
@@ -133,11 +137,43 @@ fn claim_word(text: &SourceText, key: WordKey, seen: &mut Seen) -> Result<(), Pl
     if seen.persons.contains(&key) {
         return Err(PlacementFault::PersonsWords);
     }
-    if seen.asked.contains(&key) {
-        return Err(PlacementFault::QuestionWords);
-    }
-    if !seen.placed.insert(key) {
+    if seen.placed.insert(key, seen.item).is_some() {
         return Err(PlacementFault::WordTwice);
+    }
+    Ok(())
+}
+
+/// A decisive word stays in one item with the word after it, so that no field can read "water"
+/// for "no water" or "mm" for "12 mm". The next word may also be the person's or wait in a
+/// question; it may not be left out or put in another item. A field the layout declares to take
+/// a decisive word by itself (a side, a number with its unit on the form, a yes or no) may.
+fn check_decisive_kept_whole(
+    board: &Board,
+    seen: &Seen,
+    (proposal, layout): (&Proposal, &Layout),
+) -> Result<(), PlacementFault> {
+    let stands_alone = |item: usize| {
+        let place = proposal.items.get(item).map(|proposed| &proposed.place);
+        matches!(place, Some(Place::Field { field, .. }) if layout.holds_alone(field))
+    };
+    for ((source, word), item) in &seen.placed {
+        let Some(text) = board.sources.get(*source) else {
+            continue;
+        };
+        if stands_alone(*item) {
+            continue;
+        }
+        let next = word.saturating_add(1);
+        if !text.binds_next(*word) || text.state(next) != Some(WordState::Live) {
+            continue;
+        }
+        let key = (*source, next);
+        let held_elsewhere = seen.persons.contains(&key) || seen.asked.contains(&key);
+        match seen.placed.get(&key) {
+            Some(other) if other == item => {}
+            None if held_elsewhere => {}
+            Some(_) | None => return Err(PlacementFault::SplitsDecisive),
+        }
     }
     Ok(())
 }
@@ -171,7 +207,8 @@ fn build_item(board: &Board, proposed: &ProposedItem, id: ItemId) -> Result<Item
             .get(span.source)
             .is_some_and(|source| source.doubtful)
     });
-    let certainty = if doubtful {
+    let disputes = board.disputes_of(&proposed.spans);
+    let certainty = if doubtful || !disputes.is_empty() {
         Certainty::ToConfirm
     } else {
         proposed.certainty
@@ -183,6 +220,7 @@ fn build_item(board: &Board, proposed: &ProposedItem, id: ItemId) -> Result<Item
         certainty,
         spans: proposed.spans.clone(),
         text: Spoken::new(text),
+        disputes,
     })
 }
 
@@ -198,7 +236,9 @@ fn count_uncovered(board: &Board, seen: &Seen, known: &BTreeSet<Source>) -> u32 
         }
         let held = |word: u32| {
             let key = (*source, word);
-            seen.placed.contains(&key) || seen.persons.contains(&key) || seen.asked.contains(&key)
+            seen.placed.contains_key(&key)
+                || seen.persons.contains(&key)
+                || seen.asked.contains(&key)
         };
         let live = (0..text.len()).filter(|word| text.state(*word) == Some(WordState::Live));
         count = count.saturating_add(

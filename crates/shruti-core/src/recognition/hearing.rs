@@ -90,6 +90,22 @@ impl Hearing {
         self.candidates.get(self.next).copied()
     }
 
+    /// The earliest moment an awaited ask is given up, if one is awaited.
+    #[must_use]
+    pub fn next_until(&self) -> Option<TimeMs> {
+        let waiting = self
+            .asks
+            .iter()
+            .filter(|ask| ask.state == AskState::Waiting);
+        waiting.map(|ask| ask.until).min()
+    }
+
+    /// Asks answered with a valid text or still awaited.
+    #[must_use]
+    pub fn in_hand(&self) -> usize {
+        self.count(|state| !matches!(state, AskState::Failed))
+    }
+
     /// Asks awaiting an answer.
     #[must_use]
     pub fn waiting_count(&self) -> usize {
@@ -183,13 +199,13 @@ impl Hearing {
 
     /// The outcome, once done: the answer of the first recogniser in the order that heard the
     /// part, and the next one's as the second hearing. Ties cannot happen: the order is total.
-    pub fn outcome(&self, now: TimeMs) -> Result<Heard, NotHeardReason> {
+    pub fn outcome(&self) -> Result<Heard, NotHeardReason> {
         let mut heard = self.asks.iter().filter_map(|ask| match &ask.state {
             AskState::Heard { text, confidence } => Some((ask.recogniser, text, *confidence)),
             AskState::Waiting | AskState::Failed => None,
         });
         let Some((recogniser, text, confidence)) = heard.next() else {
-            return Err(self.reason_for_nothing(now));
+            return Err(self.reason_for_nothing());
         };
         let second = heard.next().map(|(_, text, _)| text.clone());
         Ok(Heard {
@@ -201,7 +217,7 @@ impl Hearing {
     }
 
     /// Why nothing was heard.
-    fn reason_for_nothing(&self, _now: TimeMs) -> NotHeardReason {
+    fn reason_for_nothing(&self) -> NotHeardReason {
         if self.candidates.is_empty() {
             return NotHeardReason::NoRecogniser;
         }

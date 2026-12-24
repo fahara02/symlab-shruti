@@ -2,7 +2,7 @@
 //! item can hold a word that was not heard (guarantee 8). Each item has an owner (guarantee 9).
 
 use crate::base::spoken::Spoken;
-use crate::base::units::{ItemId, Revision};
+use crate::base::units::{ItemId, QuestionId, Revision};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::layout::FieldId;
 use crate::model::words::Span;
@@ -54,6 +54,9 @@ pub struct Item {
     pub spans: Vec<Span>,
     /// Its text: the words of its spans joined by one space.
     pub text: Spoken,
+    /// Open questions whose words it holds or stands directly beside. Set by the core, never
+    /// by a placer; while one is open the item is shown to confirm (guarantee 10).
+    pub disputes: Vec<QuestionId>,
 }
 
 /// One change of a placement.
@@ -115,6 +118,7 @@ impl Encode for Item {
         self.certainty.encode(out);
         out.list(&self.spans);
         self.text.encode(out);
+        out.list(&self.disputes);
     }
 }
 

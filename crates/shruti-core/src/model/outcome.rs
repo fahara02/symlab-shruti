@@ -99,10 +99,11 @@ pub enum PlacementFault {
     SourceGone,
     /// A word in two items.
     WordTwice,
+    /// A decisive word (a side, a negation, a number) apart from the word after it: in another
+    /// item, or left out.
+    SplitsDecisive,
     /// A word of an item that belongs to the person.
     PersonsWords,
-    /// A word that waits in an open question.
-    QuestionWords,
     /// An item to keep that does not exist.
     UnknownItem,
     /// An item to keep that belongs to the person.

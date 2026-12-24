@@ -12,6 +12,7 @@
 
 mod support;
 
+use support::checks::SITUATIONS;
 use support::world::World;
 
 fn seeds() -> std::ops::Range<u64> {
@@ -34,11 +35,21 @@ fn seeded_dictations_keep_every_guarantee() {
     let mut steps = 0;
     let mut phrases = 0;
     let mut parts = 0;
+    let mut seen = std::collections::BTreeSet::new();
     for seed in seeds() {
         let outcome = World::new(seed, 5).run();
         steps += outcome.steps;
         phrases += outcome.phrases;
         parts += outcome.parts;
+        seen.extend(outcome.seen);
+    }
+    if seeds().count() >= 1_000 {
+        let never: Vec<&str> = SITUATIONS
+            .iter()
+            .copied()
+            .filter(|s| !seen.contains(s))
+            .collect();
+        assert!(never.is_empty(), "situations no seed reached: {never:?}");
     }
     println!(
         "simulated {} seeds: {parts} parts, {phrases} phrases, {steps} steps",

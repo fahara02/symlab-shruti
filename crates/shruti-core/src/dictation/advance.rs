@@ -34,7 +34,7 @@ impl Stepper<'_> {
             self.wish(Wish::Forget(live.wish));
         }
         if let Some(place) = self.work.place.take_if(|place| place.until.has_come(now)) {
-            self.failure(Failure::PlacementFailed { wish: place.wish });
+            self.placement_failed(Failure::PlacementFailed { wish: place.wish });
             self.wish(Wish::Forget(place.wish));
         }
     }
@@ -50,12 +50,12 @@ impl Stepper<'_> {
             slot.length.is_some() && (slot.is_complete() || waited)
         };
         for _ in 0..self.work.sound.slot_count() {
-            let next = self
-                .work
-                .sound
-                .held()
-                .filter(ready)
-                .min_by_key(|slot| slot.part);
+            let hearings = &self.work.hearings;
+            let not_heard = |slot: &&crate::sound::part::PartSound| {
+                slot.part.is_some_and(|part| !hearings.contains_key(&part))
+            };
+            let next = self.work.sound.held().filter(ready).filter(not_heard);
+            let next = next.min_by_key(|slot| slot.part);
             let Some((Some(part), start, Some(length))) =
                 next.map(|slot| (slot.part, slot.start, slot.length))
             else {
@@ -75,7 +75,6 @@ impl Stepper<'_> {
             .sound
             .get(part)
             .map_or(0, |slot| slot.covered.end());
-        self.work.sound.release(part);
         let _reading = self.work.readings.remove(&part);
         let gap_count = u64::try_from(gaps.len()).unwrap_or(u64::MAX);
         let resolution = if length.0 == 0 {
@@ -94,6 +93,7 @@ impl Stepper<'_> {
             None
         };
         if let Some(resolution) = resolution {
+            self.work.sound.release(part);
             let _previous = self.work.done.insert(part, resolution);
             return;
         }
@@ -154,6 +154,7 @@ impl Stepper<'_> {
             .recogniser(recogniser)
             .map(|r| r.answer_budget());
         let until = self.now.after(budget.unwrap_or_default());
+        let second = work.hearing.wants_second() && work.hearing.in_hand() > 0;
         let wish = self.wish_id();
         let Some(work) = self.work.hearings.get_mut(&part) else {
             return false;
@@ -161,7 +162,6 @@ impl Stepper<'_> {
         let Some(asked) = work.hearing.ask_next(wish, until) else {
             return false;
         };
-        let second = work.hearing.waiting_count() > 1 || work.hearing.wants_second();
         let words = self
             .settings
             .language(&work.language)
@@ -193,7 +193,8 @@ impl Stepper<'_> {
             let Some(work) = self.work.hearings.remove(&part) else {
                 continue;
             };
-            let resolution = match work.hearing.outcome(self.now) {
+            self.work.sound.release(part);
+            let resolution = match work.hearing.outcome() {
                 Ok(heard) => self.phrase_of(part, &work, heard),
                 Err(reason) => Resolution::NotHeard(NotHeard {
                     part,
@@ -225,6 +226,7 @@ impl Stepper<'_> {
             low_confidence: heard.confidence.is_some_and(|value| value < low),
             unchecked: work.hearing.wants_second() && heard.second.is_none(),
             disputed: !found.is_empty(),
+            unasked: false,
         };
         let phrase = Phrase {
             part,

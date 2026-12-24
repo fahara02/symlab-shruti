@@ -71,6 +71,23 @@ impl Stepper<'_> {
         self.step.failures.push(failure);
     }
 
+    /// Records a failed placement. A stopping dictation asks once more before it finishes, so
+    /// that words are not left "not placed" by one fault at the end.
+    pub fn placement_failed(&mut self, failure: Failure) {
+        self.failure(failure);
+        self.work.last_place_failed = true;
+        self.retry_placement_at_stop();
+    }
+
+    /// Asks for one more placement when stopping after a failed one, once per dictation.
+    pub fn retry_placement_at_stop(&mut self) {
+        let stopping = self.durable.stopping.is_some();
+        if stopping && self.work.last_place_failed && !self.work.place_retried {
+            self.work.place_retried = true;
+            self.work.place_needed = true;
+        }
+    }
+
     /// Adds a note for the client.
     pub fn note(&mut self, note: Note) {
         self.step.notes.push(note);

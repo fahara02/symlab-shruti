@@ -24,7 +24,7 @@ and a whole dictation with every fault can be replayed from a seed.
 
 ## Use it
 
-A whole dictation on one screen: [`examples/first_dictation.rs`](crates/shruti-core/examples/first_dictation.rs).
+A whole dictation, with a recogniser and a placer played by a few lines: [`examples/first_dictation.rs`](crates/shruti-core/examples/first_dictation.rs).
 
 ```rust
 let (mut dictation, _) = Dictation::start(settings, TimeMs(0));
@@ -59,7 +59,7 @@ passes.
 | 8 | **No word of its own** | Placed text is what was heard: a placer gives spans, the core builds the text. | [`no_word_of_its_own.rs`](crates/shruti-core/tests/guarantees/no_word_of_its_own.rs) |
 | 9 | **The user's text is the user's** | What the person changed is never changed, moved or removed by the engine; an outdated placement is refused. | [`users_text.rs`](crates/shruti-core/tests/guarantees/users_text.rs) |
 | 10 | **Doubt is shown** | Fallback, low-confidence, unchecked and disputed text is never shown as settled; a decisive disagreement becomes a question. | [`doubt_is_shown.rs`](crates/shruti-core/tests/guarantees/doubt_is_shown.rs) |
-| 11 | **Bounded** | Sound held, parts, events, items, questions and every wait have a limit; reaching one is a typed answer; a frame allocates nothing. | [`bounded.rs`](crates/shruti-core/tests/guarantees/bounded.rs) |
+| 11 | **Bounded** | Sound held, parts, events, items, questions and every wait have a limit; reaching one is a typed answer; a frame allocates nothing when no live words are read. | [`bounded.rs`](crates/shruti-core/tests/guarantees/bounded.rs) |
 | 12 | **Leaves nothing behind** | Sound is released once heard; heard words and sound never appear in `Debug` or errors. | [`leaves_nothing_behind.rs`](crates/shruti-core/tests/guarantees/leaves_nothing_behind.rs) |
 | 13 | **Same in, same out** | The same commands, moments and answers give the same bytes; the events alone rebuild the state. | [`same_in_same_out.rs`](crates/shruti-core/tests/guarantees/same_in_same_out.rs) |
 
@@ -87,18 +87,22 @@ and runs again alone with `SHRUTI_SEED`.
 
 - **The door.** Every frame names its part, the part's first sample and its own offset. Frames may come in any
   order; they fill their holes. Sound that never arrived is reported at its exact samples. A client that keeps its
-  sound is told the offset to send again from. Room for sound is reserved when a dictation starts; a frame allocates
-  nothing.
-- **Hearing.** Recognisers are asked in the order of the settings, each with a time budget, inside a budget for the
-  part. An answer is checked before it counts: too long, too many words for its sound, control characters, or letters
+  sound is told the offset to send again from. Room for sound is reserved when a dictation starts and holds a part
+  until it is heard; a frame allocates nothing, except the copy of sound a reading of live words takes. The copy each
+  recogniser receives is never more than the sound held, so a dictation holds at most twice its sound limit.
+- **Hearing.** Recognisers are asked in the order of the settings, each with a time budget of its own: a part is given
+  up only after each one was asked, so a slow recogniser never uses up the next one's time. The part budget only
+  bounds the wait for a better or second answer. An answer is checked before it counts: too long, too many words for its sound, control characters, or letters
   of a script the language does not allow, and the next recogniser is asked. A fallback's text is provisional.
 - **Second hearing.** When set, each part is heard by two recognisers. Where they differ in a decisive word (sides,
-  negations, numbers: a setting per language) the phrase is marked disputed and the person is asked.
+  negations, numbers: a setting per language) the phrase is marked disputed and the person is asked. Words a language
+  lists as equivalent ("18" and "eighteen") raise nothing. An item that holds, stands beside or jumps over disputed
+  words names the question and stays "to confirm" until it is answered; the answer keeps its place in the phrase.
 - **Order.** Phrases are committed in the order spoken, whatever order the answers come in. A part that never arrives
   is reported with the samples around it.
 - **Placement.** A placer proposes items made of spans of heard words. It cannot give text: the core builds it. A
-  proposal that doubles or overlaps a word, points outside what was heard, or touches the person's text is refused as
-  a whole; words it leaves out are "not placed", and counted.
+  proposal that doubles or overlaps a word, points outside what was heard, touches the person's text, or separates a
+  decisive word from the word after it ("no" from "water", "12" from "mm") is refused as a whole; words it leaves out are "not placed", and counted.
 - **The person's text.** An item the person edited is theirs. Undo takes a phrase out and leaves the person's items
   alone. A placement prepared before the person's last change is refused as stale.
 - **Crash.** The events alone rebuild the state that matters. They hold no sound. After a rebuild the client sends
@@ -108,7 +112,7 @@ and runs again alone with `SHRUTI_SEED`.
 ## How fast is it?
 
 Measured with `cargo test --release -p shruti-core --test measure -- --ignored --nocapture`, on a server with an AMD
-EPYC 9355P (4 cores given to the container, 3 GB), Rust 1.100.1, Linux. One run; the numbers vary with load.
+EPYC 9355P (the container limited to 2 CPUs and 3 GB), Rust 1.100.1, Linux. One run; the numbers vary with load.
 
 MEASUREMENTS_TABLE
 

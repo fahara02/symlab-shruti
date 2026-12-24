@@ -2,7 +2,7 @@
 //! failures are not.
 
 use crate::base::spoken::Spoken;
-use crate::base::units::{PartNo, Samples};
+use crate::base::units::{PartNo, Samples, TimeMs};
 use crate::model::event::Event;
 use crate::model::outcome::{Answer, Failure};
 use crate::model::wish::Wish;
@@ -52,6 +52,9 @@ pub struct Step {
     pub notes: Vec<Note>,
     /// Faults of the world met on the way.
     pub failures: Vec<Failure>,
+    /// The next moment something falls due by itself (a wish given up, a wait for missing sound
+    /// over). The host sends a `Tick` then; earlier ticks change nothing. `None`: nothing waits.
+    pub next_deadline: Option<TimeMs>,
 }
 
 impl Step {
@@ -65,6 +68,7 @@ impl Step {
             live: Vec::new(),
             notes: Vec::new(),
             failures: Vec::new(),
+            next_deadline: None,
         }
     }
 }

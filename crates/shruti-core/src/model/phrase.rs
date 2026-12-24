@@ -25,6 +25,8 @@ pub struct Doubt {
     /// The two hearings differ in a decisive word. Questions say where, while the limit of
     /// questions allows; this mark stays even when it does not.
     pub disputed: bool,
+    /// A decisive disagreement could not be asked: the limit of questions was reached.
+    pub unasked: bool,
 }
 
 impl Doubt {
@@ -32,6 +34,14 @@ impl Doubt {
     #[must_use]
     pub const fn is_settled(self) -> bool {
         !self.provisional && !self.low_confidence && !self.unchecked && !self.disputed
+    }
+
+    /// True when the phrase's words stay in doubt whatever the person answers: a fallback wrote
+    /// them, their confidence is low, the second hearing never came, or a dispute could not be
+    /// asked. A dispute that was asked is settled by its answer instead.
+    #[must_use]
+    pub const fn lasts(self) -> bool {
+        self.provisional || self.low_confidence || self.unchecked || self.unasked
     }
 }
 
@@ -108,6 +118,7 @@ impl Encode for Doubt {
         out.bool(self.low_confidence);
         out.bool(self.unchecked);
         out.bool(self.disputed);
+        out.bool(self.unasked);
     }
 }
 

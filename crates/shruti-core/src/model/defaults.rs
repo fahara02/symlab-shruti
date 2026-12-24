@@ -137,10 +137,12 @@ pub const ANSWER_CHARS_MAX: Bound = Bound {
     max: 100_000,
 };
 
-/// Words per second of sound a real speaker cannot exceed; more means a broken answer.
+/// Words per second of sound above which an answer is taken as broken. Fast dictation stays well
+/// below 6; the default leaves room for languages with short words, because an answer refused
+/// for this is a phrase lost when every recogniser hears it alike.
 pub const WORDS_PER_SECOND_MAX: Bound = Bound {
     name: "words_per_second_max",
-    default: 6,
+    default: 10,
     min: 1,
     max: 100,
 };

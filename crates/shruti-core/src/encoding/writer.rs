@@ -5,10 +5,10 @@
 //! their length first, enums with a tag byte. Every encoding starts with `ENCODING_VERSION`.
 
 /// The version of the byte form. It changes whenever one encoded value would read differently.
-pub const ENCODING_VERSION: u32 = 1;
+pub const ENCODING_VERSION: u32 = 2;
 
 /// Collects the bytes of values written into it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Encoder {
     bytes: Vec<u8>,
 }
@@ -103,6 +103,13 @@ impl Encoder {
     }
 }
 
+impl std::fmt::Debug for Encoder {
+    /// The length only: encoded events hold heard words (guarantee 12).
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Encoder({} bytes)", self.bytes.len())
+    }
+}
+
 /// FNV-1a's offset basis for 64 bits.
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 /// FNV-1a's prime for 64 bits.
@@ -128,7 +135,7 @@ mod tests {
         out.u64(127);
         out.u64(128);
         out.i64(-1);
-        assert_eq!(out.bytes(), &[1, 0, 127, 0x80, 1, 1]);
+        assert_eq!(out.bytes(), &[2, 0, 127, 0x80, 1, 1]);
     }
 
     #[test]

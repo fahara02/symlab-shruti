@@ -23,4 +23,5 @@
 pub mod checks;
 pub mod rng;
 pub mod setup;
+pub mod swarm;
 pub mod world;

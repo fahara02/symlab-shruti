@@ -25,7 +25,9 @@ pub fn draft() -> SettingsDraft {
         FieldDraft {
             id: "rows".to_owned(),
             fields: vec![FieldDraft::plain("name"), FieldDraft::plain("amount")],
+            holds_alone: false,
         },
+        FieldDraft::alone("side"),
     ];
     draft
 }
@@ -146,6 +148,16 @@ pub fn phrases(dictation: &Dictation) -> Vec<Phrase> {
 /// A proposal that puts every live word of every source, in order, as one item per source into
 /// the field `notes`.
 pub fn place_everything(board: &Board) -> Proposal {
+    place_all(board, false)
+}
+
+/// Like `place_everything`, but disputed words of open questions are placed too, as heard: the
+/// core must then mark every item that holds or touches them.
+pub fn place_everything_with_questions(board: &Board) -> Proposal {
+    place_all(board, true)
+}
+
+fn place_all(board: &Board, with_questions: bool) -> Proposal {
     let (persons, asked) = held_words(board);
     let mut items = Vec::new();
     for (source, text) in board.sources.iter() {
@@ -158,7 +170,7 @@ pub fn place_everything(board: &Board) -> Proposal {
             let free = word < text.len()
                 && text.state(word) == Some(WordState::Live)
                 && !persons.contains(&(*source, word))
-                && !asked.contains(&(*source, word));
+                && (with_questions || !asked.contains(&(*source, word)));
             match (free, run) {
                 (true, None) => run = Some(word),
                 (false, Some(start)) => {

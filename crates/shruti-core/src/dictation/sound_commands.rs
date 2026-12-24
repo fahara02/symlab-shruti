@@ -54,6 +54,11 @@ impl Stepper<'_> {
         if self.durable.paused {
             return self.answer(Answer::Refused(Refused::Paused));
         }
+        if !self.start_fits(frame.part, frame.part_start) {
+            return self.answer(Answer::Refused(Refused::Conflict {
+                rule: "parts start in order",
+            }));
+        }
         if frame.part_start < self.durable.last_end {
             return self.answer(Answer::Refused(Refused::Conflict {
                 rule: "parts do not overlap",
@@ -84,6 +89,11 @@ impl Stepper<'_> {
         if let Err(answer) = self.part_gate(part) {
             return self.answer(answer);
         }
+        if !self.start_fits(part, part_start) {
+            return self.answer(Answer::Refused(Refused::Conflict {
+                rule: "parts start in order",
+            }));
+        }
         if part_start < self.durable.last_end {
             return self.answer(Answer::Refused(Refused::Conflict {
                 rule: "parts do not overlap",
@@ -109,6 +119,10 @@ impl Stepper<'_> {
             || self.work.done.get(&part) == Some(&Resolution::Discarded)
         {
             return self.answer(Answer::AlreadyHad);
+        }
+        if self.work.done.contains_key(&part) {
+            let rule = "discard after the part was heard";
+            return self.answer(Answer::Refused(Refused::Conflict { rule }));
         }
         if !self.work.is_in_hand(part) {
             if let Err(answer) = self.part_gate(part) {
@@ -165,12 +179,20 @@ impl Stepper<'_> {
             .work
             .highest_seen
             .is_some_and(|highest| highest >= next_part);
+        let open_max = u32::try_from(self.settings.limits().open_parts_max).unwrap_or(u32::MAX);
+        let beyond = next_part.0 > self.durable.next_commit.0.saturating_add(open_max);
+        if beyond {
+            return self.answer(Answer::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            }));
+        }
         if next_part < self.durable.next_commit || below_seen {
             return self.answer(Answer::Refused(Refused::Conflict {
                 rule: "stop counts every part",
             }));
         }
         self.emit(EventKind::Stopping { next_part });
+        self.retry_placement_at_stop();
         self.cut_open_parts();
         self.answer(Answer::Taken);
     }
@@ -182,23 +204,59 @@ impl Stepper<'_> {
         }
     }
 
-    /// While stopping, cuts parts that had no frame for `part_wait`: their cut will not come.
+    /// Cuts parts that had no frame for `part_wait` and whose cut will not come.
     pub fn cut_quiet_parts(&mut self) {
-        if self.durable.stopping.is_none() {
-            return;
-        }
         let wait = crate::base::units::DurationMs(self.settings.limits().part_wait_ms);
         let now = self.now;
         for _ in 0..self.work.sound.slot_count() {
-            let quiet =
-                self.work.sound.held().find(|slot| {
-                    slot.length.is_none() && slot.last_frame_at.after(wait).has_come(now)
-                });
+            let quiet = self.work.sound.held().find(|slot| {
+                let quiet_long = slot.last_frame_at.after(wait).has_come(now);
+                slot.length.is_none() && quiet_long && self.cut_will_not_come(slot.part)
+            });
             let Some(part) = quiet.and_then(|slot| slot.part) else {
                 return;
             };
             self.cut_at_received(part);
         }
+    }
+
+    /// True when a part's first sample lies after those of every lower part held, being heard or
+    /// waiting for its turn, and before those of every higher one: parts are numbered in the
+    /// order spoken, so their starts must be too.
+    fn start_fits(&self, part: PartNo, start: SampleOffset) -> bool {
+        let held = self
+            .work
+            .sound
+            .held()
+            .filter_map(|slot| Some((slot.part?, slot.start)));
+        let heard = self
+            .work
+            .hearings
+            .iter()
+            .map(|(other, work)| (*other, work.start));
+        let done = self
+            .work
+            .done
+            .iter()
+            .filter_map(|(other, resolution)| match resolution {
+                Resolution::Heard(phrase, _) => Some((*other, phrase.start)),
+                Resolution::NotHeard(not_heard) => Some((*other, not_heard.start)),
+                Resolution::Discarded => None,
+            });
+        held.chain(heard).chain(done).all(|(other, other_start)| {
+            other == part
+                || (other < part && other_start <= start)
+                || (other > part && other_start >= start)
+        })
+    }
+
+    /// True when a part's cut can no longer be expected: the dictation is stopping, or a later
+    /// part has begun, so the client has moved on and the cut was lost.
+    pub(crate) fn cut_will_not_come(&self, part: Option<PartNo>) -> bool {
+        let later_begun = part
+            .zip(self.work.highest_seen)
+            .is_some_and(|(part, high)| high > part);
+        self.durable.stopping.is_some() || later_begun
     }
 
     /// Cuts a part at the end of what arrived, if it has no cut yet, and tells the client.

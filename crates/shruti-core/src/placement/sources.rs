@@ -25,12 +25,18 @@ pub struct SourceText {
     pub words: Vec<Spoken>,
     /// What became of each.
     pub states: Vec<WordState>,
+    /// Which words are decisive in the source's language: a decisive word stays in one item
+    /// with the word after it.
+    pub decisive: Vec<bool>,
     /// Its words are in doubt: provisional, low confidence or unchecked.
     pub doubtful: bool,
     /// Typed by the person: theirs, never placed by the engine.
     pub persons: bool,
     /// For an amendment: the part whose question it answers. It goes when that phrase is undone.
     pub answers: Option<PartNo>,
+    /// For an amendment: the words of that part it stands in for; an empty range marks the
+    /// place of words only the second hearing had.
+    pub replaces: Option<WordRange>,
 }
 
 impl SourceText {
@@ -42,20 +48,45 @@ impl SourceText {
             .map(|word| Spoken::new(word.to_owned()))
             .collect();
         let states = vec![WordState::Live; words.len()];
+        let decisive = vec![false; words.len()];
         SourceText {
             words,
             states,
+            decisive,
             doubtful,
             persons,
             answers: None,
+            replaces: None,
         }
     }
 
-    /// The same words, as the answer to a question about a part.
+    /// The same words, as the answer to a question about words `range` of a part.
     #[must_use]
-    pub fn answering(mut self, part: PartNo) -> SourceText {
+    pub fn answering(mut self, part: PartNo, range: WordRange) -> SourceText {
         self.answers = Some(part);
+        self.replaces = Some(range);
         self
+    }
+
+    /// Marks the words a language counts as decisive.
+    pub fn mark_decisive(&mut self, is_decisive: impl Fn(&str) -> bool) {
+        let marks = self.words.iter().map(|word| is_decisive(word.as_str()));
+        self.decisive = marks.collect();
+    }
+
+    /// True when the word is decisive and no sentence ends after it: it must stay with the
+    /// word that follows.
+    #[must_use]
+    pub fn binds_next(&self, word: u32) -> bool {
+        let Ok(index) = usize::try_from(word) else {
+            return false;
+        };
+        let decisive = self.decisive.get(index).copied().unwrap_or(false);
+        let ends = self
+            .words
+            .get(index)
+            .is_some_and(|w| w.as_str().ends_with(['.', '?', '!', ';', ':']));
+        decisive && !ends
     }
 
     /// The number of words.

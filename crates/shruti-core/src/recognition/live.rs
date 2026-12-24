@@ -1,6 +1,7 @@
 //! Settling live words. Words stand still once two readings in a row agree on them; a reading
-//! that disagrees with settled words does not move them back. Words are never dropped for being
-//! repeated: people say "no no".
+//! that disagrees with settled words does not move them back. The last word of a reading and a
+//! number at the end never stand still yet: they may still grow. Words are never dropped for
+//! being repeated: people say "no no".
 
 use crate::base::spoken::Spoken;
 use crate::model::words::words_of;
@@ -19,7 +20,7 @@ impl LiveReading {
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let agreed = common_prefix(&self.last, &reading);
+        let agreed = settle_point(&reading, common_prefix(&self.last, &reading));
         let keeps_settled = reading.get(..self.settled.len()) == Some(&self.settled[..]);
         if keeps_settled && agreed > self.settled.len() {
             self.settled = reading
@@ -47,6 +48,21 @@ impl std::fmt::Debug for LiveReading {
             .field("last_words", &self.last.len())
             .finish()
     }
+}
+
+/// How many of the agreed words may stand still. The reading's last word never does: it may still
+/// be growing. A number at the end does not either, since "thirty" may yet become "thirty five".
+fn settle_point(reading: &[String], agreed: usize) -> usize {
+    let mut point = agreed.min(reading.len().saturating_sub(1));
+    let holds_digit = |word: &String| word.chars().any(char::is_numeric);
+    while point > 0
+        && reading
+            .get(point.saturating_sub(1))
+            .is_some_and(holds_digit)
+    {
+        point = point.saturating_sub(1);
+    }
+    point
 }
 
 /// The number of leading words two readings share.
@@ -83,6 +99,28 @@ mod tests {
         assert_eq!(
             read(&mut live, "the lift engine"),
             ("the left".to_owned(), "lift engine".to_owned())
+        );
+    }
+
+    // covers: REQ-LIVE-001
+    #[test]
+    fn the_last_word_and_a_number_at_the_end_never_settle_yet() {
+        let mut live = LiveReading::default();
+        let _ = read(&mut live, "size 30");
+        assert_eq!(
+            read(&mut live, "size 30").0,
+            "size",
+            "the last word may still grow"
+        );
+        assert_eq!(
+            read(&mut live, "size 30 mm").0,
+            "size",
+            "a number at the end waits"
+        );
+        assert_eq!(
+            read(&mut live, "size 35 mm wide").0,
+            "size",
+            "the settled word stands"
         );
     }
 

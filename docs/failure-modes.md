@@ -43,7 +43,7 @@ Rules that hold for every row:
 | Answer floods: too long, too many words for the sound, control characters | Refused; the next recogniser is asked | `Failure::AnswerRefused` with `AnswerFault::TooLong`, `TooManyWords` or `ControlCharacters` | Check the recogniser |
 | Answers flood: repeated, late or for unknown wishes | Change nothing | `Answer::Ignored(Ignored::LateAnswer)` or `Ignored::UnknownWish` | Nothing; stop sending them if you can |
 | Answer of the wrong kind for its wish | Changes nothing; the wish is still awaited | `Answer::Ignored(Ignored::WrongKind)` | Fix the host's routing of answers |
-| All recognisers fail, or the part's budget runs out | No phrase for the part; later parts go on | `EventKind::NotHeard` with `NotHeardReason::AllFailed` or `OutOfTime`; `NoRecogniser` when no recogniser serves the language | Tell the person the part was not heard |
+| Every recogniser in the order was asked and failed, timed out or was refused | No phrase for the part; later parts go on. Each recogniser has a time budget of its own, so a slow one never uses up the next one's time | `EventKind::NotHeard` with `NotHeardReason::AllFailed`; `NoRecogniser` when no recogniser serves the language | Tell the person the part was not heard |
 | Fallback recogniser wrote the text | The phrase counts, as provisional | `Phrase::doubt.provisional`; its items are `Certainty::ToConfirm` | Show the text as not settled |
 | Confidence below `low_confidence_permille` | The phrase counts, marked low | `Phrase::doubt.low_confidence`; items `ToConfirm` | Show the text as not settled |
 | Second hearing differs in a decisive word | The phrase counts; the disputed words wait in a question | `EventKind::Asked(Question)` with `QuestionKind::HeardDifferently` or `HeardOnce`, in the same step as `EventKind::Phrase` | Show the question; send `Command::Answer` with `Reply::Choose`, `Typed` or `Dismiss` |
@@ -81,7 +81,7 @@ Every limit is a setting in `LimitsDraft`, with its default and range in `defaul
 | `words_per_second_max`, `words_extra_max`, `part_words_max` | The answer is refused | `AnswerFault::TooManyWords` | Check the recogniser |
 | `parallel_hearings_max` | Further hearings wait their turn; nothing is refused | Fewer `Wish::Hear` at a time | Nothing |
 | Answer budget of a recogniser | That recogniser is given up | `Failure::HearingTimedOut` | See "Recogniser hangs" |
-| `part_budget_ms` | The part is given up | `NotHeard` with `OutOfTime` | See "All recognisers fail" |
+| `part_budget_ms` | Once one answer is in hand, recognisers still awaited (a better one, or the second hearing) are given up | `Failure::HearingTimedOut`; the phrase comes from the answer in hand, `Doubt.unchecked` when the second hearing did not come | Nothing; the doubt is shown |
 | `live_budget_ms` | That reading is given up | `Failure::LiveFailed` | Nothing |
 | `place_budget_ms` | That placement is given up | `Failure::PlacementFailed` | See "Placer hangs" |
 | `part_wait_ms` | Waiting for missing sound or a missing part ends | Gaps in `Phrase::gaps` or `NotHeard::gaps`; `EventKind::Missing` | See "Frame lost" and "Part never arrives" |
