@@ -81,6 +81,15 @@ impl Stepper<'_> {
         self.step.live.push(words);
     }
 
+    /// True while events are left for new work beyond the reserve that lets work already begun
+    /// finish (`LimitsDraft::events_reserve`).
+    #[must_use]
+    pub fn has_room_for_new_work(&self) -> bool {
+        let limits = self.settings.limits();
+        let left = limits.events_max.saturating_sub(self.durable.last_seq.0);
+        left > limits.events_reserve()
+    }
+
     /// True when the wish was made in this epoch and is not newer than the counter.
     #[must_use]
     pub fn was_made(&self, wish: WishId) -> bool {

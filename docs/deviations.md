@@ -18,3 +18,4 @@ Each deviation is one row of the table below, with its id in the first column.
 
 | Id | Rule | Where | Reason | Risk |
 |----|------|-------|--------|------|
+| DEV-001 | `unsafe_code` is denied | `crates/shruti-core/tests/guarantees/bounded.rs`, `crates/shruti-core/tests/measure.rs` | A test that counts the core's allocations needs its own global allocator, and `GlobalAlloc` is an unsafe trait. The allocator only counts sizes and forwards every call to `System`. | None for the library: the code is in tests and never part of the crate. A mistake there could only make a test count wrongly. |

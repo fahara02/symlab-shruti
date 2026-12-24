@@ -25,7 +25,10 @@ pub fn check(root: &Path) -> bool {
         report(names::RULE, &names::comments(&every_file)),
         report(layers::RULE, &layers::comments(library)),
         report(recursion::RULE, &recursion::comments(library)),
-        report(deviations::RULE, &deviations::comments(root, library)),
+        report(
+            deviations::RULE,
+            &deviations::comments(root, (library, &sources.tests)),
+        ),
         report(trace::RULE, &trace::check(root, &sources)),
     ];
     passed.iter().all(|rule_passed| *rule_passed)

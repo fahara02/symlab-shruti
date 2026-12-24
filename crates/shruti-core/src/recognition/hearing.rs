@@ -136,15 +136,26 @@ impl Hearing {
     }
 
     /// Records what the recogniser of `wish` did. Only a waiting ask changes.
+    /// Once an answer is in hand, the asks still awaited are waited for only until the part's
+    /// budget ends, however long their own budget is.
     pub fn record(&mut self, wish: WishId, state: AskState) -> bool {
         let found = self.asks.iter_mut().find(|ask| ask.wish == wish);
-        match found {
+        let recorded = match found {
             Some(ask) if ask.state == AskState::Waiting => {
                 ask.state = state;
                 true
             }
             Some(_) | None => false,
+        };
+        if recorded && self.has_answer() {
+            let part_until = self.until;
+            let waiting = self
+                .asks
+                .iter_mut()
+                .filter(|ask| ask.state == AskState::Waiting);
+            waiting.for_each(|ask| ask.until = ask.until.min(part_until));
         }
+        recorded
     }
 
     /// Gives up on asks whose time has come; returns them.

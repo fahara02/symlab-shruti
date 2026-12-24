@@ -12,12 +12,11 @@ use crate::model::question::Reply;
 
 impl Stepper<'_> {
     /// Checks that the dictation takes commands of the person. `Err` carries the answer.
-    fn person_gate(&self) -> Result<(), Answer> {
+    pub(crate) fn person_gate(&self) -> Result<(), Answer> {
         if self.durable.finished {
             return Err(Answer::Refused(Refused::Finished));
         }
-        let events = self.durable.last_seq.0;
-        if events >= self.settings.limits().events_max {
+        if !self.has_room_for_new_work() {
             return Err(Answer::Refused(Refused::OverLimit {
                 limit: "events_max",
             }));

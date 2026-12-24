@@ -42,18 +42,26 @@ impl Stepper<'_> {
     /// Starts hearing every part that is complete, or cut and waited for long enough.
     pub fn start_hearings(&mut self) {
         let wait = DurationMs(self.settings.limits().part_wait_ms);
-        for part in self.work.sound.parts_held() {
-            let Some(slot) = self.work.sound.get(part) else {
-                continue;
-            };
-            let Some(length) = slot.length else { continue };
+        let now = self.now;
+        let ready = |slot: &&crate::sound::part::PartSound| {
             let waited = slot
                 .cut_at
-                .is_some_and(|cut_at| cut_at.after(wait).has_come(self.now));
-            if slot.is_complete() || waited {
-                let start = slot.start;
-                self.begin_hearing(part, start, length);
-            }
+                .is_some_and(|cut_at| cut_at.after(wait).has_come(now));
+            slot.length.is_some() && (slot.is_complete() || waited)
+        };
+        for _ in 0..self.work.sound.slot_count() {
+            let next = self
+                .work
+                .sound
+                .held()
+                .filter(ready)
+                .min_by_key(|slot| slot.part);
+            let Some((Some(part), start, Some(length))) =
+                next.map(|slot| (slot.part, slot.start, slot.length))
+            else {
+                return;
+            };
+            self.begin_hearing(part, start, length);
         }
     }
 
@@ -113,18 +121,20 @@ impl Stepper<'_> {
     /// Asks recognisers for parts in spoken order, within the limit of parallel hearings.
     pub fn ask_recognisers(&mut self) {
         let limit = usize::try_from(self.settings.limits().parallel_hearings_max).unwrap_or(1);
-        let waiting: usize = self
-            .work
-            .hearings
-            .values()
-            .map(|work| work.hearing.waiting_count())
-            .sum();
+        let hearings = self.work.hearings.values();
+        let waiting: usize = hearings.map(|work| work.hearing.waiting_count()).sum();
         let mut room = limit.saturating_sub(waiting);
-        let parts: Vec<PartNo> = self.work.hearings.keys().copied().collect();
-        for part in parts {
+        let mut next = self.work.hearings.keys().next().copied();
+        while let Some(part) = next {
             while room > 0 && self.ask_one(part) {
                 room = room.saturating_sub(1);
             }
+            next = self
+                .work
+                .hearings
+                .range(part.next()..)
+                .next()
+                .map(|(part, _)| *part);
         }
     }
 

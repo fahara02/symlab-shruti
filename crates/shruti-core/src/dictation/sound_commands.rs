@@ -31,6 +31,12 @@ impl Stepper<'_> {
         if u64::from(part.0) >= limits.parts_max {
             return Err(Answer::Refused(Refused::OverLimit { limit: "parts_max" }));
         }
+        let known = self.work.sound.get(part).is_some();
+        if !known && !self.has_room_for_new_work() {
+            return Err(Answer::Refused(Refused::OverLimit {
+                limit: "events_max",
+            }));
+        }
         let ahead = u64::from(part.0.saturating_sub(self.durable.next_commit.0));
         if ahead >= limits.open_parts_max {
             return Err(Answer::Refused(Refused::OverLimit {
@@ -125,6 +131,9 @@ impl Stepper<'_> {
 
     /// Pause: parts not cut are cut at what arrived.
     pub fn on_pause(&mut self) {
+        if let Err(answer) = self.person_gate() {
+            return self.answer(answer);
+        }
         if self.durable.paused {
             return self.answer(Answer::AlreadyHad);
         }
@@ -135,6 +144,9 @@ impl Stepper<'_> {
 
     /// Unpause.
     pub fn on_unpause(&mut self) {
+        if let Err(answer) = self.person_gate() {
+            return self.answer(answer);
+        }
         if !self.durable.paused {
             return self.answer(Answer::AlreadyHad);
         }
@@ -176,13 +188,16 @@ impl Stepper<'_> {
             return;
         }
         let wait = crate::base::units::DurationMs(self.settings.limits().part_wait_ms);
-        for part in self.work.sound.parts_held() {
-            let quiet = self.work.sound.get(part).is_some_and(|slot| {
-                slot.length.is_none() && slot.last_frame_at.after(wait).has_come(self.now)
-            });
-            if quiet {
-                self.cut_at_received(part);
-            }
+        let now = self.now;
+        for _ in 0..self.work.sound.slot_count() {
+            let quiet =
+                self.work.sound.held().find(|slot| {
+                    slot.length.is_none() && slot.last_frame_at.after(wait).has_come(now)
+                });
+            let Some(part) = quiet.and_then(|slot| slot.part) else {
+                return;
+            };
+            self.cut_at_received(part);
         }
     }
 

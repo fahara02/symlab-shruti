@@ -10,6 +10,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-THROW-001 | No sequence of commands, answers and moments makes a step panic or end in an internal fault. |
 | REQ-THROW-002 | Settings and layouts with any content are checked without panicking; every problem is reported at once. |
 | REQ-THROW-003 | A hostile answer (huge, control characters, wrong kind, wrong wish) is a typed refusal or is ignored. |
+| REQ-THROW-004 | A finished dictation answers every command with a typed answer, never a fault. |
 
 ## 2 Always keeps working
 | Id | Requirement |
@@ -84,8 +85,8 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 ## 11 Bounded
 | Id | Requirement |
 |---|---|
-| REQ-BOUND-001 | Sound held by one dictation never passes its limit; a frame over it is refused and changes nothing. |
-| REQ-BOUND-002 | Open parts, parts, part length, gaps, events, items, spans and questions each have a limit, and reaching one is a typed answer. |
+| REQ-BOUND-001 | Sound held by one dictation never passes its limit, whatever the rate and block length; a frame over it is refused and changes nothing. |
+| REQ-BOUND-002 | Open parts, parts, part length, gaps, events, items, spans and questions each have a limit, and reaching one is a typed answer. New parts and the person's commands stop at the events limit less a reserve that lets work already begun finish, so the events of a dictation never pass their limit; each rebuild adds at most two. |
 | REQ-BOUND-003 | Every wish has a moment after which it is no longer awaited. |
 | REQ-BOUND-004 | After start, a sound frame allocates no memory in the core. |
 

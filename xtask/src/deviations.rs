@@ -28,13 +28,15 @@ struct Tag {
     line: usize,
 }
 
-/// Untagged exceptions, tags that are not listed, and listed deviations that are not used.
-pub fn comments(root: &Path, library: &[SourceFile]) -> Vec<Comment> {
+/// Untagged exceptions, tags that are not listed, and listed deviations that are not used. A tag
+/// counts as used in library code and in integration tests alike; only library code must tag
+/// its exceptions.
+pub fn comments(root: &Path, (library, tests): (&[SourceFile], &[SourceFile])) -> Vec<Comment> {
     let Ok(list_text) = fs::read_to_string(root.join(LIST_PATH)) else {
         return vec![Comment::general(format!("{LIST_PATH} missing"))];
     };
     let listed = listed_ids(&list_text);
-    let used: Vec<Tag> = library.iter().flat_map(tags_in).collect();
+    let used: Vec<Tag> = library.iter().chain(tests).flat_map(tags_in).collect();
     let mut comments: Vec<Comment> = library.iter().flat_map(untagged_exceptions).collect();
     comments.extend(unlisted_tags(&used, &listed));
     comments.extend(unused_deviations(&used, &listed));

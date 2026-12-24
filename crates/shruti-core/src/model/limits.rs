@@ -85,6 +85,24 @@ pub struct Limits {
     values: LimitsDraft,
 }
 
+impl LimitsDraft {
+    /// Events kept free for work already begun: an ending and a placement for every open part,
+    /// every question, and the stop and finish. New parts and the person's commands are refused
+    /// once the events left are no more than this, so the events never pass `events_max`.
+    #[must_use]
+    pub fn events_reserve(&self) -> u64 {
+        let per_part = self.open_parts_max.saturating_mul(EVENTS_PER_OPEN_PART);
+        per_part
+            .saturating_add(self.questions_max)
+            .saturating_add(EVENTS_TO_FINISH)
+    }
+}
+
+/// Events an open part may still cause: its ending and one placement.
+const EVENTS_PER_OPEN_PART: u64 = 2;
+/// Events of the end: stopping and finished, and a rebuild with its placement.
+const EVENTS_TO_FINISH: u64 = 4;
+
 impl Limits {
     /// The checked values.
     #[must_use]
@@ -102,14 +120,19 @@ impl Limits {
                 });
             }
         }
-        if draft.part_ms_max > draft.kept_sound_ms_max {
+        if draft.part_ms_max.saturating_add(draft.sound_block_ms) > draft.kept_sound_ms_max {
             problems.push(SettingsProblem::Inconsistent {
-                rule: "part_ms_max <= kept_sound_ms_max",
+                rule: "part_ms_max + sound_block_ms <= kept_sound_ms_max",
             });
         }
         if draft.sound_block_ms > draft.part_ms_max {
             problems.push(SettingsProblem::Inconsistent {
                 rule: "sound_block_ms <= part_ms_max",
+            });
+        }
+        if draft.events_max <= draft.events_reserve() {
+            problems.push(SettingsProblem::Inconsistent {
+                rule: "events_max > open_parts_max * 2 + questions_max + 4",
             });
         }
         Limits {

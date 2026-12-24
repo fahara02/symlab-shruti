@@ -146,23 +146,18 @@ impl Stepper<'_> {
             return;
         }
         let (first, every) = self.live_thresholds();
-        for part in self.work.sound.parts_held() {
-            let Some(slot) = self.work.sound.get(part) else {
-                continue;
-            };
-            if slot.length.is_some() {
-                continue;
-            }
+        let readings = &self.work.readings;
+        let open = self.work.sound.held().filter(|slot| slot.length.is_none());
+        let due = open.filter_map(|slot| {
+            let part = slot.part?;
             let sound = slot.contiguous();
-            let read = self
-                .work
-                .readings
-                .get(&part)
-                .map_or(Samples(0), |reading| reading.1);
+            let read = readings.get(&part).map_or(Samples(0), |reading| reading.1);
             let due = if read.0 == 0 { first } else { read.plus(every) };
-            if sound >= due && sound > read {
-                return self.read_live(part, sound);
-            }
+            (sound >= due && sound > read).then_some((part, sound))
+        });
+        let due = due.min_by_key(|(part, _)| *part);
+        if let Some((part, sound)) = due {
+            self.read_live(part, sound);
         }
     }
 

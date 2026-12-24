@@ -45,7 +45,13 @@ impl SoundStore {
         let block_len = usize::try_from(block_len.0.max(1)).unwrap_or(1);
         let kept = rate.samples_in(DurationMs(limits.kept_sound_ms_max));
         let part_max = rate.samples_in(DurationMs(limits.part_ms_max));
-        let block_count = blocks_for(kept.0, block_len);
+        // Rounded down, so that the sound held never passes its limit; the settings check keeps
+        // room for one part beside it.
+        let whole_blocks = kept
+            .0
+            .checked_div(u64::try_from(block_len).unwrap_or(1))
+            .unwrap_or(0);
+        let block_count = u32::try_from(whole_blocks).unwrap_or(0);
         let part_blocks = usize::try_from(blocks_for(part_max.0, block_len)).unwrap_or(0);
         let ranges = usize::try_from(limits.part_gaps_max.saturating_add(1)).unwrap_or(1);
         let slots = usize::try_from(limits.open_parts_max).unwrap_or(1);
@@ -62,6 +68,17 @@ impl SoundStore {
     #[must_use]
     pub fn get(&self, part: PartNo) -> Option<&PartSound> {
         self.parts.iter().find(|slot| slot.part == Some(part))
+    }
+
+    /// The number of slots: the most parts held at once.
+    #[must_use]
+    pub fn slot_count(&self) -> usize {
+        self.parts.len()
+    }
+
+    /// The slots in use, in slot order. Allocates nothing.
+    pub fn held(&self) -> impl Iterator<Item = &PartSound> {
+        self.parts.iter().filter(|slot| slot.part.is_some())
     }
 
     /// Parts held now, lowest first.
