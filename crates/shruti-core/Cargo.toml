@@ -1,0 +1,12 @@
+[package]
+name = "shruti-core"
+description = "A dictation as a pure state machine: commands in, numbered events and wishes out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,253 @@
+//! Settings of one dictation. A dictation can only be made from `Settings`, and `Settings` can
+//! only be made by `Settings::check`, which reports every problem of a `SettingsDraft` at once.
+
+use std::collections::BTreeSet;
+
+use crate::base::units::{Permille, RecogniserNo, SampleRate};
+use crate::encoding::writer::{Encode, Encoder};
+use crate::model::defaults::{LANGUAGES_MAX, LOW_CONFIDENCE_PERMILLE, RECOGNISERS_MAX, SAMPLE_RATE_HZ};
+use crate::model::language::{Language, LanguageDraft};
+use crate::model::layout::{Layout, LayoutDraft};
+use crate::model::limits::{Limits, LimitsDraft};
+use crate::model::problem::SettingsProblem;
+use crate::model::recogniser::{Recogniser, RecogniserDraft};
+
+/// Settings as the host writes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsDraft {
+    /// Samples per second; the sound is mono 16-bit PCM.
+    pub sample_rate_hz: u64,
+    /// The client keeps its sound and sends missing ranges again when asked.
+    pub keeps_sound: bool,
+    /// The code of the language the dictation starts in.
+    pub language: String,
+    /// The languages, each with its scripts, word list and decisive words.
+    pub languages: Vec<LanguageDraft>,
+    /// Recognisers in order of preference.
+    pub recognisers: Vec<RecogniserDraft>,
+    /// The fields words can be placed in.
+    pub layout: LayoutDraft,
+    /// Limits.
+    pub limits: LimitsDraft,
+    /// Each part is heard a second time by another recogniser.
+    pub second_hearing: bool,
+    /// Live words are read while a part is spoken.
+    pub live_words: bool,
+    /// Placements are asked for after phrases and changes.
+    pub placement: bool,
+    /// Confidence below which a phrase is low, in thousandths.
+    pub low_confidence_permille: u64,
+}
+
+impl Default for SettingsDraft {
+    fn default() -> SettingsDraft {
+        SettingsDraft {
+            sample_rate_hz: SAMPLE_RATE_HZ.default,
+            keeps_sound: false,
+            language: String::new(),
+            languages: Vec::new(),
+            recognisers: Vec::new(),
+            layout: LayoutDraft::default(),
+            limits: LimitsDraft::default(),
+            second_hearing: false,
+            live_words: true,
+            placement: true,
+            low_confidence_permille: LOW_CONFIDENCE_PERMILLE.default,
+        }
+    }
+}
+
+/// Checked settings, frozen for the dictation they start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    sample_rate: SampleRate,
+    keeps_sound: bool,
+    language: String,
+    languages: Vec<Language>,
+    recognisers: Vec<Recogniser>,
+    layout: Layout,
+    limits: Limits,
+    second_hearing: bool,
+    live_words: bool,
+    placement: bool,
+    low_confidence: Permille,
+}
+
+impl Settings {
+    /// Checks a draft. Returns every problem found, or the checked settings.
+    ///
+    /// ```
+    /// use shruti_core::{Script, Settings, SettingsDraft, LanguageDraft, RecogniserDraft};
+    /// let mut draft = SettingsDraft::default();
+    /// draft.language = "en".to_owned();
+    /// draft.languages.push(LanguageDraft::new("en", &[Script::Latin]));
+    /// draft.recognisers.push(RecogniserDraft::new("cloud"));
+    /// assert!(Settings::check(&draft).is_ok());
+    /// ```
+    pub fn check(draft: &SettingsDraft) -> Result<Settings, Vec<SettingsProblem>> {
+        let mut problems = Vec::new();
+        check_counts(draft, &mut problems);
+        let settings = Settings {
+            sample_rate: sample_rate(draft.sample_rate_hz, &mut problems),
+            keeps_sound: draft.keeps_sound,
+            language: draft.language.clone(),
+            languages: draft.languages.iter().map(|l| Language::check(l, &mut problems)).collect(),
+            recognisers: draft.recognisers.iter().map(|r| Recogniser::check(r, &mut problems)).collect(),
+            layout: Layout::check(&draft.layout, &mut problems),
+            limits: Limits::check(&draft.limits, &mut problems),
+            second_hearing: draft.second_hearing,
+            live_words: draft.live_words,
+            placement: draft.placement,
+            low_confidence: low_confidence(draft.low_confidence_permille, &mut problems),
+        };
+        settings.check_references(&mut problems);
+        if problems.is_empty() { Ok(settings) } else { Err(problems) }
+    }
+
+    /// Checks that names are unique and that every code named is a language of the settings.
+    fn check_references(&self, problems: &mut Vec<SettingsProblem>) {
+        let mut codes = BTreeSet::new();
+        for (position, language) in (0_u32..).zip(&self.languages) {
+            if !codes.insert(language.code()) {
+                problems.push(SettingsProblem::Duplicate { what: "language code", position });
+            }
+        }
+        if !codes.contains(self.language.as_str()) {
+            problems.push(SettingsProblem::Unknown { what: "starting language", position: 0 });
+        }
+        let mut names = BTreeSet::new();
+        for (position, recogniser) in (0_u32..).zip(&self.recognisers) {
+            if !names.insert(recogniser.name()) {
+                problems.push(SettingsProblem::Duplicate { what: "recogniser name", position });
+            }
+            if recogniser.language_codes().iter().any(|code| !codes.contains(code.as_str())) {
+                problems.push(SettingsProblem::Unknown { what: "language of a recogniser", position });
+            }
+        }
+    }
+
+    /// Samples per second.
+    #[must_use]
+    pub fn sample_rate(&self) -> SampleRate {
+        self.sample_rate
+    }
+
+    /// True when the client sends missing sound again when asked.
+    #[must_use]
+    pub fn keeps_sound(&self) -> bool {
+        self.keeps_sound
+    }
+
+    /// The code of the starting language.
+    #[must_use]
+    pub fn starting_language(&self) -> &str {
+        &self.language
+    }
+
+    /// The language with this code.
+    #[must_use]
+    pub fn language(&self, code: &str) -> Option<&Language> {
+        self.languages.iter().find(|language| language.code() == code)
+    }
+
+    /// The recogniser at this place in the order.
+    #[must_use]
+    pub fn recogniser(&self, number: RecogniserNo) -> Option<&Recogniser> {
+        self.recognisers.get(usize::from(number.0))
+    }
+
+    /// The recognisers serving a language, in order of preference.
+    #[must_use]
+    pub fn recognisers_for(&self, code: &str) -> Vec<RecogniserNo> {
+        (0_u16..)
+            .zip(&self.recognisers)
+            .filter(|(_, recogniser)| recogniser.serves(code))
+            .map(|(number, _)| RecogniserNo(number))
+            .collect()
+    }
+
+    /// The layout.
+    #[must_use]
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// The limits.
+    #[must_use]
+    pub fn limits(&self) -> &LimitsDraft {
+        self.limits.values()
+    }
+
+    /// True when each part is heard twice.
+    #[must_use]
+    pub fn second_hearing(&self) -> bool {
+        self.second_hearing
+    }
+
+    /// True when live words are read.
+    #[must_use]
+    pub fn live_words(&self) -> bool {
+        self.live_words
+    }
+
+    /// True when placements are asked for.
+    #[must_use]
+    pub fn placement(&self) -> bool {
+        self.placement
+    }
+
+    /// Confidence below which a phrase is low.
+    #[must_use]
+    pub fn low_confidence(&self) -> Permille {
+        self.low_confidence
+    }
+}
+
+/// Checks the lengths of the lists.
+fn check_counts(draft: &SettingsDraft, problems: &mut Vec<SettingsProblem>) {
+    let languages = u64::try_from(draft.languages.len()).unwrap_or(u64::MAX);
+    if languages > LANGUAGES_MAX.default {
+        problems.push(SettingsProblem::TooMany { what: "languages", max: LANGUAGES_MAX.default });
+    }
+    let recognisers = u64::try_from(draft.recognisers.len()).unwrap_or(u64::MAX);
+    if recognisers > RECOGNISERS_MAX.default {
+        problems.push(SettingsProblem::TooMany { what: "recognisers", max: RECOGNISERS_MAX.default });
+    }
+    if draft.recognisers.is_empty() {
+        problems.push(SettingsProblem::Missing { what: "a recogniser" });
+    }
+}
+
+/// The checked sample rate.
+fn sample_rate(value: u64, problems: &mut Vec<SettingsProblem>) -> SampleRate {
+    if !SAMPLE_RATE_HZ.allows(value) {
+        problems.push(SettingsProblem::OutOfRange { name: SAMPLE_RATE_HZ.name, value });
+    }
+    SampleRate(u32::try_from(value).unwrap_or(0))
+}
+
+/// The checked confidence threshold.
+fn low_confidence(value: u64, problems: &mut Vec<SettingsProblem>) -> Permille {
+    let checked = u16::try_from(value).ok().and_then(Permille::new);
+    if checked.is_none() {
+        let name = LOW_CONFIDENCE_PERMILLE.name;
+        problems.push(SettingsProblem::OutOfRange { name, value });
+    }
+    checked.unwrap_or_default()
+}
+
+impl Encode for Settings {
+    fn encode(&self, out: &mut Encoder) {
+        self.sample_rate.encode(out);
+        out.bool(self.keeps_sound);
+        out.text(&self.language);
+        out.list(&self.languages);
+        out.list(&self.recognisers);
+        self.layout.encode(out);
+        self.limits.encode(out);
+        out.bool(self.second_hearing);
+        out.bool(self.live_words);
+        out.bool(self.placement);
+        self.low_confidence.encode(out);
+    }
+}

@@ -1,0 +1,78 @@
+//! Questions: what only the person can decide. The core raises one when two hearings of a part
+//! differ in a decisive word (guarantee 10); its words wait in the question until it is answered.
+
+use crate::base::spoken::Spoken;
+use crate::base::units::{PartNo, QuestionId};
+use crate::encoding::writer::{Encode, Encoder};
+use crate::model::words::WordRange;
+
+/// Why a question was raised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestionKind {
+    /// The two hearings wrote different words here.
+    HeardDifferently,
+    /// Only one of the two hearings has words here.
+    HeardOnce,
+}
+
+/// A question about words of a phrase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    /// Its id.
+    pub id: QuestionId,
+    /// Why it was raised.
+    pub kind: QuestionKind,
+    /// The part whose phrase it is about.
+    pub part: PartNo,
+    /// The phrase's words it holds; empty when only the second hearing has words here, in which
+    /// case `start` marks where they would stand.
+    pub words: WordRange,
+    /// The choices: 0 is the phrase as written, 1 is what the second hearing wrote.
+    pub options: Vec<Spoken>,
+}
+
+/// The person's reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// One of the options, by its index.
+    Choose(u32),
+    /// Text typed by the person: it is theirs from now on.
+    Typed(Spoken),
+    /// Leave the phrase as written.
+    Dismiss,
+}
+
+impl Encode for QuestionKind {
+    fn encode(&self, out: &mut Encoder) {
+        out.tag(match self {
+            QuestionKind::HeardDifferently => 1,
+            QuestionKind::HeardOnce => 2,
+        });
+    }
+}
+
+impl Encode for Question {
+    fn encode(&self, out: &mut Encoder) {
+        self.id.encode(out);
+        self.kind.encode(out);
+        self.part.encode(out);
+        self.words.encode(out);
+        out.list(&self.options);
+    }
+}
+
+impl Encode for Reply {
+    fn encode(&self, out: &mut Encoder) {
+        match self {
+            Reply::Choose(index) => {
+                out.tag(1);
+                out.u64(u64::from(*index));
+            }
+            Reply::Typed(text) => {
+                out.tag(2);
+                text.encode(out);
+            }
+            Reply::Dismiss => out.tag(3),
+        }
+    }
+}

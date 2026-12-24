@@ -1,0 +1,11 @@
+# The code standard's limits, enforced by clippy (see CONTRIBUTING.md).
+too-many-lines-threshold = 40
+cognitive-complexity-threshold = 8
+too-many-arguments-threshold = 4
+# Clippy counts the impl block and the function body as levels; ESLint (FSM) counts
+# neither. 5 here is FSM's 3 for methods, and stricter for free functions.
+excessive-nesting-threshold = 5
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

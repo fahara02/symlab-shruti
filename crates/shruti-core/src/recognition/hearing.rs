@@ -1,0 +1,182 @@
+//! The hearing of one part: which recognisers were asked, in the order of the settings, and what
+//! they answered. A failure asks the next one; the part's budget ends every wait. Answers that
+//! come late or twice change nothing.
+
+use crate::base::spoken::Spoken;
+use crate::base::units::{Permille, RecogniserNo, TimeMs, WishId};
+use crate::model::phrase::NotHeardReason;
+
+/// What one asked recogniser has done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskState {
+    /// Its answer is awaited.
+    Waiting,
+    /// It answered, and the answer passed the checks.
+    Heard {
+        /// The text.
+        text: Spoken,
+        /// Its confidence.
+        confidence: Option<Permille>,
+    },
+    /// It failed, timed out, or its answer was refused.
+    Failed,
+}
+
+/// One recogniser asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    /// The recogniser.
+    pub recogniser: RecogniserNo,
+    /// The wish.
+    pub wish: WishId,
+    /// When it is given up on.
+    pub until: TimeMs,
+    /// What it has done.
+    pub state: AskState,
+}
+
+/// The best answer and, when there is one, the second.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heard {
+    /// Who wrote the chosen text.
+    pub recogniser: RecogniserNo,
+    /// The chosen text.
+    pub text: Spoken,
+    /// Its confidence.
+    pub confidence: Option<Permille>,
+    /// The second hearing's text, when one came.
+    pub second: Option<Spoken>,
+}
+
+/// The hearing of one part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hearing {
+    candidates: Vec<RecogniserNo>,
+    next: usize,
+    asks: Vec<Ask>,
+    until: TimeMs,
+    wanted: usize,
+}
+
+impl Hearing {
+    /// A hearing by `candidates` in order, wanting `wanted` answers, ending at `until`.
+    #[must_use]
+    pub fn new(candidates: Vec<RecogniserNo>, wanted: usize, until: TimeMs) -> Hearing {
+        Hearing { candidates, next: 0, asks: Vec::new(), until, wanted: wanted.max(1) }
+    }
+
+    /// How many more recognisers should be asked now.
+    #[must_use]
+    pub fn asks_due(&self, now: TimeMs) -> usize {
+        if self.until.has_come(now) {
+            return 0;
+        }
+        let in_hand = self.count(|state| !matches!(state, AskState::Failed));
+        let left = self.candidates.len().saturating_sub(self.next);
+        self.wanted.saturating_sub(in_hand).min(left)
+    }
+
+    /// The recogniser that would be asked next.
+    #[must_use]
+    pub fn peek_next(&self) -> Option<RecogniserNo> {
+        self.candidates.get(self.next).copied()
+    }
+
+    /// Asks awaiting an answer.
+    #[must_use]
+    pub fn waiting_count(&self) -> usize {
+        self.count(|state| *state == AskState::Waiting)
+    }
+
+    /// True when it was set to want a second hearing and has more than one recogniser.
+    #[must_use]
+    pub fn wants_second(&self) -> bool {
+        self.wanted > 1
+    }
+
+    /// The next recogniser to ask, recorded as asked under `wish` until `until`.
+    pub fn ask_next(&mut self, wish: WishId, until: TimeMs) -> Option<RecogniserNo> {
+        let recogniser = *self.candidates.get(self.next)?;
+        self.next = self.next.saturating_add(1);
+        let until = if until > self.until { self.until } else { until };
+        self.asks.push(Ask { recogniser, wish, until, state: AskState::Waiting });
+        Some(recogniser)
+    }
+
+    /// The ask waiting under `wish`, when there is one.
+    #[must_use]
+    pub fn waiting(&self, wish: WishId) -> Option<&Ask> {
+        self.asks.iter().find(|ask| ask.wish == wish && ask.state == AskState::Waiting)
+    }
+
+    /// True when some ask, waiting or not, has this wish.
+    #[must_use]
+    pub fn knows(&self, wish: WishId) -> bool {
+        self.asks.iter().any(|ask| ask.wish == wish)
+    }
+
+    /// Records what the recogniser of `wish` did. Only a waiting ask changes.
+    pub fn record(&mut self, wish: WishId, state: AskState) -> bool {
+        let found = self.asks.iter_mut().find(|ask| ask.wish == wish);
+        match found {
+            Some(ask) if ask.state == AskState::Waiting => {
+                ask.state = state;
+                true
+            }
+            Some(_) | None => false,
+        }
+    }
+
+    /// Gives up on asks whose time has come; returns them.
+    pub fn expire(&mut self, now: TimeMs) -> Vec<(RecogniserNo, WishId)> {
+        let mut expired = Vec::new();
+        for ask in self.asks.iter_mut().filter(|ask| ask.state == AskState::Waiting) {
+            if ask.until.has_come(now) {
+                ask.state = AskState::Failed;
+                expired.push((ask.recogniser, ask.wish));
+            }
+        }
+        expired
+    }
+
+    /// True when nothing more will come: nobody is awaited and nobody more will be asked.
+    #[must_use]
+    pub fn is_done(&self, now: TimeMs) -> bool {
+        let waiting = self.count(|state| *state == AskState::Waiting);
+        waiting == 0 && self.asks_due(now) == 0
+    }
+
+    /// The outcome, once done: the answer of the first recogniser in the order that heard the
+    /// part, and the next one's as the second hearing. Ties cannot happen: the order is total.
+    pub fn outcome(&self, now: TimeMs) -> Result<Heard, NotHeardReason> {
+        let mut heard = self.asks.iter().filter_map(|ask| match &ask.state {
+            AskState::Heard { text, confidence } => Some((ask.recogniser, text, *confidence)),
+            AskState::Waiting | AskState::Failed => None,
+        });
+        let Some((recogniser, text, confidence)) = heard.next() else {
+            return Err(self.reason_for_nothing(now));
+        };
+        let second = heard.next().map(|(_, text, _)| text.clone());
+        Ok(Heard { recogniser, text: text.clone(), confidence, second })
+    }
+
+    /// Why nothing was heard.
+    fn reason_for_nothing(&self, now: TimeMs) -> NotHeardReason {
+        if self.candidates.is_empty() {
+            return NotHeardReason::NoRecogniser;
+        }
+        if self.until.has_come(now) { NotHeardReason::OutOfTime } else { NotHeardReason::AllFailed }
+    }
+
+    /// Asks in a state.
+    fn count(&self, matches: impl Fn(&AskState) -> bool) -> usize {
+        self.asks.iter().filter(|ask| matches(&ask.state)).count()
+    }
+
+    /// Wishes still awaited, to be forgotten when the hearing ends.
+    #[must_use]
+    pub fn waiting_wishes(&self) -> Vec<WishId> {
+        let waiting = self.asks.iter().filter(|ask| ask.state == AskState::Waiting);
+        waiting.map(|ask| ask.wish).collect()
+    }
+}

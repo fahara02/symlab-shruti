@@ -1,0 +1,145 @@
+//! The layout: the fields words can be placed in. The core needs only their ids and which fields
+//! repeat in rows (the fields of a group). What a field means is the placer's business.
+
+use std::collections::BTreeMap;
+
+use crate::encoding::writer::{Encode, Encoder};
+use crate::model::defaults::{FIELDS_MAX, FIELD_DEPTH_MAX};
+use crate::model::language::name_is_valid;
+use crate::model::problem::SettingsProblem;
+
+/// The id of a field, made by the host, unique in the layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FieldId(pub String);
+
+/// A field as the host writes it. A field with fields of its own is a group: its fields repeat
+/// in rows, and words go into the group's fields, never into the group itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldDraft {
+    /// The field's id.
+    pub id: String,
+    /// The fields of a group; empty for a plain field.
+    pub fields: Vec<FieldDraft>,
+}
+
+impl FieldDraft {
+    /// A plain field.
+    #[must_use]
+    pub fn plain(id: &str) -> FieldDraft {
+        FieldDraft { id: id.to_owned(), fields: Vec::new() }
+    }
+}
+
+/// A layout as the host writes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LayoutDraft {
+    /// The fields in the order they stand on the page.
+    pub fields: Vec<FieldDraft>,
+}
+
+/// What words may do with a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldShape {
+    /// Words go in; there are no rows.
+    Plain,
+    /// A group: words go into its fields, not into it.
+    Group,
+    /// A field of a group: words go in, in a row from 1.
+    InRows,
+}
+
+/// A checked layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    fields: BTreeMap<FieldId, FieldShape>,
+    order: Vec<FieldId>,
+}
+
+impl Layout {
+    /// Checks a layout without recursion: fields are walked with a list and a depth limit.
+    pub(crate) fn check(draft: &LayoutDraft, problems: &mut Vec<SettingsProblem>) -> Layout {
+        let mut layout = Layout::default();
+        let mut pending: Vec<(&FieldDraft, u32)> = draft.fields.iter().rev().map(|f| (f, 1)).collect();
+        let mut position: u32 = 0;
+        while let Some((field, depth)) = pending.pop() {
+            position = position.saturating_add(1);
+            if u64::from(position) > FIELDS_MAX.default {
+                problems.push(SettingsProblem::TooMany { what: "fields", max: FIELDS_MAX.default });
+                break;
+            }
+            layout.admit((field, depth), position, problems);
+            if depth < FIELD_DEPTH_MAX {
+                pending.extend(field.fields.iter().rev().map(|inner| (inner, depth.saturating_add(1))));
+            } else if !field.fields.is_empty() {
+                problems.push(SettingsProblem::TooDeep { position });
+            }
+        }
+        layout
+    }
+
+    /// Records one field, reporting a bad or repeated id.
+    fn admit(
+        &mut self,
+        (field, depth): (&FieldDraft, u32),
+        position: u32,
+        problems: &mut Vec<SettingsProblem>,
+    ) {
+        if !name_is_valid(&field.id) {
+            problems.push(SettingsProblem::BadName { what: "field id" });
+        }
+        let shape = shape_of(field, depth);
+        let id = FieldId(field.id.clone());
+        if self.fields.insert(id.clone(), shape).is_some() {
+            problems.push(SettingsProblem::Duplicate { what: "field id", position });
+            return;
+        }
+        self.order.push(id);
+    }
+
+    /// The shape of a field, or `None` when the layout has no such field.
+    #[must_use]
+    pub fn shape(&self, field: &FieldId) -> Option<FieldShape> {
+        self.fields.get(field).copied()
+    }
+
+    /// The number of fields, groups and their fields included.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    /// True when the layout has no field.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+}
+
+/// The shape a field gets from its depth and whether it holds fields.
+fn shape_of(field: &FieldDraft, depth: u32) -> FieldShape {
+    if depth > 1 {
+        return FieldShape::InRows;
+    }
+    if field.fields.is_empty() { FieldShape::Plain } else { FieldShape::Group }
+}
+
+impl Encode for FieldId {
+    fn encode(&self, out: &mut Encoder) {
+        out.text(&self.0);
+    }
+}
+
+impl Encode for Layout {
+    fn encode(&self, out: &mut Encoder) {
+        out.u64(u64::try_from(self.order.len()).unwrap_or(u64::MAX));
+        for id in &self.order {
+            id.encode(out);
+            let tag = match self.fields.get(id) {
+                Some(FieldShape::Plain) | None => 0,
+                Some(FieldShape::Group) => 1,
+                Some(FieldShape::InRows) => 2,
+            };
+            out.tag(tag);
+        }
+    }
+}

@@ -1,0 +1,165 @@
+//! The durable state: everything that must survive a crash, changed only by applying events.
+//! Rebuilding from the events gives the same state as the live run; the simulator checks this
+//! at every step (guarantee 13). Rules are checked as each event is applied.
+
+use std::sync::Arc;
+
+use crate::base::fault::{ensure, InternalFault};
+use crate::base::units::{Epoch, PartNo, Revision, SampleOffset, Seq};
+use crate::model::command::Focus;
+use crate::model::event::{Event, EventKind};
+use crate::model::phrase::{Missing, NotHeard, Phrase};
+use crate::model::settings::Settings;
+use crate::placement::board::Board;
+
+/// The state rebuilt from events.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Durable {
+    /// The settings; `None` before the first event.
+    pub settings: Option<Arc<Settings>>,
+    /// Rebuilds so far.
+    pub epoch: Epoch,
+    /// The number of the last event.
+    pub last_seq: Seq,
+    /// The next part to be committed.
+    pub next_commit: PartNo,
+    /// The end of the last committed part on the dictation's clock.
+    pub last_end: SampleOffset,
+    /// Parts with a phrase not undone, in the order spoken.
+    pub phrases: Vec<PartNo>,
+    /// Phrases written in all.
+    pub phrases_written: u32,
+    /// Language changes: from which part on, which code.
+    pub languages: Vec<(PartNo, String)>,
+    /// The person's cursor.
+    pub focus: Focus,
+    /// Sound is refused.
+    pub paused: bool,
+    /// Stop was received: the number after the last part.
+    pub stopping: Option<PartNo>,
+    /// Nothing more follows.
+    pub finished: bool,
+    /// Changes by the person: edits, undos, answers.
+    pub owner_revision: Revision,
+    /// The last placement's revision.
+    pub placement_revision: Revision,
+    /// Heard words, items and questions.
+    pub board: Board,
+}
+
+impl Durable {
+    /// Rebuilds the state from events, checking every rule on the way.
+    pub fn replay(events: &[Event]) -> Result<Durable, InternalFault> {
+        let mut durable = Durable::default();
+        events.iter().try_for_each(|event| durable.apply(event))?;
+        Ok(durable)
+    }
+
+    /// The language of a part: the last change at or before it.
+    #[must_use]
+    pub fn language_of(&self, part: PartNo) -> &str {
+        let applying = self.languages.iter().rev().find(|(from, _)| *from <= part);
+        applying.map_or("", |(_, code)| code.as_str())
+    }
+
+    /// Applies one event.
+    pub fn apply(&mut self, event: &Event) -> Result<(), InternalFault> {
+        ensure(event.seq.0 == self.last_seq.0.saturating_add(1), "events-without-holes")?;
+        ensure(self.settings.is_some() || event.kind.tag() == 1, "started-first")?;
+        ensure(!self.finished, "nothing-after-finished")?;
+        self.last_seq = event.seq;
+        match &event.kind {
+            EventKind::Started(settings) => self.start(settings),
+            EventKind::Rebuilt { epoch } => {
+                ensure(epoch.0 > self.epoch.0, "epochs-grow")?;
+                self.epoch = *epoch;
+            }
+            EventKind::Phrase(phrase) => self.commit_phrase(phrase)?,
+            EventKind::NotHeard(not_heard) => self.commit_not_heard(not_heard)?,
+            EventKind::Discarded { part } => self.commit(*part, None)?,
+            EventKind::Missing(missing) => self.commit_missing(missing)?,
+            EventKind::LanguageSet { from, code } => self.languages.push((*from, code.clone())),
+            EventKind::FocusSet(focus) => self.focus = focus.clone(),
+            EventKind::Paused => self.paused = true,
+            EventKind::Unpaused => self.paused = false,
+            EventKind::Undone { .. }
+            | EventKind::Edited { .. }
+            | EventKind::Placed(_)
+            | EventKind::Asked(_)
+            | EventKind::Answered { .. }
+            | EventKind::Stopping { .. }
+            | EventKind::Finished { .. } => self.apply_person(&event.kind)?,
+        }
+        Ok(())
+    }
+
+    /// Applies the events of the person and of placement.
+    fn apply_person(&mut self, kind: &EventKind) -> Result<(), InternalFault> {
+        match kind {
+            EventKind::Undone { part, .. } => {
+                ensure(self.phrases.contains(part), "undo-a-phrase")?;
+                self.phrases.retain(|phrase| phrase != part);
+                self.board.withdraw(*part);
+                self.owner_revision = self.owner_revision.next();
+            }
+            EventKind::Edited { items } => {
+                self.board.items.give_to_person(items);
+                self.owner_revision = self.owner_revision.next();
+            }
+            EventKind::Placed(placement) => {
+                ensure(placement.revision == self.placement_revision.next(), "placements-in-order")?;
+                self.board.apply_changes(&placement.changes);
+                self.placement_revision = placement.revision;
+            }
+            EventKind::Asked(question) => self.board.ask(question),
+            EventKind::Answered { question, reply } => {
+                ensure(self.board.questions.contains_key(question), "answer-an-open-question")?;
+                self.board.answer(*question, reply);
+                self.owner_revision = self.owner_revision.next();
+            }
+            EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
+            EventKind::Finished { .. } => self.finished = true,
+            EventKind::Started(_) | EventKind::Rebuilt { .. } | EventKind::Phrase(_) => {}
+            EventKind::NotHeard(_) | EventKind::Discarded { .. } | EventKind::Missing(_) => {}
+            EventKind::LanguageSet { .. } | EventKind::FocusSet(_) => {}
+            EventKind::Paused | EventKind::Unpaused => {}
+        }
+        Ok(())
+    }
+
+    /// Takes the settings of the first event.
+    fn start(&mut self, settings: &Settings) {
+        let code = settings.starting_language().to_owned();
+        self.settings = Some(Arc::new(settings.clone()));
+        self.languages.push((PartNo(0), code));
+    }
+
+    /// Commits the next part; `end` moves the end of the last committed sound.
+    fn commit(&mut self, part: PartNo, end: Option<SampleOffset>) -> Result<(), InternalFault> {
+        ensure(part == self.next_commit, "commit-in-spoken-order")?;
+        self.next_commit = part.next();
+        if let Some(end) = end {
+            self.last_end = self.last_end.max(end);
+        }
+        Ok(())
+    }
+
+    /// Commits a phrase and its words.
+    fn commit_phrase(&mut self, phrase: &Phrase) -> Result<(), InternalFault> {
+        self.commit(phrase.part, phrase.start.plus(phrase.length))?;
+        self.board.add_phrase(phrase.part, &phrase.text, !phrase.doubt.is_settled());
+        self.phrases.push(phrase.part);
+        self.phrases_written = self.phrases_written.saturating_add(1);
+        Ok(())
+    }
+
+    /// Commits a part that could not be heard.
+    fn commit_not_heard(&mut self, not_heard: &NotHeard) -> Result<(), InternalFault> {
+        self.commit(not_heard.part, not_heard.start.plus(not_heard.length))
+    }
+
+    /// Commits a part that never arrived.
+    fn commit_missing(&mut self, missing: &Missing) -> Result<(), InternalFault> {
+        self.commit(missing.part, None)
+    }
+}

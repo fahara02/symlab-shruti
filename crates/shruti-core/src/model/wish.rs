@@ -1,0 +1,72 @@
+//! Wishes: what the core needs done outside. It never waits for one: each has an id and a moment
+//! after which the core goes on without it. Answers come back as `Command::Result`.
+
+use std::sync::Arc;
+
+use crate::base::clip::Clip;
+use crate::base::units::{PartNo, RecogniserNo, Revision, SampleRate, TimeMs, WishId};
+
+/// Hear a part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HearWish {
+    /// The wish.
+    pub id: WishId,
+    /// The part.
+    pub part: PartNo,
+    /// Who should hear it.
+    pub recogniser: RecogniserNo,
+    /// The language's code.
+    pub language: String,
+    /// The language's word list, and only that language's.
+    pub words: Arc<[String]>,
+    /// The sound.
+    pub sound: Clip,
+    /// Its sample rate.
+    pub sample_rate: SampleRate,
+    /// After this moment the answer is no longer waited for.
+    pub until: TimeMs,
+    /// This is the second hearing of the part.
+    pub second: bool,
+}
+
+/// Read the live words of an open part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveWish {
+    /// The wish.
+    pub id: WishId,
+    /// The part.
+    pub part: PartNo,
+    /// The language's code.
+    pub language: String,
+    /// The sound so far.
+    pub sound: Clip,
+    /// Its sample rate.
+    pub sample_rate: SampleRate,
+    /// After this moment the answer is no longer waited for.
+    pub until: TimeMs,
+}
+
+/// Place the whole dictation again. The placer reads the dictation's phrases, items, questions
+/// and focus from the `Dictation`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaceWish {
+    /// The wish.
+    pub id: WishId,
+    /// The person's revision it is prepared on; a placement for an older one is refused.
+    pub owner_revision: Revision,
+    /// After this moment the answer is no longer waited for.
+    pub until: TimeMs,
+}
+
+/// Something the core needs done outside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wish {
+    /// Hear a part.
+    Hear(HearWish),
+    /// Read live words.
+    ReadLive(LiveWish),
+    /// Place the dictation.
+    Place(PlaceWish),
+    /// The core no longer waits for this wish; its work may stop.
+    Forget(WishId),
+}

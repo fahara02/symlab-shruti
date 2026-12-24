@@ -1,0 +1,145 @@
+//! Items: pieces of placed text. The text of an item is built by the core from its spans, so no
+//! item can hold a word that was not heard (guarantee 8). Each item has an owner (guarantee 9).
+
+use crate::base::spoken::Spoken;
+use crate::base::units::{ItemId, Revision};
+use crate::encoding::writer::{Encode, Encoder};
+use crate::model::layout::FieldId;
+use crate::model::words::Span;
+
+/// Where an item stands.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Place {
+    /// In a field; `row` from 1 for fields of a group, 0 otherwise.
+    Field {
+        /// The field.
+        field: FieldId,
+        /// The row.
+        row: u32,
+    },
+    /// Shown to the person, not written in a field.
+    NotPlaced,
+}
+
+/// How sure the placement is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Certainty {
+    /// Written as settled.
+    Certain,
+    /// Written, and shown to be checked.
+    ToConfirm,
+}
+
+/// Who an item belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Owner {
+    /// The engine placed it and may change it.
+    Engine,
+    /// The person changed it; the engine never touches it again.
+    Person,
+}
+
+/// A piece of placed text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// Its id, the same while it lives.
+    pub id: ItemId,
+    /// Its owner.
+    pub owner: Owner,
+    /// Where it stands.
+    pub place: Place,
+    /// How sure the placement is.
+    pub certainty: Certainty,
+    /// The heard words it is made of, in order.
+    pub spans: Vec<Span>,
+    /// Its text: the words of its spans joined by one space.
+    pub text: Spoken,
+}
+
+/// One change of a placement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// A new item.
+    Added(Item),
+    /// An item with the same id, changed.
+    Replaced(Item),
+    /// An item taken away.
+    Removed(ItemId),
+}
+
+/// What changed on the page, applied as a whole or not at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placement {
+    /// The placement's number, from 1.
+    pub revision: Revision,
+    /// The changes.
+    pub changes: Vec<Change>,
+}
+
+impl Encode for Place {
+    fn encode(&self, out: &mut Encoder) {
+        match self {
+            Place::Field { field, row } => {
+                out.tag(1);
+                field.encode(out);
+                out.u64(u64::from(*row));
+            }
+            Place::NotPlaced => out.tag(2),
+        }
+    }
+}
+
+impl Encode for Certainty {
+    fn encode(&self, out: &mut Encoder) {
+        out.tag(match self {
+            Certainty::Certain => 1,
+            Certainty::ToConfirm => 2,
+        });
+    }
+}
+
+impl Encode for Owner {
+    fn encode(&self, out: &mut Encoder) {
+        out.tag(match self {
+            Owner::Engine => 1,
+            Owner::Person => 2,
+        });
+    }
+}
+
+impl Encode for Item {
+    fn encode(&self, out: &mut Encoder) {
+        self.id.encode(out);
+        self.owner.encode(out);
+        self.place.encode(out);
+        self.certainty.encode(out);
+        out.list(&self.spans);
+        self.text.encode(out);
+    }
+}
+
+impl Encode for Change {
+    fn encode(&self, out: &mut Encoder) {
+        match self {
+            Change::Added(item) => {
+                out.tag(1);
+                item.encode(out);
+            }
+            Change::Replaced(item) => {
+                out.tag(2);
+                item.encode(out);
+            }
+            Change::Removed(id) => {
+                out.tag(3);
+                id.encode(out);
+            }
+        }
+    }
+}
+
+impl Encode for Placement {
+    fn encode(&self, out: &mut Encoder) {
+        self.revision.encode(out);
+        out.list(&self.changes);
+    }
+}

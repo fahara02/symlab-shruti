@@ -1,0 +1,222 @@
+//! The dictation: one command in, one step out. Start it from checked settings, or rebuild it
+//! from its events after a crash. A broken rule of the core's own ends this dictation only: its
+//! state goes back to the last good step and every later command answers with the fault.
+
+use std::sync::Arc;
+
+use crate::base::fault::InternalFault;
+use crate::base::units::{Epoch, PartNo, Samples, Seq, TimeMs};
+use crate::dictation::durable::Durable;
+use crate::dictation::stepper::Stepper;
+use crate::dictation::work::Work;
+use crate::encoding::writer::Encoder;
+use crate::model::command::Command;
+use crate::model::event::{Event, EventKind};
+use crate::model::outcome::Answer;
+use crate::model::settings::Settings;
+use crate::model::step::{Note, Step};
+use crate::placement::accounting::{tally, Tally};
+use crate::placement::board::Board;
+use crate::sound::store::SoundStore;
+
+/// One dictation.
+#[derive(Debug)]
+pub struct Dictation {
+    durable: Durable,
+    work: Work,
+    settings: Arc<Settings>,
+    log: Vec<Event>,
+    broken: Option<InternalFault>,
+}
+
+impl Dictation {
+    /// Starts a dictation. All its room for sound is reserved now.
+    #[must_use]
+    pub fn start(settings: Settings, at: TimeMs) -> (Dictation, Step) {
+        let settings = Arc::new(settings);
+        let work = Work::new(SoundStore::new(&settings));
+        let mut dictation =
+            Dictation { durable: Durable::default(), work, settings, log: Vec::new(), broken: None };
+        let kind = EventKind::Started(Box::new((*dictation.settings).clone()));
+        let step = dictation.run(at, |stepper| stepper.emit(kind));
+        (dictation, step)
+    }
+
+    /// Rebuilds a dictation from its events after a crash. The client then sends again the
+    /// sound of every part not committed, as the step's notes say.
+    pub fn rebuild(events: Vec<Event>, at: TimeMs) -> Result<(Dictation, Step), InternalFault> {
+        let durable = Durable::replay(&events)?;
+        let settings = durable.settings.clone().ok_or(InternalFault { rule: "started-first" })?;
+        let work = Work::new(SoundStore::new(&settings));
+        let mut dictation = Dictation { durable, work, settings, log: events, broken: None };
+        let epoch = Epoch(dictation.durable.epoch.0.saturating_add(1));
+        let step = dictation.run(at, |stepper| {
+            stepper.emit(EventKind::Rebuilt { epoch });
+            if !stepper.durable.finished {
+                let part = stepper.durable.next_commit;
+                stepper.note(Note::SendAgainFrom { part, offset: Samples(0) });
+            }
+        });
+        Ok((dictation, step))
+    }
+
+    /// Takes one command and returns everything it caused.
+    pub fn step(&mut self, at: TimeMs, command: &Command) -> Step {
+        self.run(at, |stepper| stepper.dispatch(command))
+    }
+
+    /// Runs one step: the command, then the dictation's own progress, then the checks.
+    fn run(&mut self, at: TimeMs, command: impl FnOnce(&mut Stepper<'_>)) -> Step {
+        if let Some(fault) = self.broken {
+            return Step::new(Answer::Fault(fault));
+        }
+        let now = if at > self.work.now { at } else { self.work.now };
+        self.work.now = now;
+        let mut stepper = Stepper {
+            durable: &mut self.durable,
+            work: &mut self.work,
+            settings: Arc::clone(&self.settings),
+            now,
+            step: Step::new(Answer::Taken),
+            fault: None,
+        };
+        command(&mut stepper);
+        stepper.advance();
+        let (step, fault) = (stepper.step, stepper.fault);
+        let fault = fault.or_else(|| self.check_after(&step));
+        match fault {
+            None => {
+                self.log.extend(step.events.iter().cloned());
+                step
+            }
+            Some(fault) => self.break_down(fault),
+        }
+    }
+
+    /// Checks the word accounting after a step that changed the board.
+    fn check_after(&self, step: &Step) -> Option<InternalFault> {
+        if step.events.is_empty() {
+            return None;
+        }
+        tally(&self.durable.board).err()
+    }
+
+    /// Goes back to the last good state and refuses everything from now on.
+    fn break_down(&mut self, fault: InternalFault) -> Step {
+        self.durable = Durable::replay(&self.log).unwrap_or_default();
+        self.broken = Some(fault);
+        Step::new(Answer::Fault(fault))
+    }
+
+    /// Every event so far.
+    #[must_use]
+    pub fn events(&self) -> &[Event] {
+        &self.log
+    }
+
+    /// The events after `seq`, to send again after a lost connection.
+    #[must_use]
+    pub fn events_after(&self, seq: Seq) -> &[Event] {
+        let from = self.log.iter().position(|event| event.seq > seq).unwrap_or(self.log.len());
+        self.log.get(from..).unwrap_or(&[])
+    }
+
+    /// The canonical encoding of every event so far.
+    #[must_use]
+    pub fn encoded(&self) -> Encoder {
+        let mut out = Encoder::new();
+        out.list(&self.log);
+        out
+    }
+
+    /// The settings.
+    #[must_use]
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The heard words, items and questions: what a placer reads.
+    #[must_use]
+    pub fn board(&self) -> &Board {
+        &self.durable.board
+    }
+
+    /// The durable state, to compare a rebuilt dictation with the live one.
+    #[must_use]
+    pub fn durable(&self) -> &Durable {
+        &self.durable
+    }
+
+    /// Where every word is.
+    pub fn tally(&self) -> Result<Tally, InternalFault> {
+        tally(&self.durable.board)
+    }
+
+    /// Sound held that is not heard yet.
+    #[must_use]
+    pub fn kept_sound(&self) -> Samples {
+        self.work.sound.kept()
+    }
+
+    /// The next part to be committed.
+    #[must_use]
+    pub fn next_commit(&self) -> PartNo {
+        self.durable.next_commit
+    }
+
+    /// True once nothing more follows.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.durable.finished
+    }
+
+    /// The fault that ended this dictation, if one did.
+    #[must_use]
+    pub fn fault(&self) -> Option<InternalFault> {
+        self.broken
+    }
+
+    /// Wishes awaited now: hearings, live words and placement.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        let hearings: usize = self.work.hearings.values().map(|work| work.hearing.waiting_count()).sum();
+        let live = usize::from(self.work.live.is_some());
+        hearings.saturating_add(live).saturating_add(usize::from(self.work.place.is_some()))
+    }
+}
+
+impl Stepper<'_> {
+    /// Hands a command to its handler.
+    fn dispatch(&mut self, command: &Command) {
+        match command {
+            Command::Sound(frame) => self.on_sound(frame),
+            Command::Cut { part, part_start, length } => self.on_cut(*part, *part_start, *length),
+            Command::Discard { part } => self.on_discard(*part),
+            Command::Pause => self.on_pause(),
+            Command::Unpause => self.on_unpause(),
+            Command::Language { code } => self.on_language(code),
+            Command::Focus(focus) => self.on_focus(focus),
+            Command::Undo { part } => self.on_undo(*part),
+            Command::Answer { question, reply } => self.on_answer(*question, reply),
+            Command::Edited { items } => self.on_edited(items),
+            Command::Stop { next_part } => self.on_stop(*next_part),
+            Command::Tick => self.answer(Answer::Taken),
+            Command::Result { wish, answer } => self.on_result(*wish, answer),
+        }
+    }
+
+    /// The dictation's own progress after a command.
+    fn advance(&mut self) {
+        if self.durable.finished {
+            return;
+        }
+        self.expire_deadlines();
+        self.start_hearings();
+        self.ask_recognisers();
+        self.finish_hearings();
+        self.commit_in_order();
+        self.ask_live();
+        self.ask_placement();
+        self.finish_if_done();
+    }
+}
