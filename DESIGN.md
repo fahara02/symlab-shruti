@@ -97,11 +97,11 @@ Sound format is fixed per dictation at start (sample rate; mono PCM16); every fr
 - A frame past the expected offset: if the client keeps its sound (`keeps_sound` at start), it is refused with the expected offset and the client sends the missing range; otherwise it is taken and the gap is reported at its exact samples.
 - A refused frame changes nothing: the offset does not move, and the same frame can be sent again.
 - A part that never arrives is reported with its sample range once the parts after it are done and `part_wait` has passed; it does not hold the dictation up for ever.
-- Sound per dictation has a limit (`max_kept_samples`); past it a frame is refused. The total over all dictations is the server's limit, so one stalled dictation cannot use up the room of the others.
+- Sound per dictation has a limit (`kept_sound_ms_max`, rounded down to whole blocks); past it a frame is refused. The total over all dictations is the server's limit, so one stalled dictation cannot use up the room of the others.
 - Sound lives until its part is done: committed and, when set, heard a second time. It is never in an event or the journal.
 
 ### Recognition
-- Recognisers are tried in the order of the settings for the part's language, each with its own time budget, inside a budget for the whole part. A late, double or unknown result is ignored.
+- Recognisers are tried in the order of the settings for the part's language, each with a time budget of its own. A part is given up only after each recogniser in the order was really asked and failed, timed out or was refused; one slow recogniser can never use up the time of the next. The part's budget only bounds the wait for a better or second answer once one answer is in hand. A late, double or unknown result is ignored.
 - Word lists belong to a language and are sent only with parts of that language: a recogniser given an English list for a Bangla clip wrote an English word from the list in 17 of 24 runs (1 of 24 without).
 - An answer is checked before it counts: letters of a script the language does not allow (above a share), more words than the sound can hold, or a text too long are refused, and the next recogniser is asked.
 - Text from a recogniser marked as fallback is provisional (one dropped a "not" in our tests). Confidence below a setting is low.
