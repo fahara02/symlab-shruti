@@ -699,3 +699,53 @@ The phrase is written as the first recogniser heard it, marked disputed. Until t
 confirm and names its question. The answer replaces the disputed word with
 the chosen one, keeping its place in the phrase. Its words are still heard words: option 1 is what the second
 recogniser wrote, so guarantee 8 holds.
+
+## How it works inside
+
+```
+ sound ─► door ─► ordered parts ─► recognisers ─► commit ─► placer ─► events
+          offsets  numbered by       budget, order,   atomic    spans     numbered,
+          checked  the client        fallback,                checked   replayable
+                                     second hearing
+            └► live words (only what two readings agree on stands still)
+```
+
+- **The door.** Every frame names its part, the part's first sample and its own offset. Frames may come in any
+  order; they fill their holes. Sound that never arrived is reported at its exact samples. A client that keeps its
+  sound is told the offset to send again from. Room for sound is reserved when a dictation starts and holds a part
+  until it is heard; a frame allocates nothing, except the copy of sound a reading of live words takes. The copy each
+  recogniser receives is never more than the sound held, so a dictation holds at most twice its sound limit.
+- **Hearing.** Recognisers are asked in the order of the settings, each with a time budget of its own: a part is given
+  up only after each one was asked, so a slow recogniser never uses up the next one's time. The part budget only
+  bounds the wait for a better or second answer. An answer is checked before it counts: too long, too many words for its sound, control characters, or letters
+  of a script the language does not allow, and the next recogniser is asked. A fallback's text is provisional.
+- **Second hearing.** When set, each part is heard by two recognisers. Where they differ in a decisive word (sides,
+  negations, numbers: a setting per language) the phrase is marked disputed and the person is asked. Words a language
+  lists as equivalent ("18" and "eighteen") raise nothing. An item that holds, stands beside or jumps over disputed
+  words names the question and stays "to confirm" until it is answered; the answer keeps its place in the phrase.
+- **Order.** Phrases are committed in the order spoken, whatever order the answers come in. A part that never arrives
+  is reported with the samples around it.
+- **Placement.** A placer proposes items made of spans of heard words. It cannot give text: the core builds it. A
+  proposal that doubles or overlaps a word, points outside what was heard, touches the person's text, or separates a
+  decisive word from the word after it ("no" from "water", "12" from "mm") is refused as a whole; words it leaves out are "not placed", and counted.
+- **The person's text.** An item the person edited is theirs. Undo takes a phrase out and leaves the person's items
+  alone. A placement prepared before the person's last change is refused as stale.
+- **Crash.** The events alone rebuild the state that matters. They hold no sound. After a rebuild the client sends
+  again the sound of every part not committed; wish ids carry the rebuild's number, so an answer to an old wish is
+  never taken for a new one.
+
+## Measured speed and memory
+
+Measured with `cargo test --release -p shruti-core --test measure -- --ignored --nocapture`, on a server with an AMD
+EPYC (the container limited to 4 CPUs and 3 GB, the machine shared with another build at the time), Rust 1.100.1,
+Linux. One run; the numbers vary with load, the maxima most.
+
+| What | Result |
+|---|---|
+| One sound frame (1600 samples, 100 ms) | p50 0.30 µs, p99 0.80 µs |
+| One cut (a part of 2 s; the hearing wish is made) | p50 4.8 µs, p99 85 µs |
+| One tick | p50 0.25 µs, p99 1.3 µs |
+| Checking a placement | 0.5 to 0.75 ms per 1000 words; 139 ms for the largest dictation (200,000 words) |
+| Memory of one dictation | 1.98 MB, reserved at start; 3.42 MB with 60 s of sound waiting to be heard |
+| The simulator | about 1,300 whole dictations, 134,000 checked steps a second, on one CPU |
+

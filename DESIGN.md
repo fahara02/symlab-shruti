@@ -106,7 +106,7 @@ Sound format is fixed per dictation at start (sample rate; mono PCM16); every fr
 - An answer is checked before it counts: letters of a script the language does not allow (above a share), more words than the sound can hold, or a text too long are refused, and the next recogniser is asked.
 - Text from a recogniser marked as fallback is provisional (one dropped a "not" in our tests). Confidence below a setting is low.
 - When set, a part is heard a second time by the next recogniser. If the two differ in a decisive word, the core raises a question. Which words are decisive (sides, negations, numbers, units …) is a setting per language.
-- A whole-dictation hearing after stop is not in the core: it would need all the sound kept. The second hearing per part gives the same check while each part's sound is still there.
+- **Decision: no hearing of the whole dictation after stop.** It would need all the sound kept, against "no recording kept". Each part is heard a second time instead, while its sound is still there, which gives the same check without keeping a recording.
 
 ### Placement and words
 - Every final word has an id (part, index). After every step each word of a committed phrase is in exactly one of: an item in a field, an item "not placed", an open question, or removed by the person (undo, or an edited item they deleted).
