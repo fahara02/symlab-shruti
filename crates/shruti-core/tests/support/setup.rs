@@ -196,7 +196,10 @@ fn place_all(board: &Board, with_questions: bool) -> Proposal {
             });
         }
     }
-    Proposal { items }
+    Proposal {
+        forms: Vec::new(),
+        items,
+    }
 }
 
 /// Words of the person's items and of open questions.

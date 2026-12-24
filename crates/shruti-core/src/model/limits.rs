@@ -37,6 +37,8 @@ pub struct LimitsDraft {
     pub words_extra_max: u64,
     /// Words in one part.
     pub part_words_max: u64,
+    /// Times one run of words may follow itself in an answer.
+    pub repeats_max: u64,
     /// Items placed at once.
     pub items_max: u64,
     /// Spans in one item.
@@ -69,6 +71,7 @@ impl Default for LimitsDraft {
             words_per_second_max: default::WORDS_PER_SECOND_MAX.default,
             words_extra_max: default::WORDS_EXTRA_MAX.default,
             part_words_max: default::PART_WORDS_MAX.default,
+            repeats_max: default::REPEATS_MAX.default,
             items_max: default::ITEMS_MAX.default,
             item_spans_max: default::ITEM_SPANS_MAX.default,
             questions_max: default::QUESTIONS_MAX.default,
@@ -142,7 +145,7 @@ impl Limits {
 }
 
 /// Every limit beside its bound, so that one loop checks them all.
-fn bounded_values(draft: &LimitsDraft) -> [(Bound, u64); 21] {
+fn bounded_values(draft: &LimitsDraft) -> [(Bound, u64); 22] {
     [
         (default::KEPT_SOUND_MS_MAX, draft.kept_sound_ms_max),
         (default::PART_MS_MAX, draft.part_ms_max),
@@ -159,6 +162,7 @@ fn bounded_values(draft: &LimitsDraft) -> [(Bound, u64); 21] {
         (default::WORDS_PER_SECOND_MAX, draft.words_per_second_max),
         (default::WORDS_EXTRA_MAX, draft.words_extra_max),
         (default::PART_WORDS_MAX, draft.part_words_max),
+        (default::REPEATS_MAX, draft.repeats_max),
         (default::ITEMS_MAX, draft.items_max),
         (default::ITEM_SPANS_MAX, draft.item_spans_max),
         (default::QUESTIONS_MAX, draft.questions_max),

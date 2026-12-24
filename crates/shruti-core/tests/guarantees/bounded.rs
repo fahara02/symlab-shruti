@@ -725,13 +725,27 @@ fn one_item(spans: Vec<Span>) -> ProposedItem {
 fn items_over_their_limit_are_refused_by_name() {
     let (mut run, wish) = phrase_and_placement("items", |draft| draft.limits.items_max = 3);
     let items = (0..4).map(|index| one_item(vec![word(index)])).collect();
-    let step = run.answer(300, wish, WishAnswer::Placed(Proposal { items }));
+    let step = run.answer(
+        300,
+        wish,
+        WishAnswer::Placed(Proposal {
+            forms: Vec::new(),
+            items,
+        }),
+    );
     let why = PlacementFault::TooMany;
     assert_eq!(step.failures, vec![Failure::PlacementRefused { why }]);
     assert!(run.dictation.board().items.is_empty());
     let (mut run, wish) = phrase_and_placement("items", |draft| draft.limits.items_max = 4);
     let items = (0..4).map(|index| one_item(vec![word(index)])).collect();
-    let step = run.answer(300, wish, WishAnswer::Placed(Proposal { items }));
+    let step = run.answer(
+        300,
+        wish,
+        WishAnswer::Placed(Proposal {
+            forms: Vec::new(),
+            items,
+        }),
+    );
     assert!(step.failures.is_empty(), "at the limit is allowed");
     assert_eq!(run.dictation.board().items.len(), 4);
 }
@@ -744,7 +758,10 @@ fn spans_over_their_limit_are_refused_by_name() {
     let step = run.answer(
         300,
         wish,
-        WishAnswer::Placed(Proposal { items: vec![item] }),
+        WishAnswer::Placed(Proposal {
+            forms: Vec::new(),
+            items: vec![item],
+        }),
     );
     let why = PlacementFault::TooMany;
     assert_eq!(step.failures, vec![Failure::PlacementRefused { why }]);
@@ -753,7 +770,10 @@ fn spans_over_their_limit_are_refused_by_name() {
     let step = run.answer(
         300,
         wish,
-        WishAnswer::Placed(Proposal { items: vec![item] }),
+        WishAnswer::Placed(Proposal {
+            forms: Vec::new(),
+            items: vec![item],
+        }),
     );
     assert!(step.failures.is_empty(), "at the limit is allowed");
 }

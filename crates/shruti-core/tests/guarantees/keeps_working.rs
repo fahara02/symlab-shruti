@@ -491,6 +491,7 @@ fn step_moment(step: &Step) -> u64 {
 #[test]
 fn after_every_fault_of_the_placer_the_next_part_is_heard_and_placed_normally() {
     let bad_proposal = Proposal {
+        forms: Vec::new(),
         items: vec![ProposedItem {
             keep: None,
             place: Place::Field {

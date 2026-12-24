@@ -376,7 +376,10 @@ impl Fuzz {
                 }
             })
             .collect();
-        Proposal { items }
+        Proposal {
+            forms: Vec::new(),
+            items,
+        }
     }
 
     /// An answer: mostly of the kind the wish asks for, sometimes any kind.
@@ -1301,6 +1304,7 @@ fn answers_of_the_wrong_kind_or_to_the_wrong_wish_are_ignored_by_type() {
         text: Spoken::new("the left".to_owned()),
     };
     let placed = WishAnswer::Placed(Proposal {
+        forms: Vec::new(),
         items: vec![ProposedItem {
             keep: None,
             place: Place::NotPlaced,
@@ -1438,7 +1442,10 @@ fn hostile_placements_are_refused_by_type() {
             TimeMs(300),
             &Command::Result {
                 wish: place.id,
-                answer: WishAnswer::Placed(Proposal { items }),
+                answer: WishAnswer::Placed(Proposal {
+                    forms: Vec::new(),
+                    items,
+                }),
             },
         );
         assert_eq!(step.answer, Answer::Taken);

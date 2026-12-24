@@ -65,6 +65,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 |---|---|
 | REQ-WORD-001 | The text of every item is built by the core from its spans; a placer cannot give text. |
 | REQ-WORD-002 | A span outside its source, of a source that is gone, or of withdrawn or replaced words is refused. |
+| REQ-WORD-003 | Changes of form come only from named rules of the engine (numbers, units, by the language's settings): a placer names a rule for a span inside an item, the core computes what it writes, keeps the link to the words heard, and refuses the whole placement when the rule does not apply or the form lies outside its item or over another. |
 
 ## 9 The user's text is the user's
 | Id | Requirement |
@@ -85,6 +86,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-DOUBT-007 | An item that holds, stands directly beside or jumps over words of an open question names that question and is shown "to confirm" until it is answered; no item's text lacks a disputed word without saying so. A dispute answered by the person no longer keeps the phrase's words in doubt; one that could not be asked does. |
 | REQ-DOUBT-008 | Words chosen in answer to a question keep the place of the words they replace, also for words only the second hearing had; the core reads the dictation in spoken order with them in it. |
 | REQ-DOUBT-009 | A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole. |
+| REQ-DOUBT-010 | An answer that is nothing but a phrase the language lists as invented over silence, or that repeats one run of words more than `repeats_max` times in a row, is refused, and the next recogniser is asked. |
 | REQ-DOUBT-006 | Decisive words and word lists belong to a language; a hearing wish carries its own language's list only. |
 
 ## 11 Bounded

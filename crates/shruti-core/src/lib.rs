@@ -84,6 +84,7 @@ pub use model::answer::{Proposal, ProposedItem, WishAnswer, WishFailed};
 pub use model::command::{Command, Focus, Frame};
 pub use model::defaults;
 pub use model::event::{Event, EventKind};
+pub use model::form::{Form, ProposedForm, Rule};
 pub use model::item::{Certainty, Change, Item, Owner, Place, Placement};
 pub use model::language::{LanguageDraft, normal_form};
 pub use model::layout::{FieldDraft, FieldId, FieldShape, Layout, LayoutDraft};

@@ -299,6 +299,7 @@ fn a_placement_that_drops_words_is_taken_and_reports_their_exact_number() {
     let mut run = Run::new("drop", |_| {});
     run.say(0, "one two three four five");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 1, 3)])],
     });
     assert_eq!(step.answer, Answer::Taken);
@@ -319,7 +320,10 @@ fn every_count_of_dropped_words_is_reported_exactly() {
         } else {
             vec![notes(vec![span(0, 0, kept)])]
         };
-        let step = run.place(Proposal { items });
+        let step = run.place(Proposal {
+            forms: Vec::new(),
+            items,
+        });
         let dropped = 6 - kept;
         let expected = if dropped == 0 { None } else { Some(dropped) };
         assert_eq!(not_covered(&step), expected, "kept {kept}");
@@ -335,6 +339,7 @@ fn a_placement_that_forgets_a_whole_phrase_reports_all_its_words() {
     run.place_all();
     run.say(1, "second phrase of five words");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3)])],
     });
     assert_eq!(not_covered(&step), Some(5));
@@ -350,6 +355,7 @@ fn a_placement_that_drops_an_items_words_puts_them_back_to_not_placed() {
     assert_eq!(run.tally().in_fields, 4);
     run.say(1, "e f");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 1)]), notes(vec![span(1, 0, 2)])],
     });
     assert_eq!(not_covered(&step), Some(3));
@@ -366,6 +372,7 @@ fn a_placement_that_doubles_a_word_in_one_item_is_refused_and_changes_nothing() 
     run.say(1, "more words");
     let board_before = run.dictation.board().clone();
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(vec![span(0, 0, 2), span(0, 1, 3)]),
             notes(vec![span(1, 0, 2)]),
@@ -383,6 +390,7 @@ fn a_placement_that_overlaps_words_of_two_items_is_refused() {
     let mut run = Run::new("overlap", |_| {});
     run.say(0, "a b c d e");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3)]), notes(vec![span(0, 2, 5)])],
     });
     assert_eq!(refusal(&step), Some(PlacementFault::WordTwice));
@@ -402,11 +410,13 @@ fn a_placement_that_repeats_the_same_span_or_the_same_item_is_refused() {
     run.say(0, "a b c");
     let twice = notes(vec![span(0, 0, 3)]);
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![twice.clone(), twice],
     });
     assert_eq!(refusal(&step), Some(PlacementFault::WordTwice));
     run.say(1, "d");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(vec![span(0, 0, 3), span(0, 0, 3)]),
             notes(vec![span(1, 0, 1)]),
@@ -423,7 +433,10 @@ fn a_placement_that_doubles_a_word_in_its_last_item_only_is_refused_as_a_whole()
     run.say(0, "a b c d e f g h");
     let mut items: Vec<ProposedItem> = (0..8).map(|w| notes(vec![span(0, w, w + 1)])).collect();
     items.push(notes(vec![span(0, 7, 8)]));
-    let step = run.place(Proposal { items });
+    let step = run.place(Proposal {
+        forms: Vec::new(),
+        items,
+    });
     assert_eq!(refusal(&step), Some(PlacementFault::WordTwice));
     assert!(run.dictation.board().items.is_empty());
 }
@@ -435,6 +448,7 @@ fn a_placement_that_swaps_words_keeps_each_word_once() {
     run.say(0, "one two three");
     run.say(1, "four five");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(vec![span(1, 1, 2), span(0, 2, 3), span(0, 0, 1)]),
             notes(vec![span(1, 0, 1), span(0, 1, 2)]),
@@ -458,6 +472,7 @@ fn a_placement_that_swaps_words_keeps_each_word_once() {
     let mut second = notes(vec![span(1, 1, 2), span(0, 2, 3), span(0, 0, 1)]);
     second.keep = Some(ids[1]);
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![first, second],
     });
     assert!(placed(&step));
@@ -484,6 +499,7 @@ fn words_heard_after_the_placement_was_asked_are_not_counted_as_dropped() {
     run.say(0, "a b c");
     run.say(1, "d e");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3)])],
     });
     assert_eq!(not_covered(&step), None, "part 1 came after the wish");
@@ -494,6 +510,7 @@ fn words_heard_after_the_placement_was_asked_are_not_counted_as_dropped() {
     );
     assert!(run.place.is_some(), "and a new placement is asked for them");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3)])],
     });
     assert_eq!(not_covered(&step), Some(2));
@@ -505,6 +522,7 @@ fn after_two_refusals_in_a_row_the_core_shows_the_left_out_words_itself() {
     let mut run = Run::new("left not placed", |_| {});
     run.say(0, "a b c");
     let doubled = Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 2)]), notes(vec![span(0, 1, 3)])],
     };
     let first = run.place(doubled.clone());
@@ -558,6 +576,7 @@ fn not_placed_items_are_counted_apart_from_fields() {
     let mut shown = notes(vec![span(0, 2, 4)]);
     shown.place = Place::NotPlaced;
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 2)]), shown],
     });
     let tally = run.tally();
@@ -575,6 +594,7 @@ fn undo_withdraws_its_words_and_returns_other_phrases_words_to_not_placed() {
     run.place_all();
     run.say(1, "d e");
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3), span(1, 0, 2)])],
     });
     assert_eq!(run.tally().in_fields, 5);

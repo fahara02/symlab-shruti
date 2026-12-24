@@ -76,7 +76,7 @@ pub fn tally(board: &Board) -> Result<Tally, InternalFault> {
 
 /// Checks that an item's text is its spans' words and that the engine's items hold live words.
 fn check_item(board: &Board, item: &Item) -> Result<(), InternalFault> {
-    let text = board.sources.text_of(&item.spans);
+    let text = board.sources.text_with_forms(&item.spans, &item.forms);
     ensure(
         text.as_deref() == Some(item.text.as_str()),
         "item-text-from-spans",

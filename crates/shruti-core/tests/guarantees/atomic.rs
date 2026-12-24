@@ -107,7 +107,10 @@ fn item(place: Place, spans: Vec<Span>) -> ProposedItem {
 }
 
 fn placed(dictation: &mut Dictation, at: u64, wish: WishId, items: Vec<ProposedItem>) -> Step {
-    let answer = WishAnswer::Placed(Proposal { items });
+    let answer = WishAnswer::Placed(Proposal {
+        forms: Vec::new(),
+        items,
+    });
     dictation.step(TimeMs(at), &Command::Result { wish, answer })
 }
 
@@ -930,6 +933,7 @@ fn journal_with_a_word_twice() -> Vec<Event> {
         certainty: Certainty::Certain,
         spans: vec![span(0, 1, 2)],
         text: Spoken::new("left".to_owned()),
+        forms: Vec::new(),
         disputes: Vec::new(),
     };
     events.push(Event {

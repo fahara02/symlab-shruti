@@ -4,6 +4,7 @@
 use crate::base::spoken::Spoken;
 use crate::base::units::{ItemId, QuestionId, Revision};
 use crate::encoding::writer::{Encode, Encoder};
+use crate::model::form::Form;
 use crate::model::layout::FieldId;
 use crate::model::words::Span;
 
@@ -57,6 +58,8 @@ pub struct Item {
     /// Open questions whose words it holds or stands directly beside. Set by the core, never
     /// by a placer; while one is open the item is shown to confirm (guarantee 10).
     pub disputes: Vec<QuestionId>,
+    /// Words written by a named rule of the engine; the text holds what the rule wrote.
+    pub forms: Vec<Form>,
 }
 
 /// One change of a placement.
@@ -119,6 +122,7 @@ impl Encode for Item {
         out.list(&self.spans);
         self.text.encode(out);
         out.list(&self.disputes);
+        out.list(&self.forms);
     }
 }
 

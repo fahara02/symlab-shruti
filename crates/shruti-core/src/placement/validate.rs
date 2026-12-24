@@ -10,8 +10,10 @@ use crate::model::item::{Certainty, Item, Owner, Place};
 use crate::model::layout::{FieldShape, Layout};
 use crate::model::limits::LimitsDraft;
 use crate::model::outcome::PlacementFault;
+use crate::model::settings::Settings;
 use crate::model::words::{Source, Span};
 use crate::placement::board::{Board, WordKey};
+use crate::placement::forms::apply_forms;
 use crate::placement::sources::{SourceText, WordState};
 
 /// What a placement is checked against.
@@ -23,6 +25,8 @@ pub struct PlaceContext<'a> {
     pub limits: &'a LimitsDraft,
     /// The sources that existed when the placement was asked for.
     pub known: &'a BTreeSet<Source>,
+    /// The settings, for the languages the rules of form read.
+    pub settings: &'a Settings,
 }
 
 /// A placement that passed: the engine's new items, and how many words it left uncovered.
@@ -73,6 +77,7 @@ pub fn validate(
         items.push(build_item(board, proposed, id)?);
     }
     check_decisive_kept_whole(board, &seen, (proposal, context.layout))?;
+    apply_forms(board, proposal, (&mut items, context.settings))?;
     let uncovered = count_uncovered(board, &seen, context.known);
     Ok(Validated { items, uncovered })
 }
@@ -221,6 +226,7 @@ fn build_item(board: &Board, proposed: &ProposedItem, id: ItemId) -> Result<Item
         spans: proposed.spans.clone(),
         text: Spoken::new(text),
         disputes,
+        forms: Vec::new(),
     })
 }
 

@@ -224,7 +224,10 @@ fn a_placement_that_keeps_the_persons_item_is_refused() {
     let (mut run, id) = edited_scene("keep");
     let mut item = notes(vec![span(1, 0, 2)]);
     item.keep = Some(id);
-    let step = run.place(Proposal { items: vec![item] });
+    let step = run.place(Proposal {
+        forms: Vec::new(),
+        items: vec![item],
+    });
     assert_eq!(refusal(&step), Some(PlacementFault::PersonsItem));
     assert!(!placed(&step));
 }
@@ -239,7 +242,10 @@ fn a_placement_that_moves_the_persons_item_to_another_field_is_refused() {
         field: FieldId("summary".to_owned()),
         row: 0,
     };
-    let step = run.place(Proposal { items: vec![item] });
+    let step = run.place(Proposal {
+        forms: Vec::new(),
+        items: vec![item],
+    });
     assert_eq!(refusal(&step), Some(PlacementFault::PersonsItem));
 }
 
@@ -249,6 +255,7 @@ fn a_placement_that_covers_the_persons_words_is_refused() {
     for covering in [span(0, 0, 3), span(0, 2, 3), span(0, 1, 2)] {
         let (mut run, _) = edited_scene("cover");
         let step = run.place(Proposal {
+            forms: Vec::new(),
             items: vec![notes(vec![span(1, 0, 2)]), notes(vec![covering])],
         });
         assert_eq!(
@@ -284,6 +291,7 @@ fn an_item_spanning_two_phrases_stays_whole_when_one_is_undone() {
     run.place_all();
     run.say(1, "c d");
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 2), span(1, 0, 2)])],
     });
     let id = run.edit_first();
@@ -405,6 +413,7 @@ fn an_undo_names_the_persons_items_and_leaves_them_alone() {
     let mut run = Run::new("undo names", |_| {});
     run.say(0, "a b c d");
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 2)]), notes(vec![span(0, 2, 4)])],
     });
     let ids: Vec<ItemId> = run.dictation.board().items.iter().map(|i| i.id).collect();
@@ -459,6 +468,7 @@ fn typed_answer_text_is_the_persons_and_never_placed() {
     let typed = Source::Amendment(AmendmentNo(0));
     assert!(run.dictation.board().sources.get(typed).unwrap().persons);
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![Span {
             source: typed,
             words: WordRange { start: 0, end: 3 },
@@ -481,6 +491,7 @@ fn typed_answer_text_is_the_persons_and_never_placed() {
     let step = run.answer_place(
         wish.id,
         Proposal {
+            forms: Vec::new(),
             items: vec![notes(vec![Span {
                 source: typed,
                 words: WordRange { start: 1, end: 2 },

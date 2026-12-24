@@ -36,7 +36,10 @@ pub fn assemble(routed: &[Routed<'_>], board: &Board) -> Proposal {
             .and_then(|first| keepable.remove(&(item.place.clone(), *first)));
     }
     items.retain(|item| !item.spans.is_empty());
-    Proposal { items }
+    Proposal {
+        forms: Vec::new(),
+        items,
+    }
 }
 
 /// Spans of words in spoken order: one span for each run of one source.

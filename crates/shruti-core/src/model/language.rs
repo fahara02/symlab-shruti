@@ -24,6 +24,18 @@ pub struct LanguageDraft {
     pub digits_are_decisive: bool,
     /// Share of foreign letters above which an answer is refused, in thousandths.
     pub foreign_share_permille: u16,
+    /// Phrases recognisers are known to write over silence or noise, such as "thank you for
+    /// watching". An answer that is nothing but one of them is refused.
+    pub phantoms: Vec<String>,
+    /// Number words and their values, for the rule that writes spoken numbers as digits:
+    /// units and teens (`("eighteen", 18)`), tens (`("twenty", 20)`), and scales (`("hundred",
+    /// 100)`, `("thousand", 1000)`), which multiply what stands before them.
+    pub number_words: Vec<(String, u64)>,
+    /// Words that may stand inside a spoken number and add nothing, such as "and".
+    pub number_joiners: Vec<String>,
+    /// Unit words and how a unit is written, for the rule that writes units: `("millimetres",
+    /// "mm")`.
+    pub units: Vec<(String, String)>,
     /// Groups of words that mean the same when two hearings are compared, such as
     /// `["18", "eighteen"]` or `["l", "left"]`: a difference within a group raises no question.
     pub equivalents: Vec<Vec<String>>,
@@ -53,45 +65,41 @@ pub struct Language {
     digits_are_decisive: bool,
     foreign_share: Permille,
     same: BTreeMap<String, String>,
+    phantoms: BTreeSet<String>,
+    numbers: BTreeMap<String, u64>,
+    joiners: BTreeSet<String>,
+    units: BTreeMap<String, String>,
 }
 
 impl Language {
     /// Checks one language; problems go into `problems`.
     pub(crate) fn check(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) -> Language {
-        if !name_is_valid(&draft.code) {
-            problems.push(SettingsProblem::BadName {
-                what: "language code",
-            });
-        }
-        if draft.scripts.is_empty() {
-            problems.push(SettingsProblem::Missing {
-                what: "scripts of a language",
-            });
-        }
-        check_list_length("word list", draft.words.len(), problems);
-        check_list_length("decisive words", draft.decisive.len(), problems);
-        let equivalent_words: usize = draft.equivalents.iter().map(Vec::len).sum();
-        check_list_length("equivalent words", equivalent_words, problems);
-        let foreign_share = Permille::new(draft.foreign_share_permille).unwrap_or_default();
-        if !FOREIGN_SHARE_PERMILLE.allows(u64::from(draft.foreign_share_permille)) {
-            let value = u64::from(draft.foreign_share_permille);
-            problems.push(SettingsProblem::OutOfRange {
-                name: FOREIGN_SHARE_PERMILLE.name,
-                value,
-            });
-        }
+        check_draft(draft, problems);
+        let normal = |words: &[String]| words.iter().map(|word| normal_form(word)).collect();
         let language = Language {
             code: draft.code.clone(),
             scripts: draft.scripts.iter().copied().collect(),
             words: draft.words.clone().into(),
-            decisive: draft
-                .decisive
-                .iter()
-                .map(|word| normal_form(word))
-                .collect(),
+            decisive: normal(&draft.decisive),
             digits_are_decisive: draft.digits_are_decisive,
-            foreign_share,
+            foreign_share: Permille::new(draft.foreign_share_permille).unwrap_or_default(),
             same: equivalence_map(&draft.equivalents),
+            phantoms: draft
+                .phantoms
+                .iter()
+                .map(|phrase| normal_phrase(phrase))
+                .collect(),
+            numbers: draft
+                .number_words
+                .iter()
+                .map(|(word, value)| (normal_form(word), *value))
+                .collect(),
+            joiners: normal(&draft.number_joiners),
+            units: draft
+                .units
+                .iter()
+                .map(|(word, written)| (normal_form(word), written.clone()))
+                .collect(),
         };
         language.check_equivalents(&draft.equivalents, problems);
         language
@@ -147,12 +155,45 @@ impl Language {
         self.same.get(&normal).cloned().unwrap_or(normal)
     }
 
+    /// The value of a number word, if it is one.
+    #[must_use]
+    pub fn number_value(&self, word: &str) -> Option<u64> {
+        self.numbers.get(&normal_form(word)).copied()
+    }
+
+    /// True when the word may stand inside a spoken number and adds nothing.
+    #[must_use]
+    pub fn is_number_joiner(&self, word: &str) -> bool {
+        self.joiners.contains(&normal_form(word))
+    }
+
+    /// How a unit word is written, if it is one.
+    #[must_use]
+    pub fn unit(&self, word: &str) -> Option<&str> {
+        self.units.get(&normal_form(word)).map(String::as_str)
+    }
+
+    /// True when a whole answer is one of the phrases recognisers invent over silence.
+    #[must_use]
+    pub fn is_phantom(&self, text: &str) -> bool {
+        !self.phantoms.is_empty() && self.phantoms.contains(&normal_phrase(text))
+    }
+
     /// True when a change of this word changes the meaning.
     #[must_use]
     pub fn is_decisive(&self, word: &str) -> bool {
         let has_digit = word.chars().any(|letter| letter.is_numeric());
         (self.digits_are_decisive && has_digit) || self.decisive.contains(&normal_form(word))
     }
+}
+
+/// A phrase in normal form: its words' normal forms joined by one space.
+fn normal_phrase(text: &str) -> String {
+    let words = text
+        .split_whitespace()
+        .map(normal_form)
+        .filter(|word| !word.is_empty());
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// Each word of every group mapped to its group's first word, all in normal form.
@@ -184,6 +225,32 @@ pub(crate) fn name_is_valid(name: &str) -> bool {
     length > 0 && length <= NAME_CHARS_MAX.default
 }
 
+/// Every problem of a language's own lists, reported at once.
+fn check_draft(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) {
+    if !name_is_valid(&draft.code) {
+        problems.push(SettingsProblem::BadName {
+            what: "language code",
+        });
+    }
+    if draft.scripts.is_empty() {
+        problems.push(SettingsProblem::Missing {
+            what: "scripts of a language",
+        });
+    }
+    check_list_length("word list", draft.words.len(), problems);
+    check_list_length("decisive words", draft.decisive.len(), problems);
+    check_list_length("phantoms", draft.phantoms.len(), problems);
+    check_list_length("number words", draft.number_words.len(), problems);
+    check_list_length("units", draft.units.len(), problems);
+    let equivalent_words: usize = draft.equivalents.iter().map(Vec::len).sum();
+    check_list_length("equivalent words", equivalent_words, problems);
+    if !FOREIGN_SHARE_PERMILLE.allows(u64::from(draft.foreign_share_permille)) {
+        let value = u64::from(draft.foreign_share_permille);
+        let name = FOREIGN_SHARE_PERMILLE.name;
+        problems.push(SettingsProblem::OutOfRange { name, value });
+    }
+}
+
 /// Reports a list longer than a word list may be.
 fn check_list_length(what: &'static str, length: usize, problems: &mut Vec<SettingsProblem>) {
     let length = u64::try_from(length).unwrap_or(u64::MAX);
@@ -209,5 +276,19 @@ impl Encode for Language {
             .map(|(word, first)| format!("{word}={first}"))
             .collect();
         out.list(&pairs);
+        out.list(&self.phantoms.iter().cloned().collect::<Vec<_>>());
+        let numbers: Vec<String> = self
+            .numbers
+            .iter()
+            .map(|(word, value)| format!("{word}={value}"))
+            .collect();
+        out.list(&numbers);
+        out.list(&self.joiners.iter().cloned().collect::<Vec<_>>());
+        let units: Vec<String> = self
+            .units
+            .iter()
+            .map(|(word, written)| format!("{word}={written}"))
+            .collect();
+        out.list(&units);
     }
 }

@@ -52,7 +52,10 @@ pub fn anchor(board: &Board, values: &[Value]) -> Anchored {
     items.extend(leftovers(&words, &used));
     items.retain(|item| !item.spans.is_empty());
     Anchored {
-        proposal: Proposal { items },
+        proposal: Proposal {
+            forms: Vec::new(),
+            items,
+        },
         dropped,
     }
 }

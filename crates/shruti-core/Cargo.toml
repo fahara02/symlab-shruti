@@ -64,5 +64,9 @@ path = "tests/guarantees/same_in_same_out.rs"
 name = "disputed_words"
 path = "tests/guarantees/disputed_words.rs"
 
+[[test]]
+name = "named_forms"
+path = "tests/guarantees/named_forms.rs"
+
 [lints]
 workspace = true

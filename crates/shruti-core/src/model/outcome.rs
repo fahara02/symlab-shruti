@@ -80,6 +80,10 @@ pub enum AnswerFault {
     ForeignScript,
     /// Control characters other than white space.
     ControlCharacters,
+    /// A phrase recognisers are known to invent over silence, and nothing else.
+    Phantom,
+    /// One run of words following itself more often than a person says it: a decoding loop.
+    Repeats,
 }
 
 /// Why a placement was refused as a whole.
@@ -99,6 +103,11 @@ pub enum PlacementFault {
     SourceGone,
     /// A word in two items.
     WordTwice,
+    /// A form outside its item's words, overlapping another, or for an item that does not exist.
+    FormOutsideItem,
+    /// A rule that does not apply to the words it was asked for, such as a number rule for
+    /// "left".
+    RuleDoesNotApply,
     /// A decisive word (a side, a negation, a number) apart from the word after it: in another
     /// item, or left out.
     SplitsDecisive,
@@ -180,6 +189,8 @@ impl crate::encoding::writer::Encode for PlacementFault {
             PlacementFault::PersonsItem => 11,
             PlacementFault::KeptTwice => 12,
             PlacementFault::TooMany => 13,
+            PlacementFault::FormOutsideItem => 14,
+            PlacementFault::RuleDoesNotApply => 15,
         });
     }
 }

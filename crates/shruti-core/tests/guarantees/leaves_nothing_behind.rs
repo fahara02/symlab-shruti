@@ -193,6 +193,7 @@ fn debug_of_heard_text_clips_and_frames_shows_lengths_only() {
         certainty: Certainty::Certain,
         spans: vec![],
         text: spoken.clone(),
+        forms: Vec::new(),
         disputes: Vec::new(),
     };
     let answer = WishAnswer::Heard {

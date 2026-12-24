@@ -5,6 +5,7 @@ pub mod answer;
 pub mod command;
 pub mod defaults;
 pub mod event;
+pub mod form;
 pub mod item;
 pub mod language;
 pub mod layout;

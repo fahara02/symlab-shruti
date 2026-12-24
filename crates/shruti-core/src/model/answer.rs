@@ -3,6 +3,7 @@
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{ItemId, Permille};
+use crate::model::form::ProposedForm;
 use crate::model::item::{Certainty, Place};
 use crate::model::words::Span;
 
@@ -35,6 +36,9 @@ pub struct ProposedItem {
 pub struct Proposal {
     /// The items.
     pub items: Vec<ProposedItem>,
+    /// Rules of the engine to write some of their words another way; the core computes what
+    /// they write.
+    pub forms: Vec<ProposedForm>,
 }
 
 /// The answer to a wish.

@@ -78,6 +78,7 @@ impl Board {
             spans,
             text: Spoken::new(text),
             disputes,
+            forms: Vec::new(),
         }
     }
 }

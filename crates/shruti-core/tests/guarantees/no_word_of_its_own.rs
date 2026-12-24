@@ -239,7 +239,10 @@ fn a_proposed_item_has_spans_and_no_text() {
         certainty: Certainty::Certain,
         spans: vec![span(0, 0, 1)],
     };
-    let proposal = Proposal { items: vec![item] };
+    let proposal = Proposal {
+        forms: Vec::new(),
+        items: vec![item],
+    };
     assert_eq!(proposal.items.len(), 1);
 }
 
@@ -249,6 +252,7 @@ fn item_text_is_the_heard_words_joined_by_one_space() {
     let mut run = Run::new("joined", |_| {});
     run.say(0, "  the  left\tdoor,   is FINE \n");
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 5)])],
     });
     assert_eq!(run.texts(), ["the left door, is FINE"]);
@@ -263,6 +267,7 @@ fn a_placer_that_turns_left_into_right_can_only_point_at_a_heard_right() {
     // word may stand apart from the word after it only in a field that holds it alone.
     let mut side = notes(vec![span(0, 5, 6), span(0, 2, 3)]);
     let split = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![side.clone()],
     });
     assert_eq!(
@@ -274,12 +279,16 @@ fn a_placer_that_turns_left_into_right_can_only_point_at_a_heard_right() {
         field: FieldId("side".to_owned()),
         row: 0,
     };
-    let step = run.place(Proposal { items: vec![side] });
+    let step = run.place(Proposal {
+        forms: Vec::new(),
+        items: vec![side],
+    });
     assert!(placed(&step));
     assert_eq!(run.texts(), ["right door"]);
     run.say(1, "the left door");
     // In a phrase without "right" there is nothing to point at: past the end is refused.
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(1, 3, 4)])],
     });
     assert_eq!(refusal(&step), Some(PlacementFault::SpanOutOfRange));
@@ -300,13 +309,17 @@ fn a_kept_item_gets_its_text_rebuilt_from_its_new_spans() {
     let mut run = Run::new("kept", |_| {});
     run.say(0, "one two three");
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 1)])],
     });
     let id = run.dictation.board().items.iter().next().unwrap().id;
     run.say(1, "four five");
     let mut item = notes(vec![span(1, 1, 2), span(0, 1, 3)]);
     item.keep = Some(id);
-    let step = run.place(Proposal { items: vec![item] });
+    let step = run.place(Proposal {
+        forms: Vec::new(),
+        items: vec![item],
+    });
     assert!(placed(&step));
     assert_eq!(
         run.dictation.board().items.get(id).unwrap().text.as_str(),
@@ -334,6 +347,7 @@ fn spans_outside_their_source_are_refused() {
         let mut run = Run::new("outside", |_| {});
         run.say(0, "left door rust");
         let step = run.place(Proposal {
+            forms: Vec::new(),
             items: vec![notes(vec![span(0, 0, 1)]), notes(vec![bad])],
         });
         assert_eq!(refusal(&step), Some(why), "{bad:?}");
@@ -347,6 +361,7 @@ fn an_item_without_spans_is_refused() {
     let mut run = Run::new("no spans", |_| {});
     run.say(0, "left door");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![])],
     });
     assert_eq!(refusal(&step), Some(PlacementFault::EmptySpan));
@@ -377,6 +392,7 @@ fn spans_of_sources_that_never_were_are_refused() {
         let mut run = Run::new("unknown source", |_| {});
         run.say(0, "left door");
         let step = run.place(Proposal {
+            forms: Vec::new(),
             items: vec![notes(vec![span(0, 0, 2), bad])],
         });
         assert_eq!(refusal(&step), Some(PlacementFault::SourceGone), "{bad:?}");
@@ -397,6 +413,7 @@ fn spans_of_withdrawn_words_are_refused() {
             part: Some(PartNo(1)),
         });
         let step = run.place(Proposal {
+            forms: Vec::new(),
             items: vec![notes(vec![span(0, 0, 2)]), notes(vec![bad])],
         });
         assert_eq!(refusal(&step), Some(PlacementFault::SourceGone), "{bad:?}");
@@ -422,6 +439,7 @@ fn answered_right() -> Run {
 fn spans_of_replaced_words_are_refused_and_the_chosen_words_are_the_second_hearings() {
     let mut run = answered_right();
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3)])],
     });
     assert_eq!(refusal(&step), Some(PlacementFault::SourceGone));
@@ -431,6 +449,7 @@ fn spans_of_replaced_words_are_refused_and_the_chosen_words_are_the_second_heari
         words: WordRange { start: 0, end: 1 },
     };
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 1), amendment, span(0, 2, 3)])],
     });
     assert!(placed(&step));
@@ -447,6 +466,7 @@ fn words_waiting_in_a_question_are_placed_as_heard_and_the_item_says_so() {
     let mut run = Run::new("question words", |draft| draft.second_hearing = true);
     run.say_twice(0, "the left door", "the right door");
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(0, 0, 3)])],
     });
     assert!(placed(&step));
@@ -486,7 +506,10 @@ fn random_proposal(rng: &mut Rng, board: &Board) -> Proposal {
         }
         items.push(notes(spans));
     }
-    Proposal { items }
+    Proposal {
+        forms: Vec::new(),
+        items,
+    }
 }
 
 // covers: REQ-WORD-001, REQ-WORD-002

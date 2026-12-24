@@ -3,7 +3,7 @@
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{SampleRate, Samples};
-use crate::model::language::Language;
+use crate::model::language::{Language, normal_form};
 use crate::model::limits::LimitsDraft;
 use crate::model::outcome::AnswerFault;
 use crate::model::words::word_count;
@@ -39,7 +39,42 @@ pub fn check_answer(text: &Spoken, context: AnswerContext<'_>) -> Result<(), Ans
     if is_foreign(text.as_str(), context.language) {
         return Err(AnswerFault::ForeignScript);
     }
+    check_invented(text.as_str(), context)
+}
+
+/// Longest run of words checked for looping; longer loops are rare and cost more to find.
+const LOOP_WORDS_MAX: usize = 4;
+
+/// Refuses text a recogniser invented rather than heard: a known phantom phrase alone, or a
+/// run of words that follows itself more often than people speak.
+fn check_invented(text: &str, context: AnswerContext<'_>) -> Result<(), AnswerFault> {
+    if context.language.is_phantom(text) {
+        return Err(AnswerFault::Phantom);
+    }
+    let words: Vec<String> = text.split_whitespace().map(normal_form).collect();
+    let limit = usize::try_from(context.limits.repeats_max).unwrap_or(usize::MAX);
+    if (1..=LOOP_WORDS_MAX).any(|size| loops(&words, size, limit)) {
+        return Err(AnswerFault::Repeats);
+    }
     Ok(())
+}
+
+/// True when some run of `size` words follows itself more than `limit` times in a row.
+fn loops(words: &[String], size: usize, limit: usize) -> bool {
+    let mut start: usize = 0;
+    while let Some(run) = words.get(start..start.saturating_add(size)) {
+        let mut count: usize = 1;
+        let mut next = start.saturating_add(size);
+        while words.get(next..next.saturating_add(size)) == Some(run) {
+            count = count.saturating_add(1);
+            next = next.saturating_add(size);
+        }
+        if count > limit {
+            return true;
+        }
+        start = start.saturating_add(1);
+    }
+    false
 }
 
 /// The most words the part's sound can hold.
@@ -66,4 +101,22 @@ fn is_foreign(text: &str, language: &Language) -> bool {
         }
     }
     language.foreign_share().is_exceeded_by(foreign, letters)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loops;
+
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    // covers: REQ-DOUBT-010
+    #[test]
+    fn a_decoding_loop_is_found_and_speech_is_not() {
+        assert!(loops(&words("the the the the the"), 1, 4));
+        assert!(loops(&words("a b a b a b a b a b"), 2, 4));
+        assert!(!loops(&words("no no water"), 1, 4));
+        assert!(!loops(&words("left side then right side"), 2, 4));
+    }
 }

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{AmendmentNo, PartNo};
-use crate::model::words::{Source, WordRange, words_of};
+use crate::model::form::Form;
+use crate::model::words::{Source, Span, WordRange, words_of};
 
 /// What became of a heard word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub struct SourceText {
     pub words: Vec<Spoken>,
     /// What became of each.
     pub states: Vec<WordState>,
+    /// The code of the source's language, once known.
+    pub language: String,
     /// Which words are decisive in the source's language: a decisive word stays in one item
     /// with the word after it.
     pub decisive: Vec<bool>,
@@ -53,6 +56,7 @@ impl SourceText {
             words,
             states,
             decisive,
+            language: String::new(),
             doubtful,
             persons,
             answers: None,
@@ -166,6 +170,30 @@ impl Sources {
             let start = usize::try_from(span.words.start).ok()?;
             let end = usize::try_from(span.words.end).ok()?;
             pieces.extend(text.words.get(start..end)?.iter().map(Spoken::as_str));
+        }
+        Some(pieces.join(" "))
+    }
+
+    /// The text of spans with forms: each form's words replaced by what its rule wrote, the rest
+    /// as heard; `None` when a span points past its source.
+    #[must_use]
+    pub fn text_with_forms(&self, spans: &[Span], forms: &[Form]) -> Option<String> {
+        let mut pieces: Vec<&str> = Vec::new();
+        for span in spans {
+            let text = self.texts.get(&span.source)?;
+            let mut word = span.words.start;
+            while word < span.words.end {
+                let form = forms
+                    .iter()
+                    .find(|form| form.span.source == span.source && form.span.words.start == word);
+                if let Some(form) = form {
+                    pieces.push(form.written.as_str());
+                    word = form.span.words.end.max(word.saturating_add(1));
+                    continue;
+                }
+                pieces.push(text.words.get(usize::try_from(word).ok()?)?.as_str());
+                word = word.saturating_add(1);
+            }
         }
         Some(pieces.join(" "))
     }

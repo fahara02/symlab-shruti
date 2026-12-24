@@ -270,6 +270,7 @@ fn items_of(part: u32, items: &[&[(u32, u32)]]) -> Proposal {
         notes(spans.collect())
     });
     Proposal {
+        forms: Vec::new(),
         items: items.collect(),
     }
 }
@@ -589,6 +590,7 @@ fn a_placement_asked_before_a_phrase_still_names_the_phrases_question() {
     );
     let question = run.question();
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(vec![span(0, 0, 2)]),
             notes(vec![span(1, 0, 2)]),
@@ -729,6 +731,7 @@ fn answering_one_of_two_questions_leaves_the_other_named() {
     let mut run = Run::twice("one of two");
     run.say_twice(0, first, second);
     run.place_taken(Proposal {
+        forms: Vec::new(),
         items: vec![
             in_field("side", &[(0, 1)]),
             in_field("notes", &[(1, 5)]),
@@ -1171,6 +1174,7 @@ fn a_placement_failed_refused_or_timed_out_before_stop_is_asked_again_at_stop() 
             }
             "refused" => {
                 let bad = Proposal {
+                    forms: Vec::new(),
                     items: vec![ProposedItem {
                         place: Place::Field {
                             field: FieldId("nowhere".to_owned()),
@@ -1336,6 +1340,7 @@ fn words_chosen_in_an_answer_keep_their_decisive_word_with_the_next() {
     assert_eq!(text.decisive, [true, false]);
     assert!(text.binds_next(0) && !text.binds_next(1));
     let split = Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(vec![amendment_span(0, 0, 1)]),
             notes(vec![amendment_span(0, 1, 2)]),
@@ -1352,6 +1357,7 @@ fn words_chosen_in_an_answer_keep_their_decisive_word_with_the_next() {
     );
     run.say_twice(1, "more", "more");
     run.place_taken(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![amendment_span(0, 0, 2)])],
     });
     assert_eq!(run.items()[0].text.as_str(), "15 cm");
@@ -1464,7 +1470,10 @@ fn a_field_that_holds_a_decisive_word_alone_may_take_it_apart_from_the_next() {
                 .holds_alone(&FieldId("side".to_owned()))
         );
         run.say(0, text);
-        let step = run.place(Proposal { items });
+        let step = run.place(Proposal {
+            forms: Vec::new(),
+            items,
+        });
         assert_eq!(
             !refused_for(&step, PlacementFault::SplitsDecisive),
             taken,
@@ -1510,6 +1519,7 @@ fn a_refused_placement_is_asked_again_once_with_its_reason() {
         items: vec![run.items()[0].id],
     });
     let step = run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(vec![span(9, 0, 1)])],
     });
     assert!(refused_for(&step, PlacementFault::SourceGone));
@@ -1755,7 +1765,10 @@ fn random_proposal(board: &Board, rng: &mut Rng) -> Proposal {
             spans,
         });
     }
-    Proposal { items }
+    Proposal {
+        forms: Vec::new(),
+        items,
+    }
 }
 
 /// A second hearing of `first`: sides and numbers swapped, negations dropped or added.

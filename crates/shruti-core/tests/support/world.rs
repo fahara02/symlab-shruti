@@ -480,7 +480,10 @@ impl World {
                 }
             }
         }
-        Proposal { items }
+        Proposal {
+            forms: Vec::new(),
+            items,
+        }
     }
 
     /// A placement with one fault in it.

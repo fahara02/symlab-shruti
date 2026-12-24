@@ -155,6 +155,15 @@ pub const WORDS_EXTRA_MAX: Bound = Bound {
     max: 100,
 };
 
+/// Times one run of words may follow itself in an answer. Recognisers that loop write the same
+/// words again and again; people rarely say one thing more than four times in a row.
+pub const REPEATS_MAX: Bound = Bound {
+    name: "repeats_max",
+    default: 4,
+    min: 2,
+    max: 100,
+};
+
 /// Words in one part, whatever its length; bounds every comparison of two hearings.
 pub const PART_WORDS_MAX: Bound = Bound {
     name: "part_words_max",

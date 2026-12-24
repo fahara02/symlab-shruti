@@ -215,10 +215,12 @@ impl Stepper<'_> {
     /// Checks a placement and, when it passes, emits its changes.
     fn take_placement(&mut self, proposal: &Proposal, known: &BTreeSet<Source>) {
         let (layout, limits) = (self.settings.layout(), self.settings.limits());
+        let settings = &*self.settings;
         let context = PlaceContext {
             layout,
             limits,
             known,
+            settings,
         };
         let validated = match validate(&self.durable.board, proposal, context) {
             Ok(validated) => validated,

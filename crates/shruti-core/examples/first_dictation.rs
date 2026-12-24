@@ -77,7 +77,13 @@ fn world(wish: Wish) -> Option<(WishId, WishAnswer)> {
                 certainty: Certainty::Certain,
                 spans,
             };
-            Some((place.id, WishAnswer::Placed(Proposal { items: vec![item] })))
+            Some((
+                place.id,
+                WishAnswer::Placed(Proposal {
+                    forms: Vec::new(),
+                    items: vec![item],
+                }),
+            ))
         }
         Wish::ReadLive(_) | Wish::Forget(_) => None,
     }

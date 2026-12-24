@@ -221,6 +221,7 @@ fn text_of_the_first_recogniser_is_settled_and_keeps_the_placers_certainty() {
     run.say(0, "the small door");
     assert!(run.phrase(0).doubt.is_settled());
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(Certainty::Certain, vec![span(0, 0, 2)]),
             notes(Certainty::ToConfirm, vec![span(0, 2, 3)]),
@@ -553,6 +554,7 @@ fn an_item_with_one_doubtful_word_is_to_confirm_and_a_settled_one_stays_certain(
     let wishes = run.speak(1);
     run.hear(wishes[0].id, "doubtful words", Some(100));
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![
             notes(Certainty::Certain, vec![span(0, 0, 2)]),
             notes(Certainty::Certain, vec![span(1, 1, 2)]),
@@ -564,6 +566,7 @@ fn an_item_with_one_doubtful_word_is_to_confirm_and_a_settled_one_stays_certain(
     );
     run.say(2, "more");
     run.place(Proposal {
+        forms: Vec::new(),
         items: vec![notes(
             Certainty::Certain,
             vec![span(0, 0, 2), span(1, 0, 1)],

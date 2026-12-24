@@ -167,6 +167,7 @@ impl Durable {
         let Some(language) = language else { return };
         if let Some(text) = self.board.sources.get_mut(source) {
             text.mark_decisive(|word| language.is_decisive(word));
+            text.language = code.to_owned();
         }
     }
 

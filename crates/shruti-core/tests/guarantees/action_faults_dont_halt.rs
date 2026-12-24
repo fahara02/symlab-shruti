@@ -318,7 +318,10 @@ fn span(part: u32, start: u32, end: u32) -> Span {
 
 /// Proposals that are refused for the phrase "the left side" of part 0, with the reason.
 fn refused_proposals() -> Vec<(Proposal, PlacementFault)> {
-    let one = |item: ProposedItem| Proposal { items: vec![item] };
+    let one = |item: ProposedItem| Proposal {
+        forms: Vec::new(),
+        items: vec![item],
+    };
     let mut unknown_keep = item("notes", 0, vec![span(0, 0, 1)]);
     unknown_keep.keep = Some(ItemId(400));
     vec![
@@ -369,6 +372,7 @@ fn refused_proposals() -> Vec<(Proposal, PlacementFault)> {
         ),
         (
             Proposal {
+                forms: Vec::new(),
                 items: vec![
                     item("notes", 0, vec![span(0, 0, 2)]),
                     item("summary", 0, vec![span(0, 1, 2)]),
@@ -386,6 +390,7 @@ fn refused_proposals() -> Vec<(Proposal, PlacementFault)> {
         ),
         (
             Proposal {
+                forms: Vec::new(),
                 items: vec![item("notes", 0, vec![span(0, 0, 1)]); 4_001],
             },
             PlacementFault::TooMany,
@@ -432,6 +437,7 @@ fn a_placement_against_the_persons_words_is_refused_as_an_entry_in_the_failures(
     let place = places(&step);
     assert_eq!(place.len(), 1, "an edit asks for a new placement");
     let words = Proposal {
+        forms: Vec::new(),
         items: vec![item("summary", 0, vec![span(0, 0, 1)])],
     };
     let step = run.answer(1_300, place[0].id, WishAnswer::Placed(words));
@@ -446,7 +452,10 @@ fn a_placement_against_the_persons_words_is_refused_as_an_entry_in_the_failures(
     let step = run.answer(
         2_100,
         place[0].id,
-        WishAnswer::Placed(Proposal { items: vec![keep] }),
+        WishAnswer::Placed(Proposal {
+            forms: Vec::new(),
+            items: vec![keep],
+        }),
     );
     assert_eq!(step.answer, Answer::Taken);
     let why = PlacementFault::PersonsItem;
@@ -469,7 +478,10 @@ fn a_placement_against_the_persons_words_is_refused_as_an_entry_in_the_failures(
     let step = run.answer(
         3_100,
         place[0].id,
-        WishAnswer::Placed(Proposal { items: vec![twice] }),
+        WishAnswer::Placed(Proposal {
+            forms: Vec::new(),
+            items: vec![twice],
+        }),
     );
     let why = PlacementFault::UnknownItem;
     assert_eq!(step.failures, vec![Failure::PlacementRefused { why }]);
@@ -500,6 +512,7 @@ fn a_placement_that_leaves_words_out_is_taken_and_the_miss_is_an_entry_in_the_fa
     let mut run = Run::plain("uncovered");
     let place = places(&run.phrase(1_000, 0, "the left side"));
     let proposal = Proposal {
+        forms: Vec::new(),
         items: vec![item("notes", 0, vec![span(0, 0, 1)])],
     };
     let step = run.answer(1_100, place[0].id, WishAnswer::Placed(proposal));
@@ -670,6 +683,7 @@ fn phrases_are_written_when_every_placement_fails_or_is_refused() {
                 }
                 PlacerFault::Refused => {
                     let proposal = Proposal {
+                        forms: Vec::new(),
                         items: vec![item("nowhere", 0, vec![span(part, 0, 4)])],
                     };
                     run.answer(at + 2, place.id, WishAnswer::Placed(proposal))
@@ -838,6 +852,7 @@ fn fail_mostly((rng, run): (&mut Rng, &mut Run), step: &Step, at: u64, heard: &m
                     WishAnswer::Failed(*rng.pick(&WHYS))
                 } else {
                     WishAnswer::Placed(Proposal {
+                        forms: Vec::new(),
                         items: vec![item("notes", 0, vec![span(999, 0, 1)])],
                     })
                 };
