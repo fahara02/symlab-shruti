@@ -55,23 +55,34 @@ impl Language {
     /// Checks one language; problems go into `problems`.
     pub(crate) fn check(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) -> Language {
         if !name_is_valid(&draft.code) {
-            problems.push(SettingsProblem::BadName { what: "language code" });
+            problems.push(SettingsProblem::BadName {
+                what: "language code",
+            });
         }
         if draft.scripts.is_empty() {
-            problems.push(SettingsProblem::Missing { what: "scripts of a language" });
+            problems.push(SettingsProblem::Missing {
+                what: "scripts of a language",
+            });
         }
         check_list_length("word list", draft.words.len(), problems);
         check_list_length("decisive words", draft.decisive.len(), problems);
         let foreign_share = Permille::new(draft.foreign_share_permille).unwrap_or_default();
         if !FOREIGN_SHARE_PERMILLE.allows(u64::from(draft.foreign_share_permille)) {
             let value = u64::from(draft.foreign_share_permille);
-            problems.push(SettingsProblem::OutOfRange { name: FOREIGN_SHARE_PERMILLE.name, value });
+            problems.push(SettingsProblem::OutOfRange {
+                name: FOREIGN_SHARE_PERMILLE.name,
+                value,
+            });
         }
         Language {
             code: draft.code.clone(),
             scripts: draft.scripts.iter().copied().collect(),
             words: draft.words.clone().into(),
-            decisive: draft.decisive.iter().map(|word| normal_form(word)).collect(),
+            decisive: draft
+                .decisive
+                .iter()
+                .map(|word| normal_form(word))
+                .collect(),
             digits_are_decisive: draft.digits_are_decisive,
             foreign_share,
         }
@@ -112,7 +123,8 @@ impl Language {
 /// A word in lower case without the punctuation around it, for comparing two hearings.
 #[must_use]
 pub fn normal_form(word: &str) -> String {
-    word.trim_matches(|letter: char| !letter.is_alphanumeric()).to_lowercase()
+    word.trim_matches(|letter: char| !letter.is_alphanumeric())
+        .to_lowercase()
 }
 
 /// True when a host's name or id is neither empty nor too long.
@@ -125,7 +137,10 @@ pub(crate) fn name_is_valid(name: &str) -> bool {
 fn check_list_length(what: &'static str, length: usize, problems: &mut Vec<SettingsProblem>) {
     let length = u64::try_from(length).unwrap_or(u64::MAX);
     if length > WORD_LIST_MAX.default {
-        problems.push(SettingsProblem::TooMany { what, max: WORD_LIST_MAX.default });
+        problems.push(SettingsProblem::TooMany {
+            what,
+            max: WORD_LIST_MAX.default,
+        });
     }
 }
 

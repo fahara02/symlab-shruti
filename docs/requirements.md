@@ -1,0 +1,122 @@
+# Requirements of shruti-core
+
+Numbered and testable. Every requirement is covered by at least one test that carries its id in a
+`// covers:` comment; `cargo xtask check` fails when one has none, and `cargo xtask trace` prints the
+table from requirement to test. Guarantee numbers are those of DESIGN.md.
+
+## 1 Nothing throws
+| Id | Requirement |
+|---|---|
+| REQ-THROW-001 | No sequence of commands, answers and moments makes a step panic or end in an internal fault. |
+| REQ-THROW-002 | Settings and layouts with any content are checked without panicking; every problem is reported at once. |
+| REQ-THROW-003 | A hostile answer (huge, control characters, wrong kind, wrong wish) is a typed refusal or is ignored. |
+
+## 2 Always keeps working
+| Id | Requirement |
+|---|---|
+| REQ-WORK-001 | A recogniser that never answers is given up at its budget, and the next one in the order is asked. |
+| REQ-WORK-002 | After any fault of a recogniser, placer or reader of live words, the next part is heard normally. |
+| REQ-WORK-003 | A moment earlier than the last counts as the last; a jump forward ends every wait that is due. |
+| REQ-WORK-004 | A stopped dictation finishes within its budgets, whatever the world does or fails to do. |
+
+## 3 Action faults don't halt
+| Id | Requirement |
+|---|---|
+| REQ-HALT-001 | A failing recogniser, placer or reader of live words becomes an entry in the step's failures; the step completes. |
+| REQ-HALT-002 | Phrases are written even when every placement fails or is refused. |
+
+## 4 Atomic
+| Id | Requirement |
+|---|---|
+| REQ-ATOM-001 | A placement wrong in any one item changes nothing. |
+| REQ-ATOM-002 | A phrase and the questions it raises are committed in one step. |
+| REQ-ATOM-003 | When a rule of the core breaks, nothing of that step is committed; the dictation returns to its last good state and answers every later command with the fault. |
+
+## 5 Idempotent
+| Id | Requirement |
+|---|---|
+| REQ-IDEM-001 | A frame, cut, discard, pause, stop, answer or edit sent twice counts once. |
+| REQ-IDEM-002 | A committed part is never heard again, also after a rebuild. |
+| REQ-IDEM-003 | A late, doubled or unknown answer to a wish changes nothing. |
+| REQ-IDEM-004 | Wish ids carry the rebuild's number, so an answer to a wish made before a crash is never taken. |
+
+## 6 One step at a time
+| Id | Requirement |
+|---|---|
+| REQ-ORDER-001 | Parts end (phrase, not heard, discarded, missing) exactly once each, in the order spoken, whatever order results come in. |
+| REQ-ORDER-002 | Frames that arrive in another order fill their holes; nothing is lost by reordering. |
+| REQ-ORDER-003 | Sound that never arrived is reported at its exact samples. |
+| REQ-ORDER-004 | A part that never arrives is reported with the samples around it, once later parts are known and its wait is over. |
+| REQ-ORDER-005 | A client that keeps its sound is told the exact offset to send again from, and the refused frame changes nothing. |
+
+## 7 Every word is accounted for
+| Id | Requirement |
+|---|---|
+| REQ-ACC-001 | After every step each heard word is in exactly one place: a field, not placed, an open question, the person's, withdrawn or replaced. |
+| REQ-ACC-002 | A placement that drops words is taken, the dropped words are not placed and their number is reported; one that doubles or overlaps words is refused. |
+| REQ-ACC-003 | An undo takes its phrase's words out and puts words of other phrases in the removed items back to "not placed". |
+
+## 8 No word of its own
+| Id | Requirement |
+|---|---|
+| REQ-WORD-001 | The text of every item is built by the core from its spans; a placer cannot give text. |
+| REQ-WORD-002 | A span outside its source, of a source that is gone, or of withdrawn or replaced words is refused. |
+
+## 9 The user's text is the user's
+| Id | Requirement |
+|---|---|
+| REQ-USER-001 | An item the person edited is never changed, moved or removed by the engine. |
+| REQ-USER-002 | A placement prepared before the person's last edit, undo or answer is refused as stale, and a new one is asked for. |
+| REQ-USER-003 | An undo leaves the person's items built from that phrase alone and names them in its event. |
+| REQ-USER-004 | Text the person typed in answer to a question is theirs and is never placed by the engine. |
+
+## 10 Doubt is shown
+| Id | Requirement |
+|---|---|
+| REQ-DOUBT-001 | Text written by a fallback recogniser is marked provisional. |
+| REQ-DOUBT-002 | Two hearings that differ in a decisive word mark the phrase as disputed and raise a question while the limit of questions allows; other differences do neither. |
+| REQ-DOUBT-003 | An answer in a script the language does not allow is refused, and the next recogniser is asked. |
+| REQ-DOUBT-004 | Confidence below the setting marks a phrase as low; a second hearing that was set and did not come marks it unchecked. |
+| REQ-DOUBT-005 | Items holding words in doubt are shown as "to confirm", whatever the placer said. |
+| REQ-DOUBT-006 | Decisive words and word lists belong to a language; a hearing wish carries its own language's list only. |
+
+## 11 Bounded
+| Id | Requirement |
+|---|---|
+| REQ-BOUND-001 | Sound held by one dictation never passes its limit; a frame over it is refused and changes nothing. |
+| REQ-BOUND-002 | Open parts, parts, part length, gaps, events, items, spans and questions each have a limit, and reaching one is a typed answer. |
+| REQ-BOUND-003 | Every wish has a moment after which it is no longer awaited. |
+| REQ-BOUND-004 | After start, a sound frame allocates no memory in the core. |
+
+## 12 Leaves nothing behind
+| Id | Requirement |
+|---|---|
+| REQ-PRIV-001 | `Debug` of heard text, sound clips and frames shows lengths, never content. |
+| REQ-PRIV-002 | Heard words never appear in the `Debug` form of steps, answers, refusals, failures, faults or settings problems. |
+| REQ-PRIV-003 | A part's sound is released once it is heard; a finished dictation holds no sound. |
+
+## 13 Same in, same out
+| Id | Requirement |
+|---|---|
+| REQ-SAME-001 | The same seed, commands, moments and answers give the same events, byte for byte. |
+| REQ-SAME-002 | The encoding is canonical and starts with its version. |
+| REQ-SAME-003 | Rebuilding from the events gives the same durable state as the live run, at every step. |
+| REQ-SAME-004 | Fixed seeds give fixed digests, the same on Linux and Windows. |
+
+## Fixed when it compiles
+| Id | Requirement |
+|---|---|
+| REQ-TYPE-001 | A dictation can only be started from checked settings; checked settings can only be made by the check. |
+| REQ-TYPE-002 | Sample offsets, sample counts, moments, durations, part numbers, event numbers and revisions are types of their own and do not mix. |
+| REQ-TYPE-003 | A proposed placement has no field for text. |
+
+## Live words
+| Id | Requirement |
+|---|---|
+| REQ-LIVE-001 | A word of live text stands still once two readings in a row agree on it; repeated words are kept. |
+| REQ-LIVE-002 | Live words are read for open parts only, one reading at a time, after the set amount of new sound. |
+
+## Simulation
+| Id | Requirement |
+|---|---|
+| REQ-SIM-001 | Seeded whole dictations with every fault of the world keep all checks at every step; a failing seed is printed and runs again alone. |

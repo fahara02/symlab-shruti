@@ -30,14 +30,21 @@ pub struct Board {
 impl Board {
     /// Adds the phrase of a part.
     pub fn add_phrase(&mut self, part: PartNo, text: &Spoken, doubtful: bool) {
-        self.sources.add(Source::Part(part), SourceText::new(text, doubtful, false));
+        self.sources
+            .add(Source::Part(part), SourceText::new(text, doubtful, false));
     }
 
     /// Withdraws a phrase's words and closes its questions. Its items are removed by the
     /// placement event that comes with the undo.
     pub fn withdraw(&mut self, part: PartNo) {
         if let Some(text) = self.sources.get_mut(Source::Part(part)) {
-            text.set_state(WordRange { start: 0, end: text.len() }, WordState::Withdrawn);
+            text.set_state(
+                WordRange {
+                    start: 0,
+                    end: text.len(),
+                },
+                WordState::Withdrawn,
+            );
         }
         self.questions.retain(|_, question| question.part != part);
     }
@@ -51,7 +58,10 @@ impl Board {
         let touching = self.items.iter().filter(|item| touches(&item.spans));
         let (engine, person): (Vec<_>, Vec<_>) =
             touching.partition(|item| item.owner == Owner::Engine);
-        (engine.iter().map(|item| item.id).collect(), person.iter().map(|item| item.id).collect())
+        (
+            engine.iter().map(|item| item.id).collect(),
+            person.iter().map(|item| item.id).collect(),
+        )
     }
 
     /// Records a question.
@@ -63,16 +73,22 @@ impl Board {
     /// Applies the person's reply: the first option or a dismissal keeps the words; the second
     /// option or typed text replaces them with an amendment.
     pub fn answer(&mut self, id: QuestionId, reply: &Reply) {
-        let Some(question) = self.questions.remove(&id) else { return };
+        let Some(question) = self.questions.remove(&id) else {
+            return;
+        };
         let replacement = match reply {
             Reply::Choose(0) | Reply::Dismiss => return,
             Reply::Choose(index) => {
-                let chosen = question.options.get(usize::try_from(*index).unwrap_or(usize::MAX));
+                let chosen = question
+                    .options
+                    .get(usize::try_from(*index).unwrap_or(usize::MAX));
                 chosen.map(|text| SourceText::new(text, false, false))
             }
             Reply::Typed(text) => Some(SourceText::new(text, false, true)),
         };
-        let Some(replacement) = replacement else { return };
+        let Some(replacement) = replacement else {
+            return;
+        };
         if let Some(text) = self.sources.get_mut(Source::Part(question.part)) {
             text.set_state(question.words, WordState::Replaced);
         }

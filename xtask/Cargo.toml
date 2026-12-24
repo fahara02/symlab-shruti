@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+description = "Project tasks for Shruti: the code-standard check and the requirements trace."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

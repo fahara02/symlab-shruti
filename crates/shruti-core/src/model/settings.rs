@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 
 use crate::base::units::{Permille, RecogniserNo, SampleRate};
 use crate::encoding::writer::{Encode, Encoder};
-use crate::model::defaults::{LANGUAGES_MAX, LOW_CONFIDENCE_PERMILLE, RECOGNISERS_MAX, SAMPLE_RATE_HZ};
+use crate::model::defaults::{
+    LANGUAGES_MAX, LOW_CONFIDENCE_PERMILLE, RECOGNISERS_MAX, SAMPLE_RATE_HZ,
+};
 use crate::model::language::{Language, LanguageDraft};
 use crate::model::layout::{Layout, LayoutDraft};
 use crate::model::limits::{Limits, LimitsDraft};
@@ -91,8 +93,16 @@ impl Settings {
             sample_rate: sample_rate(draft.sample_rate_hz, &mut problems),
             keeps_sound: draft.keeps_sound,
             language: draft.language.clone(),
-            languages: draft.languages.iter().map(|l| Language::check(l, &mut problems)).collect(),
-            recognisers: draft.recognisers.iter().map(|r| Recogniser::check(r, &mut problems)).collect(),
+            languages: draft
+                .languages
+                .iter()
+                .map(|l| Language::check(l, &mut problems))
+                .collect(),
+            recognisers: draft
+                .recognisers
+                .iter()
+                .map(|r| Recogniser::check(r, &mut problems))
+                .collect(),
             layout: Layout::check(&draft.layout, &mut problems),
             limits: Limits::check(&draft.limits, &mut problems),
             second_hearing: draft.second_hearing,
@@ -101,7 +111,11 @@ impl Settings {
             low_confidence: low_confidence(draft.low_confidence_permille, &mut problems),
         };
         settings.check_references(&mut problems);
-        if problems.is_empty() { Ok(settings) } else { Err(problems) }
+        if problems.is_empty() {
+            Ok(settings)
+        } else {
+            Err(problems)
+        }
     }
 
     /// Checks that names are unique and that every code named is a language of the settings.
@@ -109,19 +123,35 @@ impl Settings {
         let mut codes = BTreeSet::new();
         for (position, language) in (0_u32..).zip(&self.languages) {
             if !codes.insert(language.code()) {
-                problems.push(SettingsProblem::Duplicate { what: "language code", position });
+                problems.push(SettingsProblem::Duplicate {
+                    what: "language code",
+                    position,
+                });
             }
         }
         if !codes.contains(self.language.as_str()) {
-            problems.push(SettingsProblem::Unknown { what: "starting language", position: 0 });
+            problems.push(SettingsProblem::Unknown {
+                what: "starting language",
+                position: 0,
+            });
         }
         let mut names = BTreeSet::new();
         for (position, recogniser) in (0_u32..).zip(&self.recognisers) {
             if !names.insert(recogniser.name()) {
-                problems.push(SettingsProblem::Duplicate { what: "recogniser name", position });
+                problems.push(SettingsProblem::Duplicate {
+                    what: "recogniser name",
+                    position,
+                });
             }
-            if recogniser.language_codes().iter().any(|code| !codes.contains(code.as_str())) {
-                problems.push(SettingsProblem::Unknown { what: "language of a recogniser", position });
+            if recogniser
+                .language_codes()
+                .iter()
+                .any(|code| !codes.contains(code.as_str()))
+            {
+                problems.push(SettingsProblem::Unknown {
+                    what: "language of a recogniser",
+                    position,
+                });
             }
         }
     }
@@ -147,7 +177,9 @@ impl Settings {
     /// The language with this code.
     #[must_use]
     pub fn language(&self, code: &str) -> Option<&Language> {
-        self.languages.iter().find(|language| language.code() == code)
+        self.languages
+            .iter()
+            .find(|language| language.code() == code)
     }
 
     /// The recogniser at this place in the order.
@@ -207,21 +239,32 @@ impl Settings {
 fn check_counts(draft: &SettingsDraft, problems: &mut Vec<SettingsProblem>) {
     let languages = u64::try_from(draft.languages.len()).unwrap_or(u64::MAX);
     if languages > LANGUAGES_MAX.default {
-        problems.push(SettingsProblem::TooMany { what: "languages", max: LANGUAGES_MAX.default });
+        problems.push(SettingsProblem::TooMany {
+            what: "languages",
+            max: LANGUAGES_MAX.default,
+        });
     }
     let recognisers = u64::try_from(draft.recognisers.len()).unwrap_or(u64::MAX);
     if recognisers > RECOGNISERS_MAX.default {
-        problems.push(SettingsProblem::TooMany { what: "recognisers", max: RECOGNISERS_MAX.default });
+        problems.push(SettingsProblem::TooMany {
+            what: "recognisers",
+            max: RECOGNISERS_MAX.default,
+        });
     }
     if draft.recognisers.is_empty() {
-        problems.push(SettingsProblem::Missing { what: "a recogniser" });
+        problems.push(SettingsProblem::Missing {
+            what: "a recogniser",
+        });
     }
 }
 
 /// The checked sample rate.
 fn sample_rate(value: u64, problems: &mut Vec<SettingsProblem>) -> SampleRate {
     if !SAMPLE_RATE_HZ.allows(value) {
-        problems.push(SettingsProblem::OutOfRange { name: SAMPLE_RATE_HZ.name, value });
+        problems.push(SettingsProblem::OutOfRange {
+            name: SAMPLE_RATE_HZ.name,
+            value,
+        });
     }
     SampleRate(u32::try_from(value).unwrap_or(0))
 }

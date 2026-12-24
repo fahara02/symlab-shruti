@@ -45,9 +45,14 @@ pub fn check_answer(text: &Spoken, context: AnswerContext<'_>) -> Result<(), Ans
 /// The most words the part's sound can hold.
 fn words_allowed(context: AnswerContext<'_>) -> u64 {
     let duration = context.rate.duration_of(context.length);
-    let by_rate = context.limits.words_per_second_max.saturating_mul(duration.0);
+    let by_rate = context
+        .limits
+        .words_per_second_max
+        .saturating_mul(duration.0);
     let by_rate = by_rate.checked_div(MS_PER_SECOND).unwrap_or(0);
-    by_rate.saturating_add(context.limits.words_extra_max).min(context.limits.part_words_max)
+    by_rate
+        .saturating_add(context.limits.words_extra_max)
+        .min(context.limits.part_words_max)
 }
 
 /// True when the share of letters in scripts the language does not allow is above its limit.

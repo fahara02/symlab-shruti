@@ -24,7 +24,10 @@ impl RecogniserDraft {
     /// A recogniser for all languages with the default budget.
     #[must_use]
     pub fn new(name: &str) -> RecogniserDraft {
-        RecogniserDraft { name: name.to_owned(), ..RecogniserDraft::default() }
+        RecogniserDraft {
+            name: name.to_owned(),
+            ..RecogniserDraft::default()
+        }
     }
 }
 
@@ -39,13 +42,21 @@ pub struct Recogniser {
 
 impl Recogniser {
     /// Checks one recogniser; problems go into `problems`.
-    pub(crate) fn check(draft: &RecogniserDraft, problems: &mut Vec<SettingsProblem>) -> Recogniser {
+    pub(crate) fn check(
+        draft: &RecogniserDraft,
+        problems: &mut Vec<SettingsProblem>,
+    ) -> Recogniser {
         if !name_is_valid(&draft.name) {
-            problems.push(SettingsProblem::BadName { what: "recogniser name" });
+            problems.push(SettingsProblem::BadName {
+                what: "recogniser name",
+            });
         }
         let budget = draft.answer_budget_ms.unwrap_or(ANSWER_BUDGET_MS.default);
         if !ANSWER_BUDGET_MS.allows(budget) {
-            problems.push(SettingsProblem::OutOfRange { name: ANSWER_BUDGET_MS.name, value: budget });
+            problems.push(SettingsProblem::OutOfRange {
+                name: ANSWER_BUDGET_MS.name,
+                value: budget,
+            });
         }
         Recogniser {
             name: draft.name.clone(),

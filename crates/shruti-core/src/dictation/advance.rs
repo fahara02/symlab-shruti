@@ -2,7 +2,7 @@
 //! start hearing parts that are complete or waited for long enough, ask recognisers within the
 //! limit of parallel hearings, and resolve hearings that are done.
 
-use crate::base::units::{PartNo, SampleOffset, Samples};
+use crate::base::units::{DurationMs, PartNo, SampleOffset, Samples};
 use crate::dictation::stepper::Stepper;
 use crate::dictation::work::{PartHearing, Resolution};
 use crate::model::outcome::Failure;
@@ -17,7 +17,12 @@ impl Stepper<'_> {
         let now = self.now;
         let mut expired = Vec::new();
         for (part, work) in &mut self.work.hearings {
-            expired.extend(work.hearing.expire(now).into_iter().map(|(who, wish)| (*part, who, wish)));
+            expired.extend(
+                work.hearing
+                    .expire(now)
+                    .into_iter()
+                    .map(|(who, wish)| (*part, who, wish)),
+            );
         }
         for (part, recogniser, wish) in expired {
             self.failure(Failure::HearingTimedOut { part, recogniser });
@@ -36,11 +41,15 @@ impl Stepper<'_> {
 
     /// Starts hearing every part that is complete, or cut and waited for long enough.
     pub fn start_hearings(&mut self) {
-        let wait = crate::base::units::DurationMs(self.settings.limits().part_wait_ms);
+        let wait = DurationMs(self.settings.limits().part_wait_ms);
         for part in self.work.sound.parts_held() {
-            let Some(slot) = self.work.sound.get(part) else { continue };
+            let Some(slot) = self.work.sound.get(part) else {
+                continue;
+            };
             let Some(length) = slot.length else { continue };
-            let waited = slot.cut_at.is_some_and(|cut_at| cut_at.after(wait).has_come(self.now));
+            let waited = slot
+                .cut_at
+                .is_some_and(|cut_at| cut_at.after(wait).has_come(self.now));
             if slot.is_complete() || waited {
                 let start = slot.start;
                 self.begin_hearing(part, start, length);
@@ -48,37 +57,68 @@ impl Stepper<'_> {
         }
     }
 
-    /// Takes a part's sound out of the store and starts its hearing.
+    /// Takes a part's sound out of the store and starts its hearing, unless there is nothing to
+    /// hear: an empty part is discarded, one with no sound or too many gaps is not heard.
     fn begin_hearing(&mut self, part: PartNo, start: SampleOffset, length: Samples) {
         let gaps = self.work.sound.gaps(part, length);
         let clip = self.work.sound.clip(part, length);
-        let arrived = self.work.sound.get(part).map_or(0, |slot| slot.covered.end());
+        let arrived = self
+            .work
+            .sound
+            .get(part)
+            .map_or(0, |slot| slot.covered.end());
         self.work.sound.release(part);
         let _reading = self.work.readings.remove(&part);
-        let too_many = u64::try_from(gaps.len()).unwrap_or(u64::MAX) > self.settings.limits().part_gaps_max;
-        if length.0 == 0 {
-            let _previous = self.work.done.insert(part, Resolution::Discarded);
-            return;
-        }
-        if too_many || arrived == 0 {
+        let gap_count = u64::try_from(gaps.len()).unwrap_or(u64::MAX);
+        let resolution = if length.0 == 0 {
+            Some(Resolution::Discarded)
+        } else if arrived == 0 || gap_count > self.settings.limits().part_gaps_max {
             let reason = NotHeardReason::TooManyGaps;
-            let not_heard = NotHeard { part, start, length, reason, gaps };
-            let _previous = self.work.done.insert(part, Resolution::NotHeard(not_heard));
+            let gaps = gaps.clone();
+            Some(Resolution::NotHeard(NotHeard {
+                part,
+                start,
+                length,
+                reason,
+                gaps,
+            }))
+        } else {
+            None
+        };
+        if let Some(resolution) = resolution {
+            let _previous = self.work.done.insert(part, resolution);
             return;
         }
         let language = self.durable.language_of(part).to_owned();
-        let candidates = self.settings.recognisers_for(&language);
-        let wanted = if self.settings.second_hearing() { 2 } else { 1 };
-        let until = self.now.after(crate::base::units::DurationMs(self.settings.limits().part_budget_ms));
-        let hearing = Hearing::new(candidates, wanted, until);
-        let work = PartHearing { hearing, clip, start, length, gaps, language };
+        let hearing = self.new_hearing(&language);
+        let work = PartHearing {
+            hearing,
+            clip,
+            start,
+            length,
+            gaps,
+            language,
+        };
         let _previous = self.work.hearings.insert(part, work);
+    }
+
+    /// A hearing by the recognisers of a language, within the part's budget.
+    fn new_hearing(&self, language: &str) -> Hearing {
+        let candidates = self.settings.recognisers_for(language);
+        let wanted = if self.settings.second_hearing() { 2 } else { 1 };
+        let budget = DurationMs(self.settings.limits().part_budget_ms);
+        Hearing::new(candidates, wanted, self.now.after(budget))
     }
 
     /// Asks recognisers for parts in spoken order, within the limit of parallel hearings.
     pub fn ask_recognisers(&mut self) {
         let limit = usize::try_from(self.settings.limits().parallel_hearings_max).unwrap_or(1);
-        let waiting: usize = self.work.hearings.values().map(|work| work.hearing.waiting_count()).sum();
+        let waiting: usize = self
+            .work
+            .hearings
+            .values()
+            .map(|work| work.hearing.waiting_count())
+            .sum();
         let mut room = limit.saturating_sub(waiting);
         let parts: Vec<PartNo> = self.work.hearings.keys().copied().collect();
         for part in parts {
@@ -90,18 +130,32 @@ impl Stepper<'_> {
 
     /// Asks the next recogniser for a part, if one is due. False when none was asked.
     fn ask_one(&mut self, part: PartNo) -> bool {
-        let Some(work) = self.work.hearings.get(&part) else { return false };
+        let Some(work) = self.work.hearings.get(&part) else {
+            return false;
+        };
         if work.hearing.asks_due(self.now) == 0 {
             return false;
         }
-        let Some(recogniser) = work.hearing.peek_next() else { return false };
-        let budget = self.settings.recogniser(recogniser).map(|r| r.answer_budget());
+        let Some(recogniser) = work.hearing.peek_next() else {
+            return false;
+        };
+        let budget = self
+            .settings
+            .recogniser(recogniser)
+            .map(|r| r.answer_budget());
         let until = self.now.after(budget.unwrap_or_default());
         let wish = self.wish_id();
-        let Some(work) = self.work.hearings.get_mut(&part) else { return false };
-        let Some(asked) = work.hearing.ask_next(wish, until) else { return false };
+        let Some(work) = self.work.hearings.get_mut(&part) else {
+            return false;
+        };
+        let Some(asked) = work.hearing.ask_next(wish, until) else {
+            return false;
+        };
         let second = work.hearing.waiting_count() > 1 || work.hearing.wants_second();
-        let words = self.settings.language(&work.language).map(|language| language.words());
+        let words = self
+            .settings
+            .language(&work.language)
+            .map(|language| language.words());
         self.step.wishes.push(Wish::Hear(HearWish {
             id: wish,
             part,
@@ -126,7 +180,9 @@ impl Stepper<'_> {
             .map(|(part, _)| *part)
             .collect();
         for part in done {
-            let Some(work) = self.work.hearings.remove(&part) else { continue };
+            let Some(work) = self.work.hearings.remove(&part) else {
+                continue;
+            };
             let resolution = match work.hearing.outcome(self.now) {
                 Ok(heard) => self.phrase_of(part, &work, heard),
                 Err(reason) => Resolution::NotHeard(NotHeard {
@@ -144,15 +200,21 @@ impl Stepper<'_> {
     /// The phrase of a heard part, with the disputes of its two hearings.
     fn phrase_of(&self, part: PartNo, work: &PartHearing, heard: Heard) -> Resolution {
         let low = self.settings.low_confidence();
-        let doubt = Doubt {
-            provisional: self.settings.recogniser(heard.recogniser).is_some_and(|r| r.is_fallback()),
-            low_confidence: heard.confidence.is_some_and(|value| value < low),
-            unchecked: work.hearing.wants_second() && heard.second.is_none(),
-        };
         let language = self.settings.language(&work.language);
         let found = match (&heard.second, language) {
-            (Some(second), Some(language)) => disputes(heard.text.as_str(), second.as_str(), language),
+            (Some(second), Some(language)) => {
+                disputes(heard.text.as_str(), second.as_str(), language)
+            }
             (Some(_) | None, _) => Vec::new(),
+        };
+        let doubt = Doubt {
+            provisional: self
+                .settings
+                .recogniser(heard.recogniser)
+                .is_some_and(|r| r.is_fallback()),
+            low_confidence: heard.confidence.is_some_and(|value| value < low),
+            unchecked: work.hearing.wants_second() && heard.second.is_none(),
+            disputed: !found.is_empty(),
         };
         let phrase = Phrase {
             part,

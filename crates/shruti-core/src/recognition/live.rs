@@ -15,13 +15,23 @@ pub struct LiveReading {
 impl LiveReading {
     /// Takes a new reading; returns the settled words and those after them.
     pub fn read(&mut self, text: &Spoken) -> (Spoken, Spoken) {
-        let reading: Vec<String> = words_of(text.as_str()).into_iter().map(str::to_owned).collect();
+        let reading: Vec<String> = words_of(text.as_str())
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         let agreed = common_prefix(&self.last, &reading);
         let keeps_settled = reading.get(..self.settled.len()) == Some(&self.settled[..]);
         if keeps_settled && agreed > self.settled.len() {
-            self.settled = reading.get(..agreed).map(<[String]>::to_vec).unwrap_or_default();
+            self.settled = reading
+                .get(..agreed)
+                .map(<[String]>::to_vec)
+                .unwrap_or_default();
         }
-        let moving_from = if keeps_settled { self.settled.len() } else { common_prefix(&self.settled, &reading) };
+        let moving_from = if keeps_settled {
+            self.settled.len()
+        } else {
+            common_prefix(&self.settled, &reading)
+        };
         let moving = reading.get(moving_from..).unwrap_or(&[]).join(" ");
         self.last = reading;
         (Spoken::new(self.settled.join(" ")), Spoken::new(moving))
@@ -30,7 +40,11 @@ impl LiveReading {
 
 /// The number of leading words two readings share.
 fn common_prefix(first: &[String], second: &[String]) -> usize {
-    first.iter().zip(second).take_while(|(one, other)| one == other).count()
+    first
+        .iter()
+        .zip(second)
+        .take_while(|(one, other)| one == other)
+        .count()
 }
 
 #[cfg(test)]
@@ -47,9 +61,18 @@ mod tests {
     #[test]
     fn words_settle_when_two_readings_agree() {
         let mut live = LiveReading::default();
-        assert_eq!(read(&mut live, "the left"), (String::new(), "the left".to_owned()));
-        assert_eq!(read(&mut live, "the left kid"), ("the left".to_owned(), "kid".to_owned()));
-        assert_eq!(read(&mut live, "the lift engine"), ("the left".to_owned(), "lift engine".to_owned()));
+        assert_eq!(
+            read(&mut live, "the left"),
+            (String::new(), "the left".to_owned())
+        );
+        assert_eq!(
+            read(&mut live, "the left kid"),
+            ("the left".to_owned(), "kid".to_owned())
+        );
+        assert_eq!(
+            read(&mut live, "the lift engine"),
+            ("the left".to_owned(), "lift engine".to_owned())
+        );
     }
 
     #[test]

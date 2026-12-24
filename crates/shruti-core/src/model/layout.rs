@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::encoding::writer::{Encode, Encoder};
-use crate::model::defaults::{FIELDS_MAX, FIELD_DEPTH_MAX};
+use crate::model::defaults::{FIELD_DEPTH_MAX, FIELDS_MAX};
 use crate::model::language::name_is_valid;
 use crate::model::problem::SettingsProblem;
 
@@ -26,7 +26,10 @@ impl FieldDraft {
     /// A plain field.
     #[must_use]
     pub fn plain(id: &str) -> FieldDraft {
-        FieldDraft { id: id.to_owned(), fields: Vec::new() }
+        FieldDraft {
+            id: id.to_owned(),
+            fields: Vec::new(),
+        }
     }
 }
 
@@ -59,17 +62,27 @@ impl Layout {
     /// Checks a layout without recursion: fields are walked with a list and a depth limit.
     pub(crate) fn check(draft: &LayoutDraft, problems: &mut Vec<SettingsProblem>) -> Layout {
         let mut layout = Layout::default();
-        let mut pending: Vec<(&FieldDraft, u32)> = draft.fields.iter().rev().map(|f| (f, 1)).collect();
+        let mut pending: Vec<(&FieldDraft, u32)> =
+            draft.fields.iter().rev().map(|f| (f, 1)).collect();
         let mut position: u32 = 0;
         while let Some((field, depth)) = pending.pop() {
             position = position.saturating_add(1);
             if u64::from(position) > FIELDS_MAX.default {
-                problems.push(SettingsProblem::TooMany { what: "fields", max: FIELDS_MAX.default });
+                problems.push(SettingsProblem::TooMany {
+                    what: "fields",
+                    max: FIELDS_MAX.default,
+                });
                 break;
             }
             layout.admit((field, depth), position, problems);
             if depth < FIELD_DEPTH_MAX {
-                pending.extend(field.fields.iter().rev().map(|inner| (inner, depth.saturating_add(1))));
+                pending.extend(
+                    field
+                        .fields
+                        .iter()
+                        .rev()
+                        .map(|inner| (inner, depth.saturating_add(1))),
+                );
             } else if !field.fields.is_empty() {
                 problems.push(SettingsProblem::TooDeep { position });
             }
@@ -90,7 +103,10 @@ impl Layout {
         let shape = shape_of(field, depth);
         let id = FieldId(field.id.clone());
         if self.fields.insert(id.clone(), shape).is_some() {
-            problems.push(SettingsProblem::Duplicate { what: "field id", position });
+            problems.push(SettingsProblem::Duplicate {
+                what: "field id",
+                position,
+            });
             return;
         }
         self.order.push(id);
@@ -120,7 +136,11 @@ fn shape_of(field: &FieldDraft, depth: u32) -> FieldShape {
     if depth > 1 {
         return FieldShape::InRows;
     }
-    if field.fields.is_empty() { FieldShape::Plain } else { FieldShape::Group }
+    if field.fields.is_empty() {
+        FieldShape::Plain
+    } else {
+        FieldShape::Group
+    }
 }
 
 impl Encode for FieldId {

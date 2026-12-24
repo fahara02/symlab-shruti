@@ -8,5 +8,57 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[[test]]
+name = "nothing_throws"
+path = "tests/guarantees/nothing_throws.rs"
+
+[[test]]
+name = "keeps_working"
+path = "tests/guarantees/keeps_working.rs"
+
+[[test]]
+name = "action_faults_dont_halt"
+path = "tests/guarantees/action_faults_dont_halt.rs"
+
+[[test]]
+name = "atomic"
+path = "tests/guarantees/atomic.rs"
+
+[[test]]
+name = "idempotent"
+path = "tests/guarantees/idempotent.rs"
+
+[[test]]
+name = "one_step_at_a_time"
+path = "tests/guarantees/one_step_at_a_time.rs"
+
+[[test]]
+name = "every_word_accounted"
+path = "tests/guarantees/every_word_accounted.rs"
+
+[[test]]
+name = "no_word_of_its_own"
+path = "tests/guarantees/no_word_of_its_own.rs"
+
+[[test]]
+name = "users_text"
+path = "tests/guarantees/users_text.rs"
+
+[[test]]
+name = "doubt_is_shown"
+path = "tests/guarantees/doubt_is_shown.rs"
+
+[[test]]
+name = "bounded"
+path = "tests/guarantees/bounded.rs"
+
+[[test]]
+name = "leaves_nothing_behind"
+path = "tests/guarantees/leaves_nothing_behind.rs"
+
+[[test]]
+name = "same_in_same_out"
+path = "tests/guarantees/same_in_same_out.rs"
+
 [lints]
 workspace = true

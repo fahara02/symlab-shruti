@@ -13,14 +13,18 @@ use crate::model::item::Placement;
 use crate::model::outcome::{Answer, AnswerFault, Failure, Ignored, PlacementFault};
 use crate::model::step::LiveWords;
 use crate::model::words::Source;
-use crate::placement::validate::{validate, PlaceContext};
-use crate::recognition::check::{check_answer, AnswerContext};
+use crate::placement::validate::{PlaceContext, validate};
+use crate::recognition::check::{AnswerContext, check_answer};
 use crate::recognition::hearing::AskState;
 
 impl Stepper<'_> {
     /// Routes the answer of a wish to whoever awaits it.
     pub fn on_result(&mut self, wish: WishId, answer: &WishAnswer) {
-        let hearing = self.work.hearings.iter().find(|(_, work)| work.hearing.knows(wish));
+        let hearing = self
+            .work
+            .hearings
+            .iter()
+            .find(|(_, work)| work.hearing.knows(wish));
         if let Some((part, _)) = hearing {
             let part = *part;
             return self.on_heard(part, wish, answer);
@@ -28,29 +32,53 @@ impl Stepper<'_> {
         if let Some(live) = self.work.live.filter(|live| live.wish == wish) {
             return self.on_live(live, answer);
         }
-        if self.work.place.as_ref().is_some_and(|place| place.wish == wish) {
+        if self
+            .work
+            .place
+            .as_ref()
+            .is_some_and(|place| place.wish == wish)
+        {
             return self.on_placed(answer);
         }
-        let ignored = if self.was_made(wish) { Ignored::LateAnswer } else { Ignored::UnknownWish };
+        let ignored = if self.was_made(wish) {
+            Ignored::LateAnswer
+        } else {
+            Ignored::UnknownWish
+        };
         self.answer(Answer::Ignored(ignored));
     }
 
     /// A recogniser's answer for a part.
     fn on_heard(&mut self, part: PartNo, wish: WishId, answer: &WishAnswer) {
-        let waiting = self.work.hearings.get(&part).and_then(|work| work.hearing.waiting(wish));
+        let waiting = self
+            .work
+            .hearings
+            .get(&part)
+            .and_then(|work| work.hearing.waiting(wish));
         let Some(recogniser) = waiting.map(|ask| ask.recogniser) else {
             return self.answer(Answer::Ignored(Ignored::LateAnswer));
         };
         let state = match answer {
             WishAnswer::Heard { text, confidence } => match self.check_heard(part, text) {
-                Ok(()) => AskState::Heard { text: text.clone(), confidence: *confidence },
+                Ok(()) => AskState::Heard {
+                    text: text.clone(),
+                    confidence: *confidence,
+                },
                 Err(why) => {
-                    self.failure(Failure::AnswerRefused { part, recogniser, why });
+                    self.failure(Failure::AnswerRefused {
+                        part,
+                        recogniser,
+                        why,
+                    });
                     AskState::Failed
                 }
             },
             WishAnswer::Failed(why) => {
-                self.failure(Failure::HearingFailed { part, recogniser, why: *why });
+                self.failure(Failure::HearingFailed {
+                    part,
+                    recogniser,
+                    why: *why,
+                });
                 AskState::Failed
             }
             WishAnswer::Live { .. } | WishAnswer::Placed(_) => {
@@ -65,16 +93,31 @@ impl Stepper<'_> {
 
     /// Checks a recogniser's text against the part's language and length.
     fn check_heard(&self, part: PartNo, text: &Spoken) -> Result<(), AnswerFault> {
-        let length = self.work.hearings.get(&part).map_or(Samples(0), |work| work.length);
+        let length = self
+            .work
+            .hearings
+            .get(&part)
+            .map_or(Samples(0), |work| work.length);
         self.check_text(part, text, length)
     }
 
     /// Checks text heard in a part whose sound so far is `length` long.
     fn check_text(&self, part: PartNo, text: &Spoken, length: Samples) -> Result<(), AnswerFault> {
         let code = self.durable.language_of(part);
-        let language = self.settings.language(code).ok_or(AnswerFault::ForeignScript)?;
+        let language = self
+            .settings
+            .language(code)
+            .ok_or(AnswerFault::ForeignScript)?;
         let (limits, rate) = (self.settings.limits(), self.settings.sample_rate());
-        check_answer(text, AnswerContext { language, limits, length, rate })
+        check_answer(
+            text,
+            AnswerContext {
+                language,
+                limits,
+                length,
+                rate,
+            },
+        )
     }
 
     /// Live words of an open part.
@@ -91,12 +134,20 @@ impl Stepper<'_> {
             }
         };
         self.work.live = None;
-        let read = self.work.readings.get(&live.part).map_or(Samples(0), |reading| reading.1);
+        let read = self
+            .work
+            .readings
+            .get(&live.part)
+            .map_or(Samples(0), |reading| reading.1);
         let checked = self.check_text(live.part, text, read);
         match (checked, self.work.readings.get_mut(&live.part)) {
             (Ok(()), Some((reading, _))) => {
                 let (settled, moving) = reading.read(text);
-                self.live(LiveWords { part: live.part, settled, moving });
+                self.live(LiveWords {
+                    part: live.part,
+                    settled,
+                    moving,
+                });
             }
             (Ok(()), None) | (Err(_), _) => self.failure(Failure::LiveFailed { part: live.part }),
         }
@@ -105,7 +156,9 @@ impl Stepper<'_> {
 
     /// A placement: taken as a whole or refused as a whole.
     fn on_placed(&mut self, answer: &WishAnswer) {
-        let Some(place) = self.work.place.take() else { return };
+        let Some(place) = self.work.place.take() else {
+            return;
+        };
         let proposal = match answer {
             WishAnswer::Placed(proposal) => proposal,
             WishAnswer::Failed(_) => {
@@ -118,7 +171,9 @@ impl Stepper<'_> {
             }
         };
         if place.owner_revision != self.durable.owner_revision {
-            self.failure(Failure::PlacementRefused { why: PlacementFault::Stale });
+            self.failure(Failure::PlacementRefused {
+                why: PlacementFault::Stale,
+            });
             self.work.place_needed = true;
             return self.answer(Answer::Taken);
         }
@@ -129,13 +184,19 @@ impl Stepper<'_> {
     /// Checks a placement and, when it passes, emits its changes.
     fn take_placement(&mut self, proposal: &Proposal, known: &BTreeSet<Source>) {
         let (layout, limits) = (self.settings.layout(), self.settings.limits());
-        let context = PlaceContext { layout, limits, known };
+        let context = PlaceContext {
+            layout,
+            limits,
+            known,
+        };
         let validated = match validate(&self.durable.board, proposal, context) {
             Ok(validated) => validated,
             Err(why) => return self.failure(Failure::PlacementRefused { why }),
         };
         if validated.uncovered > 0 {
-            self.failure(Failure::WordsNotCovered { count: validated.uncovered });
+            self.failure(Failure::WordsNotCovered {
+                count: validated.uncovered,
+            });
         }
         let changes = self.durable.board.items.changes_to(&validated.items);
         if changes.is_empty() {

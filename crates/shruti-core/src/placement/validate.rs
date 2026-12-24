@@ -44,14 +44,24 @@ struct Seen {
 }
 
 /// Checks a proposal against the board. Nothing changes; the caller applies the result.
-pub fn validate(board: &Board, proposal: &Proposal, context: PlaceContext<'_>) -> Result<Validated, PlacementFault> {
+pub fn validate(
+    board: &Board,
+    proposal: &Proposal,
+    context: PlaceContext<'_>,
+) -> Result<Validated, PlacementFault> {
     let item_count = u64::try_from(proposal.items.len()).unwrap_or(u64::MAX);
     if item_count > context.limits.items_max {
         return Err(PlacementFault::TooMany);
     }
     let (persons, asked) = board.reserved_words();
     let next_id = board.items.next_id();
-    let mut seen = Seen { persons, asked, placed: BTreeSet::new(), kept: BTreeSet::new(), next_id };
+    let mut seen = Seen {
+        persons,
+        asked,
+        placed: BTreeSet::new(),
+        kept: BTreeSet::new(),
+        next_id,
+    };
     let mut items = Vec::with_capacity(proposal.items.len());
     for proposed in &proposal.items {
         check_place(&proposed.place, context.layout)?;
@@ -65,7 +75,9 @@ pub fn validate(board: &Board, proposal: &Proposal, context: PlaceContext<'_>) -
 
 /// A field must exist, take words, and have a row exactly when it repeats.
 fn check_place(place: &Place, layout: &Layout) -> Result<(), PlacementFault> {
-    let Place::Field { field, row } = place else { return Ok(()) };
+    let Place::Field { field, row } = place else {
+        return Ok(());
+    };
     match layout.shape(field) {
         None | Some(FieldShape::Group) => Err(PlacementFault::UnknownField),
         Some(FieldShape::Plain) if *row != 0 => Err(PlacementFault::BadRow),
@@ -75,7 +87,12 @@ fn check_place(place: &Place, layout: &Layout) -> Result<(), PlacementFault> {
 }
 
 /// Every span must hold live words of a known source that no one else holds.
-fn check_spans(board: &Board, proposed: &ProposedItem, limits: &LimitsDraft, seen: &mut Seen) -> Result<(), PlacementFault> {
+fn check_spans(
+    board: &Board,
+    proposed: &ProposedItem,
+    limits: &LimitsDraft,
+    seen: &mut Seen,
+) -> Result<(), PlacementFault> {
     let span_count = u64::try_from(proposed.spans.len()).unwrap_or(u64::MAX);
     if span_count > limits.item_spans_max {
         return Err(PlacementFault::TooMany);
@@ -83,7 +100,10 @@ fn check_spans(board: &Board, proposed: &ProposedItem, limits: &LimitsDraft, see
     if proposed.spans.is_empty() {
         return Err(PlacementFault::EmptySpan);
     }
-    proposed.spans.iter().try_for_each(|span| check_span(board, span, seen))
+    proposed
+        .spans
+        .iter()
+        .try_for_each(|span| check_span(board, span, seen))
 }
 
 /// Checks one span and records its words as placed.
@@ -91,14 +111,18 @@ fn check_span(board: &Board, span: &Span, seen: &mut Seen) -> Result<(), Placeme
     if span.words.is_empty() {
         return Err(PlacementFault::EmptySpan);
     }
-    let text = board.sources.get(span.source).ok_or(PlacementFault::SourceGone)?;
+    let text = board
+        .sources
+        .get(span.source)
+        .ok_or(PlacementFault::SourceGone)?;
     if span.words.end > text.len() {
         return Err(PlacementFault::SpanOutOfRange);
     }
     if text.persons {
         return Err(PlacementFault::PersonsWords);
     }
-    (span.words.start..span.words.end).try_for_each(|word| claim_word(text, (span.source, word), seen))
+    (span.words.start..span.words.end)
+        .try_for_each(|word| claim_word(text, (span.source, word), seen))
 }
 
 /// Records one word as placed, unless it is gone or someone else holds it.
@@ -137,11 +161,21 @@ fn item_id(board: &Board, keep: Option<ItemId>, seen: &mut Seen) -> Result<ItemI
 
 /// Builds the item: its text from its spans, its certainty lowered for words in doubt.
 fn build_item(board: &Board, proposed: &ProposedItem, id: ItemId) -> Result<Item, PlacementFault> {
-    let text = board.sources.text_of(&proposed.spans).ok_or(PlacementFault::SpanOutOfRange)?;
+    let text = board
+        .sources
+        .text_of(&proposed.spans)
+        .ok_or(PlacementFault::SpanOutOfRange)?;
     let doubtful = proposed.spans.iter().any(|span| {
-        board.sources.get(span.source).is_some_and(|source| source.doubtful)
+        board
+            .sources
+            .get(span.source)
+            .is_some_and(|source| source.doubtful)
     });
-    let certainty = if doubtful { Certainty::ToConfirm } else { proposed.certainty };
+    let certainty = if doubtful {
+        Certainty::ToConfirm
+    } else {
+        proposed.certainty
+    };
     Ok(Item {
         id,
         owner: Owner::Engine,
@@ -156,7 +190,9 @@ fn build_item(board: &Board, proposed: &ProposedItem, id: ItemId) -> Result<Item
 fn count_uncovered(board: &Board, seen: &Seen, known: &BTreeSet<Source>) -> u32 {
     let mut count: u32 = 0;
     for source in known {
-        let Some(text) = board.sources.get(*source) else { continue };
+        let Some(text) = board.sources.get(*source) else {
+            continue;
+        };
         if text.persons {
             continue;
         }
@@ -165,7 +201,9 @@ fn count_uncovered(board: &Board, seen: &Seen, known: &BTreeSet<Source>) -> u32 
             seen.placed.contains(&key) || seen.persons.contains(&key) || seen.asked.contains(&key)
         };
         let live = (0..text.len()).filter(|word| text.state(*word) == Some(WordState::Live));
-        count = count.saturating_add(u32::try_from(live.filter(|word| !held(*word)).count()).unwrap_or(u32::MAX));
+        count = count.saturating_add(
+            u32::try_from(live.filter(|word| !held(*word)).count()).unwrap_or(u32::MAX),
+        );
     }
     count
 }

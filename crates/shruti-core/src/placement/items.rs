@@ -69,14 +69,20 @@ impl Items {
     pub fn changes_to(&self, next: &[Item]) -> Vec<Change> {
         let incoming: BTreeMap<ItemId, &Item> = next.iter().map(|item| (item.id, item)).collect();
         let mut changes = Vec::new();
-        for old in self.items.values().filter(|item| item.owner == Owner::Engine) {
+        for old in self
+            .items
+            .values()
+            .filter(|item| item.owner == Owner::Engine)
+        {
             match incoming.get(&old.id) {
                 None => changes.push(Change::Removed(old.id)),
                 Some(new) if *new != old => changes.push(Change::Replaced((*new).clone())),
                 Some(_) => {}
             }
         }
-        let added = incoming.values().filter(|item| !self.items.contains_key(&item.id));
+        let added = incoming
+            .values()
+            .filter(|item| !self.items.contains_key(&item.id));
         changes.extend(added.map(|item| Change::Added((*item).clone())));
         changes
     }

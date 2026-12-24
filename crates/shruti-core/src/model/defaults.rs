@@ -24,121 +24,247 @@ impl Bound {
 
 /// Samples per second. 16 kHz is what speech recognisers expect; 8 to 48 kHz are the rates of
 /// telephones and microphones.
-pub const SAMPLE_RATE_HZ: Bound =
-    Bound { name: "sample_rate_hz", default: 16_000, min: 8_000, max: 48_000 };
+pub const SAMPLE_RATE_HZ: Bound = Bound {
+    name: "sample_rate_hz",
+    default: 16_000,
+    min: 8_000,
+    max: 48_000,
+};
 
 /// Sound one dictation may hold that is not yet heard. 60 s is 1.9 MB at 16 kHz, enough for
 /// several parts waiting on a slow recogniser; above it a frame is refused, not queued.
-pub const KEPT_SOUND_MS_MAX: Bound =
-    Bound { name: "kept_sound_ms_max", default: 60_000, min: 1_000, max: 600_000 };
+pub const KEPT_SOUND_MS_MAX: Bound = Bound {
+    name: "kept_sound_ms_max",
+    default: 60_000,
+    min: 1_000,
+    max: 600_000,
+};
 
 /// The longest part. Recognisers take up to about 30 s; the client cuts long before.
-pub const PART_MS_MAX: Bound =
-    Bound { name: "part_ms_max", default: 30_000, min: 500, max: 120_000 };
+pub const PART_MS_MAX: Bound = Bound {
+    name: "part_ms_max",
+    default: 30_000,
+    min: 500,
+    max: 120_000,
+};
 
 /// Time for all hearings of one part, from the moment it can be heard. 20 s leaves the local
 /// fallback room after a cloud recogniser gave up.
-pub const PART_BUDGET_MS: Bound =
-    Bound { name: "part_budget_ms", default: 20_000, min: 500, max: 120_000 };
+pub const PART_BUDGET_MS: Bound = Bound {
+    name: "part_budget_ms",
+    default: 20_000,
+    min: 500,
+    max: 120_000,
+};
 
 /// Time one recogniser has to answer, when its settings name none.
-pub const ANSWER_BUDGET_MS: Bound =
-    Bound { name: "answer_budget_ms", default: 6_000, min: 100, max: 120_000 };
+pub const ANSWER_BUDGET_MS: Bound = Bound {
+    name: "answer_budget_ms",
+    default: 6_000,
+    min: 100,
+    max: 120_000,
+};
 
 /// How long missing frames or a missing part are waited for before the gap is reported.
-pub const PART_WAIT_MS: Bound =
-    Bound { name: "part_wait_ms", default: 1_500, min: 0, max: 60_000 };
+pub const PART_WAIT_MS: Bound = Bound {
+    name: "part_wait_ms",
+    default: 1_500,
+    min: 0,
+    max: 60_000,
+};
 
 /// Sound before the first live words are read.
-pub const LIVE_FIRST_MS: Bound =
-    Bound { name: "live_first_ms", default: 1_200, min: 100, max: 30_000 };
+pub const LIVE_FIRST_MS: Bound = Bound {
+    name: "live_first_ms",
+    default: 1_200,
+    min: 100,
+    max: 30_000,
+};
 
 /// New sound between two readings of live words.
-pub const LIVE_EVERY_MS: Bound =
-    Bound { name: "live_every_ms", default: 600, min: 100, max: 30_000 };
+pub const LIVE_EVERY_MS: Bound = Bound {
+    name: "live_every_ms",
+    default: 600,
+    min: 100,
+    max: 30_000,
+};
 
 /// Time a reading of live words may take.
-pub const LIVE_BUDGET_MS: Bound =
-    Bound { name: "live_budget_ms", default: 3_000, min: 100, max: 30_000 };
+pub const LIVE_BUDGET_MS: Bound = Bound {
+    name: "live_budget_ms",
+    default: 3_000,
+    min: 100,
+    max: 30_000,
+};
 
 /// Time a placement may take.
-pub const PLACE_BUDGET_MS: Bound =
-    Bound { name: "place_budget_ms", default: 12_000, min: 100, max: 120_000 };
+pub const PLACE_BUDGET_MS: Bound = Bound {
+    name: "place_budget_ms",
+    default: 12_000,
+    min: 100,
+    max: 120_000,
+};
 
 /// Parts known and not yet committed. More are refused until earlier ones are done.
-pub const OPEN_PARTS_MAX: Bound = Bound { name: "open_parts_max", default: 16, min: 1, max: 256 };
+pub const OPEN_PARTS_MAX: Bound = Bound {
+    name: "open_parts_max",
+    default: 16,
+    min: 1,
+    max: 256,
+};
 
 /// Hearings of one dictation at the same time.
-pub const PARALLEL_HEARINGS_MAX: Bound =
-    Bound { name: "parallel_hearings_max", default: 6, min: 1, max: 32 };
+pub const PARALLEL_HEARINGS_MAX: Bound = Bound {
+    name: "parallel_hearings_max",
+    default: 6,
+    min: 1,
+    max: 32,
+};
 
 /// Parts in one dictation.
-pub const PARTS_MAX: Bound = Bound { name: "parts_max", default: 2_000, min: 1, max: 100_000 };
+pub const PARTS_MAX: Bound = Bound {
+    name: "parts_max",
+    default: 2_000,
+    min: 1,
+    max: 100_000,
+};
 
 /// Code points in one answer. Longer answers are refused as hostile.
-pub const ANSWER_CHARS_MAX: Bound =
-    Bound { name: "answer_chars_max", default: 2_000, min: 16, max: 100_000 };
+pub const ANSWER_CHARS_MAX: Bound = Bound {
+    name: "answer_chars_max",
+    default: 2_000,
+    min: 16,
+    max: 100_000,
+};
 
 /// Words per second of sound a real speaker cannot exceed; more means a broken answer.
-pub const WORDS_PER_SECOND_MAX: Bound =
-    Bound { name: "words_per_second_max", default: 6, min: 1, max: 100 };
+pub const WORDS_PER_SECOND_MAX: Bound = Bound {
+    name: "words_per_second_max",
+    default: 6,
+    min: 1,
+    max: 100,
+};
 
 /// Words allowed above the rate, so that a short part may hold a few quick words.
-pub const WORDS_EXTRA_MAX: Bound =
-    Bound { name: "words_extra_max", default: 4, min: 0, max: 100 };
+pub const WORDS_EXTRA_MAX: Bound = Bound {
+    name: "words_extra_max",
+    default: 4,
+    min: 0,
+    max: 100,
+};
 
 /// Words in one part, whatever its length; bounds every comparison of two hearings.
-pub const PART_WORDS_MAX: Bound =
-    Bound { name: "part_words_max", default: 400, min: 1, max: 4_000 };
+pub const PART_WORDS_MAX: Bound = Bound {
+    name: "part_words_max",
+    default: 400,
+    min: 1,
+    max: 4_000,
+};
 
 /// Items placed at once.
-pub const ITEMS_MAX: Bound = Bound { name: "items_max", default: 4_000, min: 1, max: 100_000 };
+pub const ITEMS_MAX: Bound = Bound {
+    name: "items_max",
+    default: 4_000,
+    min: 1,
+    max: 100_000,
+};
 
 /// Spans in one item.
-pub const ITEM_SPANS_MAX: Bound =
-    Bound { name: "item_spans_max", default: 64, min: 1, max: 4_096 };
+pub const ITEM_SPANS_MAX: Bound = Bound {
+    name: "item_spans_max",
+    default: 64,
+    min: 1,
+    max: 4_096,
+};
 
 /// Questions in one dictation.
-pub const QUESTIONS_MAX: Bound =
-    Bound { name: "questions_max", default: 256, min: 0, max: 10_000 };
+pub const QUESTIONS_MAX: Bound = Bound {
+    name: "questions_max",
+    default: 256,
+    min: 0,
+    max: 10_000,
+};
 
 /// Fields in a layout, groups and their fields included.
-pub const FIELDS_MAX: Bound = Bound { name: "fields_max", default: 512, min: 1, max: 10_000 };
+pub const FIELDS_MAX: Bound = Bound {
+    name: "fields_max",
+    default: 512,
+    min: 1,
+    max: 10_000,
+};
 
 /// Nesting of fields: a group holds fields, and holds no groups.
 pub const FIELD_DEPTH_MAX: u32 = 2;
 
 /// Code points in an id or a name given by the host.
-pub const NAME_CHARS_MAX: Bound =
-    Bound { name: "name_chars_max", default: 128, min: 1, max: 1_024 };
+pub const NAME_CHARS_MAX: Bound = Bound {
+    name: "name_chars_max",
+    default: 128,
+    min: 1,
+    max: 1_024,
+};
 
 /// Events in one dictation. With the parts limit this bounds the journal.
-pub const EVENTS_MAX: Bound =
-    Bound { name: "events_max", default: 100_000, min: 16, max: 10_000_000 };
+pub const EVENTS_MAX: Bound = Bound {
+    name: "events_max",
+    default: 100_000,
+    min: 16,
+    max: 10_000_000,
+};
 
 /// Words in one language's word list. Some cloud recognisers bill more above 100.
-pub const WORD_LIST_MAX: Bound =
-    Bound { name: "word_list_max", default: 100, min: 0, max: 1_000 };
+pub const WORD_LIST_MAX: Bound = Bound {
+    name: "word_list_max",
+    default: 100,
+    min: 0,
+    max: 1_000,
+};
 
 /// Share of letters from scripts the language does not allow, above which an answer is refused.
-pub const FOREIGN_SHARE_PERMILLE: Bound =
-    Bound { name: "foreign_share_permille", default: 300, min: 0, max: 1_000 };
+pub const FOREIGN_SHARE_PERMILLE: Bound = Bound {
+    name: "foreign_share_permille",
+    default: 300,
+    min: 0,
+    max: 1_000,
+};
 
 /// Confidence below which a phrase is shown as low. 0: never.
-pub const LOW_CONFIDENCE_PERMILLE: Bound =
-    Bound { name: "low_confidence_permille", default: 0, min: 0, max: 1_000 };
+pub const LOW_CONFIDENCE_PERMILLE: Bound = Bound {
+    name: "low_confidence_permille",
+    default: 0,
+    min: 0,
+    max: 1_000,
+};
 
 /// Gaps remembered in one part; a part with more is not heard.
-pub const PART_GAPS_MAX: Bound = Bound { name: "part_gaps_max", default: 32, min: 1, max: 1_024 };
+pub const PART_GAPS_MAX: Bound = Bound {
+    name: "part_gaps_max",
+    default: 32,
+    min: 1,
+    max: 1_024,
+};
 
 /// Recognisers in the settings.
-pub const RECOGNISERS_MAX: Bound =
-    Bound { name: "recognisers_max", default: 16, min: 1, max: 64 };
+pub const RECOGNISERS_MAX: Bound = Bound {
+    name: "recognisers_max",
+    default: 16,
+    min: 1,
+    max: 64,
+};
 
 /// Languages in the settings.
-pub const LANGUAGES_MAX: Bound = Bound { name: "languages_max", default: 32, min: 1, max: 256 };
+pub const LANGUAGES_MAX: Bound = Bound {
+    name: "languages_max",
+    default: 32,
+    min: 1,
+    max: 256,
+};
 
 /// Length of one block of the sound store. Smaller blocks waste less room, larger ones cost
 /// less bookkeeping; 100 ms is 1600 samples at 16 kHz.
-pub const SOUND_BLOCK_MS: Bound =
-    Bound { name: "sound_block_ms", default: 100, min: 10, max: 1_000 };
+pub const SOUND_BLOCK_MS: Bound = Bound {
+    name: "sound_block_ms",
+    default: 100,
+    min: 10,
+    max: 1_000,
+};

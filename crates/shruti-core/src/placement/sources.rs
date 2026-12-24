@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::base::spoken::Spoken;
 use crate::base::units::AmendmentNo;
-use crate::model::words::{words_of, Source, WordRange};
+use crate::model::words::{Source, WordRange, words_of};
 
 /// What became of a heard word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,9 +35,17 @@ impl SourceText {
     /// The words of a text, all live.
     #[must_use]
     pub fn new(text: &Spoken, doubtful: bool, persons: bool) -> SourceText {
-        let words: Vec<String> = words_of(text.as_str()).into_iter().map(str::to_owned).collect();
+        let words: Vec<String> = words_of(text.as_str())
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         let states = vec![WordState::Live; words.len()];
-        SourceText { words, states, doubtful, persons }
+        SourceText {
+            words,
+            states,
+            doubtful,
+            persons,
+        }
     }
 
     /// The number of words.
@@ -61,8 +69,13 @@ impl SourceText {
     /// Sets the state of every word in `range`.
     pub fn set_state(&mut self, range: WordRange, state: WordState) {
         let start = usize::try_from(range.start).unwrap_or(usize::MAX);
-        let end = usize::try_from(range.end).unwrap_or(usize::MAX).min(self.states.len());
-        self.states.get_mut(start..end).into_iter().for_each(|words| words.fill(state));
+        let end = usize::try_from(range.end)
+            .unwrap_or(usize::MAX)
+            .min(self.states.len());
+        self.states
+            .get_mut(start..end)
+            .into_iter()
+            .for_each(|words| words.fill(state));
     }
 }
 

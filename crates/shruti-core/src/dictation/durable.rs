@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::base::fault::{ensure, InternalFault};
+use crate::base::fault::{InternalFault, ensure};
 use crate::base::units::{Epoch, PartNo, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
@@ -64,8 +64,14 @@ impl Durable {
 
     /// Applies one event.
     pub fn apply(&mut self, event: &Event) -> Result<(), InternalFault> {
-        ensure(event.seq.0 == self.last_seq.0.saturating_add(1), "events-without-holes")?;
-        ensure(self.settings.is_some() || event.kind.tag() == 1, "started-first")?;
+        ensure(
+            event.seq.0 == self.last_seq.0.saturating_add(1),
+            "events-without-holes",
+        )?;
+        ensure(
+            self.settings.is_some() || event.kind.tag() == 1,
+            "started-first",
+        )?;
         ensure(!self.finished, "nothing-after-finished")?;
         self.last_seq = event.seq;
         match &event.kind {
@@ -107,13 +113,19 @@ impl Durable {
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Placed(placement) => {
-                ensure(placement.revision == self.placement_revision.next(), "placements-in-order")?;
+                ensure(
+                    placement.revision == self.placement_revision.next(),
+                    "placements-in-order",
+                )?;
                 self.board.apply_changes(&placement.changes);
                 self.placement_revision = placement.revision;
             }
             EventKind::Asked(question) => self.board.ask(question),
             EventKind::Answered { question, reply } => {
-                ensure(self.board.questions.contains_key(question), "answer-an-open-question")?;
+                ensure(
+                    self.board.questions.contains_key(question),
+                    "answer-an-open-question",
+                )?;
                 self.board.answer(*question, reply);
                 self.owner_revision = self.owner_revision.next();
             }
@@ -147,7 +159,8 @@ impl Durable {
     /// Commits a phrase and its words.
     fn commit_phrase(&mut self, phrase: &Phrase) -> Result<(), InternalFault> {
         self.commit(phrase.part, phrase.start.plus(phrase.length))?;
-        self.board.add_phrase(phrase.part, &phrase.text, !phrase.doubt.is_settled());
+        self.board
+            .add_phrase(phrase.part, &phrase.text, !phrase.doubt.is_settled());
         self.phrases.push(phrase.part);
         self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())

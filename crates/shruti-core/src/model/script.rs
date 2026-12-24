@@ -44,7 +44,9 @@ impl Script {
             return None;
         }
         let code = u32::from(letter);
-        let found = RANGES.iter().find(|(low, high, _)| code >= *low && code <= *high);
+        let found = RANGES
+            .iter()
+            .find(|(low, high, _)| code >= *low && code <= *high);
         Some(found.map_or(Script::Other, |(_, _, script)| *script))
     }
 

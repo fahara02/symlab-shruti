@@ -10,7 +10,9 @@ impl Coverage {
     /// Coverage with room for `capacity` ranges, reserved now.
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Coverage {
-        Coverage { ranges: Vec::with_capacity(capacity) }
+        Coverage {
+            ranges: Vec::with_capacity(capacity),
+        }
     }
 
     /// Forgets every range and keeps the room.
@@ -36,7 +38,9 @@ impl Coverage {
     /// True when every sample of `[start, end)` arrived.
     #[must_use]
     pub fn holds(&self, start: u64, end: u64) -> bool {
-        self.ranges.iter().any(|(low, high)| *low <= start && end <= *high)
+        self.ranges
+            .iter()
+            .any(|(low, high)| *low <= start && end <= *high)
     }
 
     /// The ranges.
@@ -49,7 +53,10 @@ impl Coverage {
     /// True when adding `[start, end)` would need more room than was reserved.
     #[must_use]
     pub fn would_overflow(&self, start: u64, end: u64) -> bool {
-        let touching = self.ranges.iter().filter(|(low, high)| *low <= end && start <= *high);
+        let touching = self
+            .ranges
+            .iter()
+            .filter(|(low, high)| *low <= end && start <= *high);
         touching.count() == 0 && self.ranges.len() >= self.ranges.capacity()
     }
 
@@ -66,8 +73,12 @@ impl Coverage {
             }
             !touches
         });
-        let at = self.ranges.iter().position(|(range_low, _)| *range_low > low);
-        self.ranges.insert(at.unwrap_or(self.ranges.len()), (low, high));
+        let at = self
+            .ranges
+            .iter()
+            .position(|(range_low, _)| *range_low > low);
+        self.ranges
+            .insert(at.unwrap_or(self.ranges.len()), (low, high));
     }
 
     /// The holes in `[0, length)`, in order.

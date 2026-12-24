@@ -22,13 +22,16 @@ pub struct Doubt {
     pub low_confidence: bool,
     /// A second hearing was set and none came.
     pub unchecked: bool,
+    /// The two hearings differ in a decisive word. Questions say where, while the limit of
+    /// questions allows; this mark stays even when it does not.
+    pub disputed: bool,
 }
 
 impl Doubt {
     /// True when nothing keeps the phrase from being settled.
     #[must_use]
     pub const fn is_settled(self) -> bool {
-        !self.provisional && !self.low_confidence && !self.unchecked
+        !self.provisional && !self.low_confidence && !self.unchecked && !self.disputed
     }
 }
 
@@ -106,6 +109,7 @@ impl Encode for Doubt {
         out.bool(self.provisional);
         out.bool(self.low_confidence);
         out.bool(self.unchecked);
+        out.bool(self.disputed);
     }
 }
 

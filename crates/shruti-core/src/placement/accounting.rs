@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::base::fault::{ensure, InternalFault};
+use crate::base::fault::{InternalFault, ensure};
 use crate::model::item::{Item, Owner, Place};
 use crate::placement::board::{Board, WordKey};
 use crate::placement::sources::WordState;
@@ -70,7 +70,10 @@ pub fn tally(board: &Board) -> Result<Tally, InternalFault> {
 /// Checks that an item's text is its spans' words and that the engine's items hold live words.
 fn check_item(board: &Board, item: &Item) -> Result<(), InternalFault> {
     let text = board.sources.text_of(&item.spans);
-    ensure(text.as_deref() == Some(item.text.as_str()), "item-text-from-spans")?;
+    ensure(
+        text.as_deref() == Some(item.text.as_str()),
+        "item-text-from-spans",
+    )?;
     if item.owner == Owner::Person {
         return Ok(());
     }

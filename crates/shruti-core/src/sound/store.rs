@@ -51,7 +51,9 @@ impl SoundStore {
         let slots = usize::try_from(limits.open_parts_max).unwrap_or(1);
         SoundStore {
             pool: BlockPool::new(block_count, block_len),
-            parts: (0..slots).map(|_| PartSound::reserved(part_blocks, ranges)).collect(),
+            parts: (0..slots)
+                .map(|_| PartSound::reserved(part_blocks, ranges))
+                .collect(),
             part_samples_max: part_max,
         }
     }
@@ -73,24 +75,32 @@ impl SoundStore {
     /// Samples held for sound not heard yet.
     #[must_use]
     pub fn kept(&self) -> Samples {
-        let in_use = self.pool.block_count().saturating_sub(self.pool.free_count());
+        let in_use = self
+            .pool
+            .block_count()
+            .saturating_sub(self.pool.free_count());
         let in_use = u64::try_from(in_use).unwrap_or(u64::MAX);
         let block_len = u64::try_from(self.pool.block_len()).unwrap_or(0);
         Samples(in_use.saturating_mul(block_len))
     }
 
     /// Checks a frame at the door and, when it passes, keeps its samples.
-    pub fn admit(&mut self, frame: &Frame, keeps_sound: bool) -> Admitted {
+    pub fn admit(&mut self, frame: &Frame, keeps_sound: bool, now: TimeMs) -> Admitted {
         let verdict = self.judge(frame, keeps_sound);
         if verdict != Admitted::Taken {
             return verdict;
         }
-        let Some(index) = self.slot_for(frame.part, frame.part_start) else {
-            return Admitted::Refused(Refused::OverLimit { limit: "open_parts_max" });
+        let Some(index) = self.slot_for(frame.part, (frame.part_start, now)) else {
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            });
         };
         let Some(slot) = self.parts.get_mut(index) else {
-            return Admitted::Refused(Refused::OverLimit { limit: "open_parts_max" });
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            });
         };
+        slot.last_frame_at = now;
         write_frame(&mut self.pool, slot, frame);
         Admitted::Taken
     }
@@ -102,7 +112,9 @@ impl SoundStore {
         let count = u64::try_from(frame.pcm.len()).unwrap_or(u64::MAX);
         let end = frame.offset.0.saturating_add(count);
         if slot.part.is_some() && slot.start != frame.part_start {
-            return Admitted::Refused(Refused::Conflict { rule: "one start per part" });
+            return Admitted::Refused(Refused::Conflict {
+                rule: "one start per part",
+            });
         }
         if slot.length.is_some_and(|length| end > length.0) {
             return Admitted::Refused(Refused::PastCut);
@@ -117,19 +129,32 @@ impl SoundStore {
     }
 
     /// Decides whether the frame's samples have room, and whether a gap before it is allowed.
-    fn judge_room(&self, slot: &PartSound, frame: &Frame, (end, keeps_sound): (u64, bool)) -> Admitted {
+    fn judge_room(
+        &self,
+        slot: &PartSound,
+        frame: &Frame,
+        (end, keeps_sound): (u64, bool),
+    ) -> Admitted {
         let expected = slot.covered.contiguous_end();
         if keeps_sound && frame.offset.0 > expected {
-            return Admitted::Refused(Refused::Gap { expected: Samples(expected) });
+            return Admitted::Refused(Refused::Gap {
+                expected: Samples(expected),
+            });
         }
         if slot.part.is_some() && slot.covered.would_overflow(frame.offset.0, end) {
-            return Admitted::Refused(Refused::OverLimit { limit: "part_gaps_max" });
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "part_gaps_max",
+            });
         }
         if self.slot_for_view(frame.part).is_none() {
-            return Admitted::Refused(Refused::OverLimit { limit: "open_parts_max" });
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            });
         }
         if blocks_needed(slot, frame, self.pool.block_len()) > self.pool.free_count() {
-            return Admitted::Refused(Refused::OverLimit { limit: "kept_sound_ms_max" });
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "kept_sound_ms_max",
+            });
         }
         Admitted::Taken
     }
@@ -139,22 +164,34 @@ impl SoundStore {
         let (length, now) = cut;
         if let Some(slot) = self.get(part) {
             if slot.start != start {
-                return Admitted::Refused(Refused::Conflict { rule: "one start per part" });
+                return Admitted::Refused(Refused::Conflict {
+                    rule: "one start per part",
+                });
             }
             match slot.length {
                 Some(known) if known == length => return Admitted::AlreadyHad,
-                Some(_) => return Admitted::Refused(Refused::Conflict { rule: "one length per part" }),
+                Some(_) => {
+                    return Admitted::Refused(Refused::Conflict {
+                        rule: "one length per part",
+                    });
+                }
                 None if slot.covered.end() > length.0 => {
-                    return Admitted::Refused(Refused::Conflict { rule: "cut after its sound" });
+                    return Admitted::Refused(Refused::Conflict {
+                        rule: "cut after its sound",
+                    });
                 }
                 None => {}
             }
         }
         if length > self.part_samples_max {
-            return Admitted::Refused(Refused::OverLimit { limit: "part_ms_max" });
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "part_ms_max",
+            });
         }
-        let Some(index) = self.slot_for(part, start) else {
-            return Admitted::Refused(Refused::OverLimit { limit: "open_parts_max" });
+        let Some(index) = self.slot_for(part, (start, now)) else {
+            return Admitted::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            });
         };
         if let Some(slot) = self.parts.get_mut(index) {
             slot.length = Some(length);
@@ -167,7 +204,9 @@ impl SoundStore {
     /// clip a recogniser receives.
     #[must_use]
     pub fn clip(&self, part: PartNo, upto: Samples) -> Clip {
-        let Some(slot) = self.get(part) else { return Clip::default() };
+        let Some(slot) = self.get(part) else {
+            return Clip::default();
+        };
         let length = usize::try_from(upto.0).unwrap_or(0);
         let block_len = self.pool.block_len();
         let mut samples: Vec<i16> = vec![0; length];
@@ -183,7 +222,10 @@ impl SoundStore {
         }
         for (low, high) in slot.covered.holes(upto.0) {
             let range = usize::try_from(low).unwrap_or(0)..usize::try_from(high).unwrap_or(0);
-            samples.get_mut(range).into_iter().for_each(|hole| hole.fill(0));
+            samples
+                .get_mut(range)
+                .into_iter()
+                .for_each(|hole| hole.fill(0));
         }
         Clip::new(Arc::from(samples))
     }
@@ -191,15 +233,25 @@ impl SoundStore {
     /// The gaps of a part up to `length`, on the dictation's clock.
     #[must_use]
     pub fn gaps(&self, part: PartNo, length: Samples) -> Vec<Gap> {
-        let Some(slot) = self.get(part) else { return Vec::new() };
+        let Some(slot) = self.get(part) else {
+            return Vec::new();
+        };
         let shift = |offset: u64| SampleOffset(slot.start.0.saturating_add(offset));
         let holes = slot.covered.holes(length.0);
-        holes.into_iter().map(|(low, high)| Gap { from: shift(low), to: shift(high) }).collect()
+        holes
+            .into_iter()
+            .map(|(low, high)| Gap {
+                from: shift(low),
+                to: shift(high),
+            })
+            .collect()
     }
 
     /// Gives the part's room back.
     pub fn release(&mut self, part: PartNo) {
-        let Some(slot) = self.parts.iter_mut().find(|slot| slot.part == Some(part)) else { return };
+        let Some(slot) = self.parts.iter_mut().find(|slot| slot.part == Some(part)) else {
+            return;
+        };
         for block in slot.blocks.iter_mut() {
             if let Some(number) = block.take() {
                 self.pool.give_back(number);
@@ -212,12 +264,12 @@ impl SoundStore {
     }
 
     /// The slot of a part, opening a free one when the part is new.
-    fn slot_for(&mut self, part: PartNo, start: SampleOffset) -> Option<usize> {
+    fn slot_for(&mut self, part: PartNo, (start, now): (SampleOffset, TimeMs)) -> Option<usize> {
         if let Some(index) = self.parts.iter().position(|slot| slot.part == Some(part)) {
             return Some(index);
         }
         let index = self.parts.iter().position(|slot| slot.part.is_none())?;
-        self.parts.get_mut(index)?.open(part, start);
+        self.parts.get_mut(index)?.open(part, start, now);
         Some(index)
     }
 

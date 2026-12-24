@@ -19,6 +19,8 @@ pub struct PartSound {
     pub length: Option<Samples>,
     /// When the cut arrived.
     pub cut_at: Option<TimeMs>,
+    /// When the last frame was taken.
+    pub last_frame_at: TimeMs,
 }
 
 impl PartSound {
@@ -32,13 +34,15 @@ impl PartSound {
             covered: Coverage::with_capacity(range_count),
             length: None,
             cut_at: None,
+            last_frame_at: TimeMs(0),
         }
     }
 
     /// True when the cut is known and every sample before it arrived.
     #[must_use]
     pub fn is_complete(&self) -> bool {
-        self.length.is_some_and(|length| self.covered.holds(0, length.0) || length.0 == 0)
+        self.length
+            .is_some_and(|length| self.covered.holds(0, length.0) || length.0 == 0)
     }
 
     /// Samples received so far without a hole from the start.
@@ -48,7 +52,8 @@ impl PartSound {
     }
 
     /// Opens the slot for a part.
-    pub fn open(&mut self, part: PartNo, start: SampleOffset) {
+    pub fn open(&mut self, part: PartNo, start: SampleOffset, now: TimeMs) {
+        self.last_frame_at = now;
         self.part = Some(part);
         self.start = start;
         self.covered.clear();

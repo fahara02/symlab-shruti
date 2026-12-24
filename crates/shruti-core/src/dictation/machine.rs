@@ -15,7 +15,7 @@ use crate::model::event::{Event, EventKind};
 use crate::model::outcome::Answer;
 use crate::model::settings::Settings;
 use crate::model::step::{Note, Step};
-use crate::placement::accounting::{tally, Tally};
+use crate::placement::accounting::{Tally, tally};
 use crate::placement::board::Board;
 use crate::sound::store::SoundStore;
 
@@ -35,8 +35,13 @@ impl Dictation {
     pub fn start(settings: Settings, at: TimeMs) -> (Dictation, Step) {
         let settings = Arc::new(settings);
         let work = Work::new(SoundStore::new(&settings));
-        let mut dictation =
-            Dictation { durable: Durable::default(), work, settings, log: Vec::new(), broken: None };
+        let mut dictation = Dictation {
+            durable: Durable::default(),
+            work,
+            settings,
+            log: Vec::new(),
+            broken: None,
+        };
         let kind = EventKind::Started(Box::new((*dictation.settings).clone()));
         let step = dictation.run(at, |stepper| stepper.emit(kind));
         (dictation, step)
@@ -46,15 +51,26 @@ impl Dictation {
     /// sound of every part not committed, as the step's notes say.
     pub fn rebuild(events: Vec<Event>, at: TimeMs) -> Result<(Dictation, Step), InternalFault> {
         let durable = Durable::replay(&events)?;
-        let settings = durable.settings.clone().ok_or(InternalFault { rule: "started-first" })?;
+        let settings = durable.settings.clone().ok_or(InternalFault {
+            rule: "started-first",
+        })?;
         let work = Work::new(SoundStore::new(&settings));
-        let mut dictation = Dictation { durable, work, settings, log: events, broken: None };
+        let mut dictation = Dictation {
+            durable,
+            work,
+            settings,
+            log: events,
+            broken: None,
+        };
         let epoch = Epoch(dictation.durable.epoch.0.saturating_add(1));
         let step = dictation.run(at, |stepper| {
             stepper.emit(EventKind::Rebuilt { epoch });
             if !stepper.durable.finished {
                 let part = stepper.durable.next_commit;
-                stepper.note(Note::SendAgainFrom { part, offset: Samples(0) });
+                stepper.note(Note::SendAgainFrom {
+                    part,
+                    offset: Samples(0),
+                });
             }
         });
         Ok((dictation, step))
@@ -70,7 +86,11 @@ impl Dictation {
         if let Some(fault) = self.broken {
             return Step::new(Answer::Fault(fault));
         }
-        let now = if at > self.work.now { at } else { self.work.now };
+        let now = if at > self.work.now {
+            at
+        } else {
+            self.work.now
+        };
         self.work.now = now;
         let mut stepper = Stepper {
             durable: &mut self.durable,
@@ -117,7 +137,11 @@ impl Dictation {
     /// The events after `seq`, to send again after a lost connection.
     #[must_use]
     pub fn events_after(&self, seq: Seq) -> &[Event] {
-        let from = self.log.iter().position(|event| event.seq > seq).unwrap_or(self.log.len());
+        let from = self
+            .log
+            .iter()
+            .position(|event| event.seq > seq)
+            .unwrap_or(self.log.len());
         self.log.get(from..).unwrap_or(&[])
     }
 
@@ -179,9 +203,16 @@ impl Dictation {
     /// Wishes awaited now: hearings, live words and placement.
     #[must_use]
     pub fn waiting(&self) -> usize {
-        let hearings: usize = self.work.hearings.values().map(|work| work.hearing.waiting_count()).sum();
+        let hearings: usize = self
+            .work
+            .hearings
+            .values()
+            .map(|work| work.hearing.waiting_count())
+            .sum();
         let live = usize::from(self.work.live.is_some());
-        hearings.saturating_add(live).saturating_add(usize::from(self.work.place.is_some()))
+        hearings
+            .saturating_add(live)
+            .saturating_add(usize::from(self.work.place.is_some()))
     }
 }
 
@@ -190,7 +221,11 @@ impl Stepper<'_> {
     fn dispatch(&mut self, command: &Command) {
         match command {
             Command::Sound(frame) => self.on_sound(frame),
-            Command::Cut { part, part_start, length } => self.on_cut(*part, *part_start, *length),
+            Command::Cut {
+                part,
+                part_start,
+                length,
+            } => self.on_cut(*part, *part_start, *length),
             Command::Discard { part } => self.on_discard(*part),
             Command::Pause => self.on_pause(),
             Command::Unpause => self.on_unpause(),
@@ -211,6 +246,7 @@ impl Stepper<'_> {
             return;
         }
         self.expire_deadlines();
+        self.cut_quiet_parts();
         self.start_hearings();
         self.ask_recognisers();
         self.finish_hearings();

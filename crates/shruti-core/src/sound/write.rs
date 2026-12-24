@@ -11,7 +11,9 @@ fn touched(frame: &Frame, block_len: usize) -> std::ops::Range<usize> {
     let first = usize::try_from(frame.offset.0).unwrap_or(usize::MAX);
     let end = first.saturating_add(frame.pcm.len());
     let first_block = first.checked_div(block_len).unwrap_or(0);
-    let end_block = end.saturating_add(block_len.saturating_sub(1)).checked_div(block_len);
+    let end_block = end
+        .saturating_add(block_len.saturating_sub(1))
+        .checked_div(block_len);
     first_block..end_block.unwrap_or(0)
 }
 
@@ -29,7 +31,9 @@ pub fn write_frame(pool: &mut BlockPool, slot: &mut PartSound, frame: &Frame) {
     let block_len = pool.block_len().max(1);
     let frame_start = usize::try_from(frame.offset.0).unwrap_or(usize::MAX);
     for index in touched(frame, block_len) {
-        let Some(block) = slot.blocks.get_mut(index) else { break };
+        let Some(block) = slot.blocks.get_mut(index) else {
+            break;
+        };
         let number = match block {
             Some(number) => *number,
             None => {
@@ -45,5 +49,6 @@ pub fn write_frame(pool: &mut BlockPool, slot: &mut PartSound, frame: &Frame) {
         pool.write(number, skip, piece);
     }
     let count = u64::try_from(frame.pcm.len()).unwrap_or(u64::MAX);
-    slot.covered.add(frame.offset.0, frame.offset.0.saturating_add(count));
+    slot.covered
+        .add(frame.offset.0, frame.offset.0.saturating_add(count));
 }

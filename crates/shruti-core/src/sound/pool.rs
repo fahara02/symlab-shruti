@@ -14,7 +14,9 @@ impl BlockPool {
     /// Reserves `block_count` blocks of `block_len` samples.
     #[must_use]
     pub fn new(block_count: u32, block_len: usize) -> BlockPool {
-        let total = usize::try_from(block_count).unwrap_or(0).saturating_mul(block_len);
+        let total = usize::try_from(block_count)
+            .unwrap_or(0)
+            .saturating_mul(block_len);
         BlockPool {
             samples: vec![0; total],
             free: (0..block_count).rev().collect(),
@@ -63,8 +65,12 @@ impl BlockPool {
     /// Writes `samples` into a block from position `at`; what does not fit is left out.
     pub fn write(&mut self, block: u32, at: usize, samples: &[i16]) {
         let range = self.range_of(block);
-        let Some(target) = self.samples.get_mut(range) else { return };
-        let Some(window) = target.get_mut(at..) else { return };
+        let Some(target) = self.samples.get_mut(range) else {
+            return;
+        };
+        let Some(window) = target.get_mut(at..) else {
+            return;
+        };
         let count = window.len().min(samples.len());
         if let (Some(into), Some(from)) = (window.get_mut(..count), samples.get(..count)) {
             into.copy_from_slice(from);
@@ -73,7 +79,9 @@ impl BlockPool {
 
     /// The positions of a block in the samples.
     fn range_of(&self, block: u32) -> std::ops::Range<usize> {
-        let first = usize::try_from(block).unwrap_or(usize::MAX).saturating_mul(self.block_len);
+        let first = usize::try_from(block)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(self.block_len);
         first..first.saturating_add(self.block_len)
     }
 }

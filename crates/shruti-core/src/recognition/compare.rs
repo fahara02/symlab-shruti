@@ -2,9 +2,9 @@
 //! where they differ in a decisive word (a side, a negation, a number), the person is asked
 //! (guarantee 10). Repeated words are compared as they stand: people do say "no no".
 
-use crate::model::language::{normal_form, Language};
+use crate::model::language::{Language, normal_form};
 use crate::model::question::QuestionKind;
-use crate::model::words::{words_of, WordRange};
+use crate::model::words::{WordRange, words_of};
 
 /// A difference between the hearings that changes the meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +29,9 @@ pub fn disputes(first: &str, second: &str, language: &Language) -> Vec<Dispute> 
     let second_normal: Vec<String> = second_words.iter().map(|word| normal_form(word)).collect();
     let stretches = differing_stretches(&first_normal, &second_normal);
     let decisive = |words: &[&str], range: WordRange| {
-        slice(words, range).iter().any(|word| language.is_decisive(word))
+        slice(words, range)
+            .iter()
+            .any(|word| language.is_decisive(word))
     };
     stretches
         .into_iter()
@@ -74,7 +76,11 @@ fn differing_stretches(first: &[String], second: &[String]) -> Vec<Stretch> {
             }
             Walk::SkipFirst | Walk::SkipSecond => {
                 let _open = open.get_or_insert((row, column, row, column));
-                if step == Walk::SkipFirst { row = row.saturating_add(1) } else { column = column.saturating_add(1) }
+                if step == Walk::SkipFirst {
+                    row = row.saturating_add(1)
+                } else {
+                    column = column.saturating_add(1)
+                }
             }
             Walk::End => break,
         }
@@ -84,7 +90,11 @@ fn differing_stretches(first: &[String], second: &[String]) -> Vec<Stretch> {
 }
 
 /// Ends an open stretch at `(row, column)`.
-fn close(open: &mut Option<(usize, usize, usize, usize)>, at: (usize, usize), into: &mut Vec<Stretch>) {
+fn close(
+    open: &mut Option<(usize, usize, usize, usize)>,
+    at: (usize, usize),
+    into: &mut Vec<Stretch>,
+) {
     if let Some((row, column, _, _)) = open.take() {
         let range = |from: usize, to: usize| WordRange {
             start: u32::try_from(from).unwrap_or(u32::MAX),
@@ -118,13 +128,20 @@ impl CommonTable {
     fn build(first: &[String], second: &[String]) -> CommonTable {
         let width = second.len().saturating_add(1);
         let size = first.len().saturating_add(1).saturating_mul(width);
-        let mut table = CommonTable { cells: vec![0; size], width };
+        let mut table = CommonTable {
+            cells: vec![0; size],
+            width,
+        };
         for row in (0..first.len()).rev() {
             for column in (0..second.len()).rev() {
                 let value = if first.get(row) == second.get(column) {
-                    table.at(row.saturating_add(1), column.saturating_add(1)).saturating_add(1)
+                    table
+                        .at(row.saturating_add(1), column.saturating_add(1))
+                        .saturating_add(1)
                 } else {
-                    table.at(row.saturating_add(1), column).max(table.at(row, column.saturating_add(1)))
+                    table
+                        .at(row.saturating_add(1), column)
+                        .max(table.at(row, column.saturating_add(1)))
                 };
                 table.set(row, column, value);
             }
@@ -150,7 +167,11 @@ impl CommonTable {
         }
         let down = self.at(row.saturating_add(1), column);
         let right = self.at(row, column.saturating_add(1));
-        if down >= right { Walk::SkipFirst } else { Walk::SkipSecond }
+        if down >= right {
+            Walk::SkipFirst
+        } else {
+            Walk::SkipSecond
+        }
     }
 
     /// The cell at `(row, column)`, or 0 outside the table.
@@ -184,7 +205,11 @@ mod tests {
     // covers: REQ-DOUBT-002
     #[test]
     fn a_changed_side_is_a_dispute() {
-        let found = disputes("rust in the left door", "rust in the right door", &english());
+        let found = disputes(
+            "rust in the left door",
+            "rust in the right door",
+            &english(),
+        );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, QuestionKind::HeardDifferently);
         assert_eq!((found[0].words.start, found[0].words.end), (3, 4));

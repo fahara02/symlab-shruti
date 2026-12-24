@@ -2,3 +2,4 @@ target/
 models/
 *.wav
 .env
+.run-*.sh

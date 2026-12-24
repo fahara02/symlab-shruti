@@ -20,6 +20,45 @@
 //! assert_eq!(dictation.step(TimeMs(100), &Command::Sound(frame)).answer, Answer::Taken);
 //! ```
 
+//! ## Fixed when it compiles
+//!
+//! covers: REQ-TYPE-001, REQ-TYPE-002, REQ-TYPE-003
+//!
+//! A dictation starts only from checked settings, never from a draft:
+//!
+//! ```compile_fail
+//! let draft = shruti_core::SettingsDraft::default();
+//! let _ = shruti_core::Dictation::start(draft, shruti_core::TimeMs(0));
+//! ```
+//!
+//! Checked settings cannot be made by hand, only by `Settings::check`:
+//!
+//! ```compile_fail
+//! let _ = shruti_core::Settings { sample_rate: shruti_core::SampleRate(16_000) };
+//! ```
+//!
+//! Units do not mix: a sample offset is not a moment, a part is not an event number:
+//!
+//! ```compile_fail
+//! let _: shruti_core::TimeMs = shruti_core::SampleOffset(5);
+//! ```
+//!
+//! ```compile_fail
+//! let _: shruti_core::Seq = shruti_core::PartNo(1);
+//! ```
+//!
+//! A placer gives spans, never text:
+//!
+//! ```compile_fail
+//! let _ = shruti_core::ProposedItem {
+//!     keep: None,
+//!     place: shruti_core::Place::NotPlaced,
+//!     certainty: shruti_core::Certainty::Certain,
+//!     spans: Vec::new(),
+//!     text: String::from("words the placer made up"),
+//! };
+//! ```
+
 #![forbid(unsafe_code)]
 
 mod base;
@@ -31,7 +70,7 @@ mod recognition;
 mod sound;
 
 pub use base::clip::Clip;
-pub use base::fault::{ensure, InternalFault};
+pub use base::fault::{InternalFault, ensure};
 pub use base::spoken::Spoken;
 pub use base::units::{
     AmendmentNo, DurationMs, Epoch, ItemId, PartNo, Permille, QuestionId, RecogniserNo, Revision,
@@ -39,7 +78,7 @@ pub use base::units::{
 };
 pub use dictation::durable::Durable;
 pub use dictation::machine::Dictation;
-pub use encoding::writer::{fnv1a, Encode, Encoder, ENCODING_VERSION};
+pub use encoding::writer::{ENCODING_VERSION, Encode, Encoder, fnv1a};
 pub use model::answer::{Proposal, ProposedItem, WishAnswer, WishFailed};
 pub use model::command::{Command, Focus, Frame};
 pub use model::defaults;
@@ -48,7 +87,7 @@ pub use model::item::{Certainty, Change, Item, Owner, Place, Placement};
 pub use model::language::LanguageDraft;
 pub use model::layout::{FieldDraft, FieldId, LayoutDraft};
 pub use model::limits::LimitsDraft;
-pub use model::outcome::{AnswerFault, Answer, Failure, Ignored, PlacementFault, Refused};
+pub use model::outcome::{Answer, AnswerFault, Failure, Ignored, PlacementFault, Refused};
 pub use model::phrase::{Doubt, Gap, Missing, NotHeard, NotHeardReason, Phrase};
 pub use model::problem::SettingsProblem;
 pub use model::question::{Question, QuestionKind, Reply};

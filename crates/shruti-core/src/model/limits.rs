@@ -96,16 +96,25 @@ impl Limits {
     pub(crate) fn check(draft: &LimitsDraft, problems: &mut Vec<SettingsProblem>) -> Limits {
         for (bound, value) in bounded_values(draft) {
             if !bound.allows(value) {
-                problems.push(SettingsProblem::OutOfRange { name: bound.name, value });
+                problems.push(SettingsProblem::OutOfRange {
+                    name: bound.name,
+                    value,
+                });
             }
         }
         if draft.part_ms_max > draft.kept_sound_ms_max {
-            problems.push(SettingsProblem::Inconsistent { rule: "part_ms_max <= kept_sound_ms_max" });
+            problems.push(SettingsProblem::Inconsistent {
+                rule: "part_ms_max <= kept_sound_ms_max",
+            });
         }
         if draft.sound_block_ms > draft.part_ms_max {
-            problems.push(SettingsProblem::Inconsistent { rule: "sound_block_ms <= part_ms_max" });
+            problems.push(SettingsProblem::Inconsistent {
+                rule: "sound_block_ms <= part_ms_max",
+            });
         }
-        Limits { values: draft.clone() }
+        Limits {
+            values: draft.clone(),
+        }
     }
 }
 

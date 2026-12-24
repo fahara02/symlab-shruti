@@ -20,7 +20,11 @@ impl Stepper<'_> {
         if part < self.durable.next_commit || self.work.is_in_hand(part) {
             return Err(Answer::AlreadyHad);
         }
-        if self.durable.stopping.is_some_and(|next_part| part >= next_part) {
+        if self
+            .durable
+            .stopping
+            .is_some_and(|next_part| part >= next_part)
+        {
             return Err(Answer::Refused(Refused::Stopping));
         }
         let limits = self.settings.limits();
@@ -29,7 +33,9 @@ impl Stepper<'_> {
         }
         let ahead = u64::from(part.0.saturating_sub(self.durable.next_commit.0));
         if ahead >= limits.open_parts_max {
-            return Err(Answer::Refused(Refused::OverLimit { limit: "open_parts_max" }));
+            return Err(Answer::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            }));
         }
         Ok(())
     }
@@ -43,9 +49,15 @@ impl Stepper<'_> {
             return self.answer(Answer::Refused(Refused::Paused));
         }
         if frame.part_start < self.durable.last_end {
-            return self.answer(Answer::Refused(Refused::Conflict { rule: "parts do not overlap" }));
+            return self.answer(Answer::Refused(Refused::Conflict {
+                rule: "parts do not overlap",
+            }));
         }
-        match self.work.sound.admit(frame, self.settings.keeps_sound()) {
+        match self
+            .work
+            .sound
+            .admit(frame, self.settings.keeps_sound(), self.now)
+        {
             Admitted::Taken => {
                 self.work.saw(frame.part);
                 self.answer(Answer::Taken);
@@ -54,7 +66,9 @@ impl Stepper<'_> {
             Admitted::Refused(refused) => self.answer(Answer::Refused(refused)),
             Admitted::AtLimit => {
                 self.cut_at_received(frame.part);
-                self.answer(Answer::Refused(Refused::OverLimit { limit: "part_ms_max" }));
+                self.answer(Answer::Refused(Refused::OverLimit {
+                    limit: "part_ms_max",
+                }));
             }
         }
     }
@@ -65,7 +79,9 @@ impl Stepper<'_> {
             return self.answer(answer);
         }
         if part_start < self.durable.last_end {
-            return self.answer(Answer::Refused(Refused::Conflict { rule: "parts do not overlap" }));
+            return self.answer(Answer::Refused(Refused::Conflict {
+                rule: "parts do not overlap",
+            }));
         }
         let answer = match self.work.sound.cut(part, part_start, (length, self.now)) {
             Admitted::Taken => {
@@ -74,14 +90,18 @@ impl Stepper<'_> {
             }
             Admitted::AlreadyHad => Answer::AlreadyHad,
             Admitted::Refused(refused) => Answer::Refused(refused),
-            Admitted::AtLimit => Answer::Refused(Refused::OverLimit { limit: "part_ms_max" }),
+            Admitted::AtLimit => Answer::Refused(Refused::OverLimit {
+                limit: "part_ms_max",
+            }),
         };
         self.answer(answer);
     }
 
     /// The client discarded a part: no speech. A hearing under way is given up.
     pub fn on_discard(&mut self, part: PartNo) {
-        if part < self.durable.next_commit || self.work.done.get(&part) == Some(&Resolution::Discarded) {
+        if part < self.durable.next_commit
+            || self.work.done.get(&part) == Some(&Resolution::Discarded)
+        {
             return self.answer(Answer::AlreadyHad);
         }
         if !self.work.is_in_hand(part) {
@@ -90,7 +110,11 @@ impl Stepper<'_> {
             }
         }
         if let Some(hearing) = self.work.hearings.remove(&part) {
-            hearing.hearing.waiting_wishes().into_iter().for_each(|wish| self.wish(Wish::Forget(wish)));
+            hearing
+                .hearing
+                .waiting_wishes()
+                .into_iter()
+                .for_each(|wish| self.wish(Wish::Forget(wish)));
         }
         self.work.sound.release(part);
         let _reading = self.work.readings.remove(&part);
@@ -125,9 +149,14 @@ impl Stepper<'_> {
             Some(_) => return self.answer(Answer::Refused(Refused::Conflict { rule: "one stop" })),
             None => {}
         }
-        let below_seen = self.work.highest_seen.is_some_and(|highest| highest >= next_part);
+        let below_seen = self
+            .work
+            .highest_seen
+            .is_some_and(|highest| highest >= next_part);
         if next_part < self.durable.next_commit || below_seen {
-            return self.answer(Answer::Refused(Refused::Conflict { rule: "stop counts every part" }));
+            return self.answer(Answer::Refused(Refused::Conflict {
+                rule: "stop counts every part",
+            }));
         }
         self.emit(EventKind::Stopping { next_part });
         self.cut_open_parts();
@@ -141,9 +170,27 @@ impl Stepper<'_> {
         }
     }
 
+    /// While stopping, cuts parts that had no frame for `part_wait`: their cut will not come.
+    pub fn cut_quiet_parts(&mut self) {
+        if self.durable.stopping.is_none() {
+            return;
+        }
+        let wait = crate::base::units::DurationMs(self.settings.limits().part_wait_ms);
+        for part in self.work.sound.parts_held() {
+            let quiet = self.work.sound.get(part).is_some_and(|slot| {
+                slot.length.is_none() && slot.last_frame_at.after(wait).has_come(self.now)
+            });
+            if quiet {
+                self.cut_at_received(part);
+            }
+        }
+    }
+
     /// Cuts a part at the end of what arrived, if it has no cut yet, and tells the client.
     fn cut_at_received(&mut self, part: PartNo) {
-        let Some(slot) = self.work.sound.get(part) else { return };
+        let Some(slot) = self.work.sound.get(part) else {
+            return;
+        };
         if slot.length.is_some() {
             return;
         }

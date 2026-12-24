@@ -36,7 +36,11 @@ impl Stepper<'_> {
         if self.fault.is_some() {
             return;
         }
-        let event = Event { seq: Seq(self.durable.last_seq.0.saturating_add(1)), at: self.now, kind };
+        let event = Event {
+            seq: Seq(self.durable.last_seq.0.saturating_add(1)),
+            at: self.now,
+            kind,
+        };
         match self.durable.apply(&event) {
             Ok(()) => self.step.events.push(event),
             Err(fault) => self.fault = Some(fault),
@@ -46,7 +50,10 @@ impl Stepper<'_> {
     /// A new wish id.
     pub fn wish_id(&mut self) -> WishId {
         self.work.wishes_made = self.work.wishes_made.saturating_add(1);
-        WishId { epoch: self.durable.epoch, number: self.work.wishes_made }
+        WishId {
+            epoch: self.durable.epoch,
+            number: self.work.wishes_made,
+        }
     }
 
     /// Sets the answer to the command.

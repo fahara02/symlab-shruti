@@ -18,7 +18,9 @@ impl Stepper<'_> {
         }
         let events = self.durable.last_seq.0;
         if events >= self.settings.limits().events_max {
-            return Err(Answer::Refused(Refused::OverLimit { limit: "events_max" }));
+            return Err(Answer::Refused(Refused::OverLimit {
+                limit: "events_max",
+            }));
         }
         Ok(())
     }
@@ -31,11 +33,17 @@ impl Stepper<'_> {
         if self.settings.language(code).is_none() {
             return self.answer(Answer::Refused(Refused::UnknownLanguage));
         }
-        let from = self.work.highest_seen.map_or(self.durable.next_commit, PartNo::next);
+        let from = self
+            .work
+            .highest_seen
+            .map_or(self.durable.next_commit, PartNo::next);
         if self.durable.language_of(from) == code {
             return self.answer(Answer::AlreadyHad);
         }
-        self.emit(EventKind::LanguageSet { from, code: code.to_owned() });
+        self.emit(EventKind::LanguageSet {
+            from,
+            code: code.to_owned(),
+        });
         self.answer(Answer::Taken);
     }
 
@@ -72,11 +80,18 @@ impl Stepper<'_> {
         };
         if !self.durable.phrases.contains(&target) {
             let written = target < self.durable.next_commit;
-            let answer = if written { Answer::AlreadyHad } else { Answer::Refused(Refused::NothingToUndo) };
+            let answer = if written {
+                Answer::AlreadyHad
+            } else {
+                Answer::Refused(Refused::NothingToUndo)
+            };
             return self.answer(answer);
         }
         let (engine, person) = self.durable.board.items_touching(target);
-        self.emit(EventKind::Undone { part: target, kept: person });
+        self.emit(EventKind::Undone {
+            part: target,
+            kept: person,
+        });
         self.remove_items(engine);
         self.work.place_needed = true;
         self.answer(Answer::Taken);
@@ -99,15 +114,24 @@ impl Stepper<'_> {
         }
         let Some(open) = self.durable.board.questions.get(&question) else {
             let asked = question.0 < self.durable.board.questions_asked;
-            let answer = if asked { Answer::AlreadyHad } else { Answer::Refused(Refused::UnknownQuestion) };
+            let answer = if asked {
+                Answer::AlreadyHad
+            } else {
+                Answer::Refused(Refused::UnknownQuestion)
+            };
             return self.answer(answer);
         };
         if let Reply::Choose(index) = reply {
             if usize::try_from(*index).map_or(true, |index| index >= open.options.len()) {
-                return self.answer(Answer::Refused(Refused::Conflict { rule: "choose an option" }));
+                return self.answer(Answer::Refused(Refused::Conflict {
+                    rule: "choose an option",
+                }));
             }
         }
-        self.emit(EventKind::Answered { question, reply: reply.clone() });
+        self.emit(EventKind::Answered {
+            question,
+            reply: reply.clone(),
+        });
         self.work.place_needed = true;
         self.answer(Answer::Taken);
     }
@@ -121,7 +145,13 @@ impl Stepper<'_> {
         let mut engine: Vec<ItemId> = items
             .iter()
             .copied()
-            .filter(|id| self.durable.board.items.get(*id).is_some_and(|item| item.owner == Owner::Engine))
+            .filter(|id| {
+                self.durable
+                    .board
+                    .items
+                    .get(*id)
+                    .is_some_and(|item| item.owner == Owner::Engine)
+            })
             .collect();
         engine.sort_unstable();
         engine.dedup();
