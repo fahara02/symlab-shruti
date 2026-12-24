@@ -424,8 +424,9 @@ docker build -f crates/shruti-serve/docker/Dockerfile --build-arg WORKER_FEATURE
 
 The image is distroless, runs as a user without rights, and holds no model and no key. The compose example
 (`crates/shruti-serve/docker/docker-compose.example.yml`, with `shruti.example.toml`) mounts the config and a model
-read-only and keeps the journal in a volume. `.github/workflows/server-image.yml` publishes
-`ghcr.io/fahara02/shruti-server` on a version tag. In a container, `--demo` would only let in callers from inside the
+read-only and keeps the journal in a volume. No image is published yet: build it
+yourself with `docker build -f crates/shruti-serve/docker/Dockerfile .` (`.github/workflows/server-image.yml`
+builds it by hand to prove the Dockerfile works). In a container, `--demo` would only let in callers from inside the
 container (`allow-local`); use a config with tokens.
 
 ## Building and testing

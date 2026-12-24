@@ -1,12 +1,9 @@
-# Builds the shruti-server image and publishes it to the GitHub container registry on a version
-# tag (v*), after the workspace's checks pass. The image holds the server and the native worker
-# with the whisper.cpp engine; no model and no key. A manual run is allowed only on a tag; the
-# `latest` tag is given only to a version tag (vX.Y.Z), never to a pre-release or another ref.
+# Builds the shruti-server image, after the workspace's checks pass, to prove the Dockerfile works.
+# It publishes nothing: no container registry is used for 0.1.0. The image holds the server and the
+# native worker with the whisper.cpp engine; no model and no key. Run it by hand.
 name: server image
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +11,6 @@ permissions:
 
 jobs:
   check:
-    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -27,37 +23,14 @@ jobs:
 
   image:
     needs: check
-    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
-        with:
-          images: ghcr.io/fahara02/shruti-server
-          # semver patterns tag only refs that are versions; pre-releases get no major.minor.
-          flavor: |
-            latest=false
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: crates/shruti-serve/docker/Dockerfile
           build-args: WORKER_FEATURES=whisper
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          push: false
+          tags: shruti-server:check

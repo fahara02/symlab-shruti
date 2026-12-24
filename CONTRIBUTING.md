@@ -63,8 +63,9 @@ indexing, unchecked arithmetic, `as` conversions and floating-point arithmetic a
 Lints do not catch everything that can panic (`copy_from_slice` with unequal lengths, `split_at`, allocation), so the
 random-input attacks stay.
 
-**No `unsafe`.** `shruti-core` forbids it. Later, only the small edge of `shruti-native` may use it, each block with its
-safety reason and a test.
+**No `unsafe`.** Every crate forbids it, with one exception: `shruti-native` with the `tflite` feature, in
+`worker/engines/litert.rs` only, where it calls the LiteRT C library (deviation DEV-004). Each block there states its
+safety reason, and the struct layouts are checked at compile time.
 
 **Every result is used.** `unused_must_use` is an error, and `let _ =` on a `Result` is refused. Bind a value you
 really do not need to a named `_reason` so the reader sees it was meant.
@@ -112,7 +113,8 @@ layers seem to need each other, what they share moves down into a lower layer.
 | Every `match` over our own enums is complete, with no catch-all arm (`wildcard_enum_match_arm` is denied) | Unknown input from outside: a typed refusal |
 
 - Checked definitions do not change. Settings and layout are frozen for one dictation; new ones count from the next.
-- Compile-fail tests for the left column are planned.
+- Compile-fail tests in `shruti-core`'s crate documentation prove part of the left column: placed text without a
+  source span, unchecked settings and heard text that prints do not compile.
 - Do not press run-time facts into types. If a type trick makes the public API harder to read, a run-time check with a
   clear error is better.
 
@@ -121,13 +123,13 @@ layers seem to need each other, what they share moves down into a lower layer.
 `shruti-core` needs no traits and holds no implementations. It returns wishes (`Wish::Hear`, `Wish::ReadLive`,
 `Wish::Place`, `Wish::Forget`) and the host answers them with `Command::Result`. That is its injection.
 
-For the later crates:
+For the crates around the core:
 
 - Whatever touches the world is a small trait, defined by the layer that needs it: clock, recogniser, speech detector,
   placer, journal, sender, measurements. One purpose each, with its contract in its doc comment.
 - Implementations are passed in through the constructor. No global state, no singletons, no service locator, no
   framework.
-- Only `shruti-server` and the builder in `shruti` choose real implementations. Only the server reads environment
+- Only the programs (`shruti-server`, `shruti-bench`, the native worker) choose real implementations. Only they read environment
   variables or files.
 - Each trait gets a contract test suite that any implementation can run, so a third party can prove its own recogniser.
 - No abstraction in advance: a trait needs two real users, and a test double counts as one.
@@ -215,14 +217,14 @@ From G. J. Holzmann, "The Power of 10: Rules for Developing Safety-Critical Code
 | Rule | How it is applied here |
 |---|---|
 | 1 Simple control flow, no recursion | No recursion, direct or indirect; the xtask recursion check reports a function that calls itself. Nested data is walked with a list and a depth limit (`FIELD_DEPTH_MAX`). |
-| 2 Every loop has a fixed upper bound | Loops run over bounded collections or up to a named limit. The one endless loop, later in the server, will be marked as such. |
+| 2 Every loop has a fixed upper bound | Loops run over bounded collections or up to a named limit. The server's long-running loops (the ticker, the listeners, the pumps) end on shutdown and each wait in them has a time limit. |
 | 3 No heap use after initialisation | Adapted. Room for sound is reserved when a dictation starts, within its limits, and reused; a sound frame allocates nothing in the core afterwards (REQ-BOUND-004). Words and events may allocate up to their limits. |
 | 4 Short functions | 40 lines (the rule says 60). |
 | 5 Two assertions per function on average | Adapted: `ensure` checks where state changes, returning an internal fault instead of stopping (see [Internal faults](#internal-faults)). |
 | 6 Smallest scope for data | Private by default; `pub(crate)` needs a reason; no global state. |
 | 7 Check every return value and parameter | `unused_must_use` is an error; `let _ =` on a `Result` is refused; every public function checks its input. |
 | 8 Restrict the preprocessor | No macros of our own in the core; derives from `std` only. Feature flags never change behaviour, only which parts are present. |
-| 9 Restrict pointers | No `unsafe` and no raw pointers outside the later edge of `shruti-native`. Trait objects only at the injected boundaries. |
+| 9 Restrict pointers | No `unsafe` and no raw pointers outside `shruti-native`'s LiteRT edge (DEV-004). Trait objects only at the injected boundaries. |
 | 10 All warnings on, static analysis every day | Warnings are errors; the whole check runs on every commit, in CI. |
 
 ### TigerStyle
@@ -254,19 +256,18 @@ foreign models. These rules do not apply here; they are not deviations.
 | At least two assertions per function | Fills small functions with noise | Checks where state changes |
 | No `usize` | Rust needs it for indexing | Not in events, the encoding or public types |
 | Work in batches at the engine's own pace | Live words must not wait for a batch | Each frame is handled when it comes; batches only where no one waits |
-| Functions never suspend | Network and models are waited for | True for the core; the later server is async, with a time limit on every wait |
+| Functions never suspend | Network and models are waited for | True for the core; the server is async, with a time limit on every wait |
 
 If another rule of TigerStyle gets in the way of live speech, it is left out and a line is added to this table. The same
 goes for a NASA rule that only makes sense in C.
 
 ### MISRA
 
-- **Rust.** MISRA C:2025 Addendum 6 assesses how the MISRA C guidelines apply to Rust. We will go through it and keep a
-  table in `docs/misra.md` (not written yet): guideline number, whether it applies, how we keep it (compiler, lint, test,
-  review), and deviations with reasons.
-- **C++.** For the C++ edge of the later `shruti-native`, MISRA C++:2023 is the reference for code we write. The model
-  runtime itself is third-party software: it runs in its own process and is listed as a third-party part, not made to
-  conform.
+- **Rust.** MISRA C:2025 Addendum 6 assesses how the MISRA C guidelines apply to Rust. It is a reference for this
+  code standard, not a claim: no table of guidelines is kept, and Shruti claims compliance with none.
+- **C and C++.** We write no C or C++. `shruti-native` reaches the model runtimes (sherpa-onnx, whisper.cpp, ONNX
+  Runtime, LiteRT) through their Rust bindings or their C interface. Those runtimes are third-party software: they run
+  in their own process and are listed as third-party parts, not made to conform.
 - MISRA text is copyrighted. Our documents refer to guideline numbers only and describe them in our own words; never copy
   guideline text into this repository.
 - From MISRA we take its discipline of deviations: numbered, with a reason, a risk and an approval by review, in one list

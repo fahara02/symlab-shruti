@@ -419,8 +419,9 @@ server-sent events or long polling with resume and reconnection handled for you.
 docker build -f crates/shruti-serve/docker/Dockerfile --build-arg WORKER_FEATURES=whisper -t shruti-server .</code></pre>
 <p>The image is distroless, runs as a user without rights, and holds no model and no key. The compose example
 (<code>crates/shruti-serve/docker/docker-compose.example.yml</code>, with <code>shruti.example.toml</code>) mounts the config and a model
-read-only and keeps the journal in a volume. <code>.github/workflows/server-image.yml</code> publishes
-<code>ghcr.io/fahara02/shruti-server</code> on a version tag. In a container, <code>--demo</code> would only let in callers from inside the
+read-only and keeps the journal in a volume. No image is published yet: build it
+yourself with <code>docker build -f crates/shruti-serve/docker/Dockerfile .</code> (<code>.github/workflows/server-image.yml</code>
+builds it by hand to prove the Dockerfile works). In a container, <code>--demo</code> would only let in callers from inside the
 container (<code>allow-local</code>); use a config with tokens.</p>
 <h2 id="building-and-testing"><a class="anchor" href="#building-and-testing">Building and testing</a></h2>
 <pre><code class="language-sh">cargo clippy -p shruti-serve --all-targets -- -D warnings
