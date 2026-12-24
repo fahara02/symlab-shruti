@@ -40,6 +40,13 @@ pub struct SettingsDraft {
     pub placement: bool,
     /// Confidence below which a phrase is low, in thousandths.
     pub low_confidence_permille: u64,
+    /// When two hearings differ in a decisive word and a third recogniser serves the language,
+    /// it is asked too, within the part's budget, before the phrase is written; its question
+    /// then names the option two of the three hearings agree on. The person still decides.
+    pub third_hearing: bool,
+    /// An answer refused for its script, whose letters fit another language of the settings, has
+    /// the part heard again in that language, once per part.
+    pub switch_language_by_script: bool,
 }
 
 impl Default for SettingsDraft {
@@ -56,6 +63,8 @@ impl Default for SettingsDraft {
             live_words: true,
             placement: true,
             low_confidence_permille: LOW_CONFIDENCE_PERMILLE.default,
+            third_hearing: false,
+            switch_language_by_script: false,
         }
     }
 }
@@ -74,6 +83,8 @@ pub struct Settings {
     live_words: bool,
     placement: bool,
     low_confidence: Permille,
+    third_hearing: bool,
+    switch_language_by_script: bool,
 }
 
 impl Settings {
@@ -114,6 +125,8 @@ impl Settings {
             live_words: draft.live_words,
             placement: draft.placement,
             low_confidence: low_confidence(draft.low_confidence_permille, &mut problems),
+            third_hearing: draft.third_hearing,
+            switch_language_by_script: draft.switch_language_by_script,
         };
         settings.check_references(&mut problems);
         if problems.is_empty() {
@@ -139,6 +152,11 @@ impl Settings {
                 what: "starting language",
                 position: 0,
             });
+        }
+        let unknown_names = self.layout.name_languages();
+        if unknown_names.iter().any(|code| !codes.contains(code)) {
+            let what = "language of a field's spoken name";
+            problems.push(SettingsProblem::Unknown { what, position: 0 });
         }
         let mut names = BTreeSet::new();
         for (position, recogniser) in (0_u32..).zip(&self.recognisers) {
@@ -238,6 +256,24 @@ impl Settings {
     pub fn low_confidence(&self) -> Permille {
         self.low_confidence
     }
+
+    /// True when a third recogniser is asked about a decisive difference of two hearings.
+    #[must_use]
+    pub fn third_hearing(&self) -> bool {
+        self.third_hearing
+    }
+
+    /// True when an answer in another language's script has its part heard in that language.
+    #[must_use]
+    pub fn switch_language_by_script(&self) -> bool {
+        self.switch_language_by_script
+    }
+
+    /// The languages, in the order of the settings.
+    #[must_use]
+    pub fn languages(&self) -> &[Language] {
+        &self.languages
+    }
 }
 
 /// Checks the lengths of the lists.
@@ -298,6 +334,8 @@ impl Encode for Settings {
         out.bool(self.live_words);
         out.bool(self.placement);
         self.low_confidence.encode(out);
+        out.bool(self.third_hearing);
+        out.bool(self.switch_language_by_script);
     }
 }
 
@@ -318,6 +356,8 @@ impl Decode for Settings {
             live_words: input.bool()?,
             placement: input.bool()?,
             low_confidence: Permille::decode(input)?,
+            third_hearing: input.bool()?,
+            switch_language_by_script: input.bool()?,
         };
         if settings.recheck().is_empty() {
             Ok(settings)

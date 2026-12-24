@@ -74,6 +74,7 @@ fn client_run(seed: u64) -> (Dictation, Vec<Step>) {
             part: PartNo(part),
             part_start: SampleOffset(begin),
             length: Samples(SECOND as u64),
+            voiced: true,
         };
         wishes.extend(hear_wishes(&[send(&mut dictation, now, &cut)]));
         let words: Vec<&str> = (0..rng.between(1, 5)).map(|_| *rng.pick(&WORDS)).collect();
@@ -85,6 +86,7 @@ fn client_run(seed: u64) -> (Dictation, Vec<Step>) {
             let answer = WishAnswer::Heard {
                 text: Spoken::new(text.join(" ")),
                 confidence: Permille::new(rng.below(1001) as u16),
+                provisional: false,
             };
             now += rng.below(500);
             let step = send(
@@ -341,27 +343,27 @@ fn seeded_clients_rebuild_the_same_state_after_every_step() {
 /// must come out the same on every system; a change of the encoding or of the core's decisions
 /// changes them, and then they are computed again on purpose (and `ENCODING_VERSION` considered).
 const GOLDEN: [u64; 21] = [
-    0x994b_eacf_caae_a7fb,
-    0x5d36_b129_848f_62ef,
-    0x044a_c11e_66e1_a06c,
-    0xdd3a_72a9_760c_2795,
-    0xec79_6fbc_372c_173d,
-    0xf3c8_69b5_268e_c142,
-    0xffdb_c8fe_0521_f6e7,
-    0x0928_9a67_4163_b170,
-    0x9a85_82fc_88b3_1789,
-    0xbc33_1e78_bbf4_f41b,
-    0xcafc_32d7_b02d_7b11,
-    0x1089_9958_f98a_0bb5,
-    0x2af6_18d2_f60e_c79e,
-    0x9600_3ee0_07f9_ed63,
-    0xb141_2c88_8327_28a3,
-    0xacda_95f9_63b4_d9dc,
-    0x828c_0010_4b5e_8c36,
-    0x1015_1a07_5bd4_016b,
-    0x8aa4_242a_11ce_cb0d,
-    0x33a6_a3c5_ddd1_8621,
-    0xc4cb_e1e3_e86f_ccdf,
+    0x1a12_a9e4_3e4c_16aa,
+    0x775a_f66e_1b39_eb78,
+    0x51a4_bcc2_c8ac_ccdf,
+    0xff89_a63e_c269_cb8f,
+    0xe5f9_3590_7979_84fe,
+    0xffa6_40b5_8146_8455,
+    0xe9d9_1381_f291_29f5,
+    0x8771_3dc9_13bb_d75a,
+    0x614a_6ef3_c6a8_4781,
+    0x5b8e_23b2_ef31_583a,
+    0xdeae_0781_edf5_fed3,
+    0x5c75_23d8_9bbd_1100,
+    0xa940_c458_01df_014c,
+    0xf4aa_0691_3ff9_5979,
+    0xc830_199e_8fa0_3ca8,
+    0xea65_6ec9_a10b_3be5,
+    0x0fc3_ed28_d54c_49bf,
+    0xbca1_29f0_fd93_5e79,
+    0xf428_2b67_7ab8_411b,
+    0x49e9_4d06_b213_9dac,
+    0x5ba0_33df_9189_a6b7,
 ];
 
 // covers: REQ-SAME-004

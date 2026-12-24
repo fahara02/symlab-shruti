@@ -80,6 +80,31 @@ function heardOf(form, heard) {
 }
 
 /** One item as a slip of tape. */
+/** Playback: how to find an item's sound, and how to play it. Set once by the page. */
+const playback = { soundOf: () => undefined, play: () => undefined };
+
+/**
+ * Lets slips whose words have sound on the page's tape play it back.
+ * @param {(item: object) => Int16Array | undefined} soundOf
+ * @param {(pcm: Int16Array) => void} play
+ */
+export function wirePlayback(soundOf, play) {
+  playback.soundOf = soundOf;
+  playback.play = play;
+}
+
+function playButton(item) {
+  if (item.owner !== "engine" || !playback.soundOf(item)) return undefined;
+  const button = el("button", { type: "button", class: "slip-play", title: "Hear what was said", text: "▶" });
+  button.setAttribute("aria-label", "Hear what was said");
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const pcm = playback.soundOf(item);
+    if (pcm) playback.play(pcm);
+  });
+  return button;
+}
+
 export function slipOf(item, personText, heard = new Map()) {
   const owner = item.owner;
   const text = owner === "person" && personText.has(item.id) ? personText.get(item.id) : item.text;
@@ -101,6 +126,8 @@ export function slipOf(item, personText, heard = new Map()) {
     slip.append(el("span", { class: "slip-heard", text: `heard: ${forms.map((form) => heardOf(form, heard)).join(", ")}` }));
     slip.title = `Written by the engine's named rules: ${said}`;
   }
+  const listen = playButton(item);
+  if (listen) slip.prepend(listen);
   if (owner === "person") slip.append(stamp("yours", "yours"));
   else if (item.disputes.length > 0) slip.append(stamp("query", "query"));
   else if (item.certainty === "toConfirm") slip.append(stamp("confirm", "to confirm"));
@@ -118,7 +145,12 @@ export function pasteItems(items, personText, layout, reading = []) {
   const unplaced = byId("unplaced");
   unplaced.replaceChildren();
   let notPlaced = 0;
+  const instructions = [];
   for (const item of items) {
+    if (item.place.kind === "instruction") {
+      instructions.push(item.text);
+      continue;
+    }
     const slip = slipOf(item, personText, heard);
     if (item.place.kind === "field" && known.has(item.place.field)) {
       const cell = document.querySelector(
@@ -133,7 +165,10 @@ export function pasteItems(items, personText, layout, reading = []) {
     unplaced.append(slip);
   }
   if (notPlaced === 0) {
-    unplaced.append(el("p", { class: "empty", text: "Headings you say, and words with nowhere to go, wait here. None is dropped." }));
+    unplaced.append(el("p", { class: "empty", text: "Words with nowhere to go wait here. None is dropped. Headings you say steer the form and are counted, not written." }));
+  }
+  if (instructions.length > 0) {
+    unplaced.append(el("p", { class: "instructions", text: `Heard as instructions, counted, not written: ${instructions.join(" · ")}` }));
   }
   byId("unplaced-count").textContent = String(notPlaced);
   return notPlaced;

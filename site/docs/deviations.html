@@ -15,6 +15,7 @@
         <a href="tutorial.html">Tutorial</a>
         <a href="guide.html">Guide</a>
         <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
         <a href="faq.html">FAQ</a>
         <a href="index.html">All documents</a>
         <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
@@ -43,6 +44,10 @@ used somewhere in the code; a stale entry fails the check.</li>
 <thead><tr><th>Id</th><th>Rule</th><th>Where</th><th>Reason</th><th>Risk</th></tr></thead>
 <tbody>
 <tr><td>DEV-001</td><td><code>unsafe_code</code> is denied</td><td><code>crates/shruti-core/tests/guarantees/bounded.rs</code>, <code>crates/shruti-core/tests/measure.rs</code></td><td>A test that counts the core's allocations needs its own global allocator, and <code>GlobalAlloc</code> is an unsafe trait. The allocator only counts sizes and forwards every call to <code>System</code>.</td><td>None for the library: the code is in tests and never part of the crate. A mistake there could only make a test count wrongly.</td></tr>
+<tr><td>DEV-002</td><td><code>clippy::float_arithmetic</code> is denied</td><td><code>crates/shruti-native/src/worker/pcm.rs</code> (<code>to_float</code>)</td><td>The native runtimes take float samples; turning 16-bit samples into floats needs one division by 32768, which is exact. All decisions stay in whole numbers.</td><td>None beyond float rounding of the samples handed to a model.</td></tr>
+<tr><td>DEV-003</td><td><code>deprecated</code> items are not used</td><td><code>crates/shruti-hear/src/http/mod.rs</code> (<code>ring_provider</code>), <code>crates/shruti-place-ai/src/http/mod.rs</code>, <code>crates/shruti-serve/src/listen.rs</code></td><td>rustls marks its <code>ring</code> crypto backend as deprecated because ring has no post-quantum key exchange. The alternative, aws-lc-rs, is a large C build with OpenSSL licence terms.</td><td>No post-quantum key exchange; TLS 1.2 and 1.3 are otherwise unchanged. To be revisited when ring or a light alternative offers it.</td></tr>
+<tr><td>DEV-004</td><td>No <code>unsafe</code> code</td><td><code>crates/shruti-native/src/worker/engines/litert.rs</code>, only with feature <code>tflite</code></td><td>Calling the LiteRT C library needs a foreign-function edge. Every block carries a <code>// SAFETY:</code> reason; struct sizes are asserted at compile time.</td><td>A wrong declaration or a changed LiteRT ABI could corrupt memory, but only inside the worker process: the host gets <code>Crashed</code> and restarts it.</td></tr>
+<tr><td>DEV-005</td><td>The code standard's lints</td><td><code>crates/shruti-serve/src/proto/mod.rs</code> (the gRPC code generated from <code>shruti.proto</code>)</td><td>The code is generated at build time from the protocol file, so it cannot drift from it; hand-editing it to meet the standard would undo that.</td><td>None in our own code; the generated code is the widely used prost/tonic output.</td></tr>
 </tbody>
 </table></div>
         </article>

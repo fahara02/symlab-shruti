@@ -1,0 +1,94 @@
+[package]
+name = "shruti-serve"
+description = "The transports of a Symlab Shruti hub: gRPC, WebSocket, server-sent events with HTTP, over HTTP/1.1 and HTTP/2 (plain or TLS) from one listener, and the shruti-server binary with its config file."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[[bin]]
+name = "shruti-server"
+path = "src/bin/shruti-server.rs"
+
+[features]
+default = ["ai-placers"]
+# Placers that ask a language model (Claude, or any OpenAI-compatible server). Heard words leave
+# the computer only when a profile names such a placer.
+ai-placers = ["dep:shruti-place-ai"]
+
+[dependencies]
+shruti-core = { path = "../shruti-core" }
+shruti-json = { path = "../shruti-json" }
+shruti-server = { path = "../shruti-server", features = ["file-journal"] }
+shruti-hear = { path = "../shruti-hear", features = ["http"] }
+shruti-native = { path = "../shruti-native" }
+shruti-place = { path = "../shruti-place" }
+shruti-place-ai = { path = "../shruti-place-ai", features = ["anthropic", "openai"], optional = true }
+# The async runtime: sockets, timers, signals, and the blocking pool the hub's calls run on.
+# MIT.
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }
+# Routes, WebSocket and server-sent events over hyper. MIT.
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "http2", "ws", "tokio", "query"] }
+# gRPC on HTTP/2: the Hub service generated from proto/shruti/v1/shruti.proto. MIT.
+tonic = { version = "=0.14.11", default-features = false, features = ["codegen", "router"] }
+# gRPC reflection, so grpcurl and similar tools need no proto file. MIT.
+tonic-reflection = { version = "=0.14.11", default-features = false, features = ["server"] }
+# The protobuf codec of the generated service. MIT.
+tonic-prost = { version = "=0.14.11", default-features = false }
+# Protobuf messages. Apache-2.0.
+prost = { version = "=0.14.6", default-features = false, features = ["std", "derive"] }
+# HTTP/1.1 and HTTP/2 on one listener (h2c and TLS), with graceful shutdown. MIT.
+hyper = { version = "=1.13.1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "=0.1.22", features = ["server-auto", "server-graceful", "tokio", "service"] }
+# map_request, to give every request its peer's address. MIT.
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+# TLS on the listener, on rustls with ring (the same as shruti-hear). MIT OR Apache-2.0.
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["tls12"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+# SHA-256 of the console page's inline script, for its content security policy; already in
+# the build through rustls. Apache-2.0 AND ISC.
+ring = "=0.17.14"
+# PEM files of the certificate and key. MIT OR Apache-2.0.
+rustls-pki-types = { version = "=1.16.0", features = ["std"] }
+# A channel as a stream (a response body). MIT.
+tokio-stream = { version = "=0.1.19", default-features = false }
+# Stream and sink combinators for WebSocket halves. MIT OR Apache-2.0.
+futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
+# The config file only: TOML into plain structs. MIT OR Apache-2.0.
+serde = { version = "=1.0.230", features = ["derive"] }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+# The JSON messages of the protocol. MIT OR Apache-2.0.
+serde_json = "=1.0.157"
+# Sound in JSON is base64 (pcm16le). MIT OR Apache-2.0.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+# Session ids of the HTTP transport, from the operating system. MIT OR Apache-2.0.
+getrandom = "=0.4.4"
+
+[build-dependencies]
+# Generates the messages and the Hub service from the proto file at build time. MIT / Apache-2.0.
+tonic-prost-build = "=0.14.11"
+prost-build = "=0.14.6"
+# protoc itself, so a build needs no system protoc. Apache-2.0 (protoc: BSD-3-Clause).
+protoc-bin-vendored = "=3.3.0"
+
+[dev-dependencies]
+shruti-server = { path = "../shruti-server", features = ["file-journal"] }
+# Clients for the tests: gRPC channels (h2c and TLS), WebSocket, plain HTTP/1.1 and HTTP/2.
+tonic = { version = "=0.14.11", default-features = false, features = ["codegen", "router", "transport", "tls-ring"] }
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+hyper = { version = "=1.13.1", features = ["client", "server", "http1", "http2"] }
+hyper-util = { version = "=0.1.22", features = ["client", "server-auto", "server-graceful", "tokio", "service"] }
+http-body-util = "=0.1.5"
+tonic-reflection = { version = "=0.14.11", default-features = false, features = ["server"] }
+tokio-stream = { version = "=0.1.19", default-features = false }
+# A certificate made for the TLS tests. MIT OR Apache-2.0.
+rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
+
+[lints]
+workspace = true

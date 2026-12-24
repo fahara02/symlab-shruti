@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::comment::{self, Comment};
+use crate::breach::{self, Breach};
 use crate::ids::requirement_ids;
 use crate::output;
 use crate::source_files::{
@@ -42,7 +42,7 @@ struct Trace {
     coverage: Vec<Coverage>,
 }
 
-/// `cargo xtask trace`: prints the trace table and this rule's comments; true when none.
+/// `cargo xtask trace`: prints the trace table and this rule's breaches; true when none.
 pub fn print(root: &Path) -> bool {
     let sources = match Sources::load(root) {
         Ok(sources) => sources,
@@ -56,24 +56,24 @@ pub fn print(root: &Path) -> bool {
             for row in table(&trace) {
                 output::say(&row);
             }
-            comment::report(RULE, &comments(&trace))
+            breach::report(RULE, &breaches(&trace))
         }
-        Err(missing) => comment::report(RULE, &[missing]),
+        Err(missing) => breach::report(RULE, &[missing]),
     }
 }
 
-/// The comments of this rule, for `cargo xtask check`.
-pub fn check(root: &Path, sources: &Sources) -> Vec<Comment> {
+/// The breaches of this rule, for `cargo xtask check`.
+pub fn check(root: &Path, sources: &Sources) -> Vec<Breach> {
     match load(root, sources) {
-        Ok(trace) => comments(&trace),
+        Ok(trace) => breaches(&trace),
         Err(missing) => vec![missing],
     }
 }
 
 /// Reads the requirement list and the coverage comments of every test.
-fn load(root: &Path, sources: &Sources) -> Result<Trace, Comment> {
+fn load(root: &Path, sources: &Sources) -> Result<Trace, Breach> {
     let list_text = fs::read_to_string(root.join(LIST_PATH))
-        .map_err(|_| Comment::general(format!("{LIST_PATH} missing")))?;
+        .map_err(|_| Breach::general(format!("{LIST_PATH} missing")))?;
     let mut requirements = requirement_ids(&list_text);
     requirements.sort();
     requirements.dedup();
@@ -83,10 +83,52 @@ fn load(root: &Path, sources: &Sources) -> Result<Trace, Comment> {
         .flat_map(|file| coverage_in(file, test_start(&file.text)));
     let documented = sources.library.iter().flat_map(doc_test_coverage);
     let integration = sources.tests.iter().flat_map(|file| coverage_in(file, 0));
+    let scripts = script_tests(root);
+    let scripted = scripts.iter().flat_map(|file| coverage_in(file, 0));
     Ok(Trace {
         requirements,
-        coverage: unit.chain(integration).chain(documented).collect(),
+        coverage: unit
+            .chain(integration)
+            .chain(documented)
+            .chain(scripted)
+            .collect(),
     })
+}
+
+/// The JavaScript test files of the npm packages and the lab: `npm/*/test/*.js` and
+/// `site/test/*.mjs`. Their tests are `test("name", ...)` calls.
+fn script_tests(root: &Path) -> Vec<SourceFile> {
+    let mut folders: Vec<(std::path::PathBuf, &str)> = vec![(root.join("site/test"), "mjs")];
+    let packages = fs::read_dir(root.join("npm"))
+        .into_iter()
+        .flatten()
+        .flatten();
+    folders.extend(packages.map(|package| (package.path().join("test"), "js")));
+    let mut files: Vec<SourceFile> = folders
+        .iter()
+        .flat_map(|(folder, extension)| script_files(root, folder, extension))
+        .collect();
+    files.sort_by(|a, b| a.shown.cmp(&b.shown));
+    files
+}
+
+/// The files of one folder with one extension, read.
+fn script_files(root: &Path, folder: &Path, extension: &str) -> Vec<SourceFile> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
+        .filter_map(|path| {
+            let text = fs::read_to_string(&path).ok()?;
+            let relative = path.strip_prefix(root).ok()?.to_path_buf();
+            let shown = relative.to_string_lossy().replace('\\', "/");
+            Some(SourceFile {
+                shown,
+                relative,
+                text,
+            })
+        })
+        .collect()
 }
 
 /// The coverage comments of `file` from byte `start` on.
@@ -151,8 +193,12 @@ fn following_test(lines: &[&str]) -> String {
         .to_owned()
 }
 
-/// The name of the function that `line` defines, if it defines one.
+/// The name of the function that `line` defines, if it defines one; in a script, the name of
+/// the `test("name", ...)` it starts.
 fn function_name(line: &str) -> Option<&str> {
+    if let Some(rest) = line.trim_start().strip_prefix("test(\"") {
+        return rest.split('"').next().filter(|name| !name.is_empty());
+    }
     let position = line
         .match_indices("fn ")
         .map(|(position, _)| position)
@@ -165,25 +211,25 @@ fn function_name(line: &str) -> Option<&str> {
 }
 
 /// Requirements no test covers, and ids that tests cover but the list does not hold.
-fn comments(trace: &Trace) -> Vec<Comment> {
-    let mut comments: Vec<Comment> = trace
+fn breaches(trace: &Trace) -> Vec<Breach> {
+    let mut breaches: Vec<Breach> = trace
         .requirements
         .iter()
         .filter(|id| covering_tests(trace, id).is_empty())
-        .map(|id| Comment::in_file(LIST_PATH, format!("{id} has no covering test")))
+        .map(|id| Breach::in_file(LIST_PATH, format!("{id} has no covering test")))
         .collect();
     let requirements = &trace.requirements;
-    comments.extend(
+    breaches.extend(
         trace
             .coverage
             .iter()
             .flat_map(|coverage| unknown_ids(coverage, requirements)),
     );
-    comments
+    breaches
 }
 
-/// The comments for the ids of one comment that are not in the list.
-fn unknown_ids(coverage: &Coverage, requirements: &[String]) -> Vec<Comment> {
+/// The breaches for the ids of one comment that are not in the list.
+fn unknown_ids(coverage: &Coverage, requirements: &[String]) -> Vec<Breach> {
     coverage
         .ids
         .iter()
@@ -191,7 +237,7 @@ fn unknown_ids(coverage: &Coverage, requirements: &[String]) -> Vec<Comment> {
         .map(|id| {
             let test = &coverage.test;
             let message = format!("test `{test}` covers {id}, which {LIST_PATH} does not list");
-            Comment::at_line(&coverage.file, coverage.line, message)
+            Breach::at_line(&coverage.file, coverage.line, message)
         })
         .collect()
 }

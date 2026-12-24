@@ -44,6 +44,7 @@ fn speak(dictation: &mut Dictation) -> Result<Vec<Wish>, Failed> {
         part,
         part_start,
         length: Samples(16_000),
+        voiced: true,
     };
     Ok(dictation.step(TimeMs(1_000), &cut).wishes)
 }
@@ -58,6 +59,7 @@ fn world(wish: Wish) -> Option<(WishId, WishAnswer)> {
                 WishAnswer::Heard {
                     text,
                     confidence: None,
+                    provisional: false,
                 },
             ))
         }

@@ -5,7 +5,7 @@
  * Messages in:  {type: "load", runtime, model, recognisers: [{name, decoding}]}
  *               {type: "hear", job, name, pcm: Int16Array, sampleRate}
  * Messages out: {type: "progress", what, loaded, total} {type: "ready"} {type: "failed", job?, message}
- *               {type: "heard", job, text, ms}
+ *               {type: "heard", job, text, tokens?, timestamps?, ms}
  */
 import { fetchPinned } from "./fetch-pinned.js";
 
@@ -111,7 +111,12 @@ function hear({ name, pcm, sampleRate }) {
   try {
     stream.acceptWaveform(sampleRate, samples);
     recogniser.decode(stream);
-    return String(recogniser.getResult(stream).text ?? "").trim();
+    const result = recogniser.getResult(stream);
+    return {
+      text: String(result.text ?? "").trim(),
+      tokens: Array.isArray(result.tokens) ? result.tokens.map(String) : undefined,
+      timestamps: Array.isArray(result.timestamps) ? result.timestamps.map(Number) : undefined,
+    };
   } finally {
     stream.free();
   }
@@ -131,8 +136,8 @@ self.onmessage = ({ data }) => {
     if (data.type !== "hear") return;
     const started = performance.now();
     try {
-      const text = hear(data);
-      post({ type: "heard", job: data.job, text, ms: Math.round(performance.now() - started) });
+      const { text, tokens, timestamps } = hear(data);
+      post({ type: "heard", job: data.job, text, tokens, timestamps, ms: Math.round(performance.now() - started) });
     } catch (error) {
       post({ type: "failed", job: data.job, message: String(error?.message ?? error) });
     }

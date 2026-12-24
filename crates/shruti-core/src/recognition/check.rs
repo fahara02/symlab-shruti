@@ -90,6 +90,16 @@ fn words_allowed(context: AnswerContext<'_>) -> u64 {
         .min(context.limits.part_words_max)
 }
 
+/// True when a text has letters and they fit the language: the share of letters in scripts it
+/// does not allow stays within its limit.
+#[must_use]
+pub fn fits_language(text: &str, language: &Language) -> bool {
+    let has_letters = text
+        .chars()
+        .any(|letter| crate::model::script::Script::of(letter).is_some());
+    has_letters && !is_foreign(text, language)
+}
+
 /// True when the share of letters in scripts the language does not allow is above its limit.
 fn is_foreign(text: &str, language: &Language) -> bool {
     let mut letters: u64 = 0;

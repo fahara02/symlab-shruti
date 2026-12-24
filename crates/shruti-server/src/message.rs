@@ -4,7 +4,7 @@
 
 use shruti_core::{
     Answer, Board, Command, Event, Failure, Focus, Frame, ItemId, LiveWords, Note, PartNo,
-    QuestionId, Reply, SampleOffset, Samples, Seq,
+    QuestionId, Readiness, Reply, SampleOffset, Samples, Seq,
 };
 
 use crate::id::DictationId;
@@ -23,6 +23,8 @@ pub enum ClientCommand {
         part_start: SampleOffset,
         /// Its length.
         length: Samples,
+        /// The client's speech detector heard a voice in it; true when unknown.
+        voiced: bool,
     },
     /// The part was no speech.
     Discard {
@@ -93,10 +95,12 @@ impl ClientCommand {
                 part,
                 part_start,
                 length,
+                voiced,
             } => Command::Cut {
                 part,
                 part_start,
                 length,
+                voiced,
             },
             ClientCommand::Discard { part } => Command::Discard { part },
             ClientCommand::Pause => Command::Pause,
@@ -160,6 +164,8 @@ pub enum ServerMessage {
     Snapshot {
         /// Items, questions and words as they stand.
         board: Box<Board>,
+        /// The person's cursor as it stands.
+        focus: Focus,
         /// The number of the last event the board holds.
         latest: Seq,
     },
@@ -182,6 +188,10 @@ pub enum ServerMessage {
     Note(Note),
     /// A fault of the world met during a step; the step went on.
     Failure(Failure),
+    /// What stands between the dictation and its signature, as the core's
+    /// `Dictation::readiness` says: sent when a session begins and whenever it changes, so that
+    /// no client works it out for itself.
+    Readiness(Box<Readiness>),
     /// The last message of a session.
     Closed(CloseReason),
 }

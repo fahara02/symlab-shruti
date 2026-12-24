@@ -4,11 +4,11 @@
 //! base, encoding, model, sound, recognition, placement, dictation. A file in one layer may
 //! name `crate::<layer>` only for its own layer or a lower one. Paths are read from every line
 //! that is not a comment, both `crate::x` and `crate::{x, y}`. `lib.rs` is the table of
-//! contents and is exempt; any other file outside the layer folders is a comment.
+//! contents and is exempt; any other file outside the layer folders is a breach.
 
 use std::path::Path;
 
-use crate::comment::Comment;
+use crate::breach::Breach;
 use crate::source_files::{
     SourceFile, brace_depth_after, leading_identifier, line_number_at, starts_word,
     without_comment_lines,
@@ -42,12 +42,12 @@ struct CratePath {
 }
 
 /// Every use of a higher or unknown layer in shruti-core.
-pub fn comments(library: &[SourceFile]) -> Vec<Comment> {
+pub fn breaches(library: &[SourceFile]) -> Vec<Breach> {
     library.iter().flat_map(layer_breaks).collect()
 }
 
 /// The uses of a higher or unknown layer in one file; none for files of other crates.
-fn layer_breaks(file: &SourceFile) -> Vec<Comment> {
+fn layer_breaks(file: &SourceFile) -> Vec<Breach> {
     let Ok(inside) = file.relative.strip_prefix(CORE_SOURCE) else {
         return Vec::new();
     };
@@ -55,24 +55,24 @@ fn layer_breaks(file: &SourceFile) -> Vec<Comment> {
         return Vec::new();
     }
     let Some(own) = layer_of(inside) else {
-        return vec![Comment::in_file(&file.shown, OUTSIDE.to_owned())];
+        return vec![Breach::in_file(&file.shown, OUTSIDE.to_owned())];
     };
     let code = without_comment_lines(&file.text);
     crate_paths(&code)
         .into_iter()
         .filter(|path| layer_rank(&path.head).is_none_or(|rank| rank > own))
-        .map(|path| break_comment(file, own, &path))
+        .map(|path| layer_breach(file, own, &path))
         .collect()
 }
 
-/// The comment for a path that reaches above layer `own`.
-fn break_comment(file: &SourceFile, own: usize, path: &CratePath) -> Comment {
+/// The breach for a path that reaches above layer `own`.
+fn layer_breach(file: &SourceFile, own: usize, path: &CratePath) -> Breach {
     let layer = LAYERS.get(own).copied().unwrap_or_default();
     let message = format!(
         "`crate::{}` is not layer `{layer}` or a layer below it",
         path.head
     );
-    Comment::at_line(&file.shown, path.line, message)
+    Breach::at_line(&file.shown, path.line, message)
 }
 
 /// The layer of a file, by its first folder below the source folder (or its own stem).

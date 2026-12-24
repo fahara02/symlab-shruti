@@ -15,6 +15,7 @@
         <a href="tutorial.html" aria-current="page">Tutorial</a>
         <a href="guide.html">Guide</a>
         <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
         <a href="faq.html">FAQ</a>
         <a href="index.html">All documents</a>
         <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
@@ -112,6 +113,7 @@ reason. A refused command changes nothing, so you may send it again.</p>
         part,
         part_start,
         length: Samples(16_000),
+        voiced: true,
     };
     Ok(dictation.step(TimeMs(1_000), &amp;cut).wishes)
 }</code></pre>
@@ -130,6 +132,7 @@ fn world(wish: Wish) -&gt; Option&lt;(WishId, WishAnswer)&gt; {
                 WishAnswer::Heard {
                     text,
                     confidence: None,
+                    provisional: false,
                 },
             ))
         }</code></pre>
@@ -219,7 +222,7 @@ items and any open questions.</p>
 <code>RulePlacer</code> follows the way people dictate into a form:</p>
 <ol>
 <li>If the cursor is set to &quot;only here&quot;, everything goes there.</li>
-<li>A sentence that is only a field's heading (&quot;Comments.&quot;) makes that field the current one. The heading's own words
+<li>A sentence that is only a field's heading (&quot;Defects.&quot;) makes that field the current one. The heading's own words
 are shown as not placed, since a heading is a command, not content.</li>
 <li>While a heading is current, sentences go to its field.</li>
 <li>Otherwise a sentence goes to the field whose <strong>terms</strong> it holds most often. A tie goes to the field first on the
@@ -258,7 +261,7 @@ fn settings() -&gt; Result&lt;Settings, Failed&gt; {
         languages: vec![english],
         recognisers: vec![RecogniserDraft::new(&quot;my recogniser&quot;)],
         layout: LayoutDraft {
-            fields: vec![FieldDraft::plain(&quot;comments&quot;), FieldDraft::plain(&quot;action&quot;)],
+            fields: vec![FieldDraft::plain(&quot;defects&quot;), FieldDraft::plain(&quot;action&quot;)],
         },
         live_words: false,
         ..SettingsDraft::default()
@@ -275,8 +278,8 @@ fn description(settings: &amp;Settings) -&gt; Result&lt;Description, Failed&gt; 
     let draft = DescriptionDraft {
         fields: vec![
             FieldDescription {
-                id: &quot;comments&quot;.to_owned(),
-                title: &quot;Comments&quot;.to_owned(),
+                id: &quot;defects&quot;.to_owned(),
+                title: &quot;Defects&quot;.to_owned(),
                 other_names: vec![&quot;what we saw&quot;.to_owned()],
                 terms: vec![&quot;crack&quot;.to_owned(), &quot;seal&quot;.to_owned()],
             },
@@ -371,12 +374,12 @@ turns the difference into changes: items added, replaced or removed, in one <cod
     Ok(())
 }</code></pre>
 <p>It prints:</p>
-<pre><code class="language-text">    comments: the left door seal is not tight.
+<pre><code class="language-text">    defects: the left door seal is not tight.
 (not placed): Action.
       action: order a new seal by Friday.
 finished: true</code></pre>
 <ul>
-<li>&quot;seal&quot; is a term of <code>comments</code>, so the first sentence goes there (rule 4).</li>
+<li>&quot;seal&quot; is a term of <code>defects</code>, so the first sentence goes there (rule 4).</li>
 <li>&quot;Action.&quot; is a heading: it makes <code>action</code> current and is itself shown as not placed (rule 2).</li>
 <li>The last sentence holds &quot;seal&quot; too, but a heading is current, so it goes to <code>action</code> (rule 3).</li>
 </ul>
@@ -635,7 +638,7 @@ finished: true</code></pre>
 must take sound while a part is heard runs the driver on a thread of its own, or does the wishes itself, as in
 lessons 1 and 2.</p>
 <h3 id="a-local-model"><a class="anchor" href="#a-local-model">A local model</a></h3>
-<div class="alert alert-important"><p class="alert-title">Important</p><p>To fill when <a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/native.md">docs/native.md</a> is written. <code>shruti-native</code> is being built; nothing below names its API
+<div class="alert alert-important"><p class="alert-title">Important</p><p>To fill when <a href="native.html">docs/native.md</a> is written. <code>shruti-native</code> is being built; nothing below names its API
 yet.</p></div>
 <p>The steps will be:</p>
 <ol>

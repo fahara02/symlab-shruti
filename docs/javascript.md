@@ -73,6 +73,8 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
+| `dictation.readiness()` | `Readiness` | What still stands between the dictation and its signature (see [Ready to sign](#ready-to-sign)). Changes nothing. |
+| `dictation.history()` | `HistoryEntry[]` | The events read as a history a person can follow (see [History](#history)). |
 | `dictation.free()` | | Gives the memory back. A later call throws; a second `free()` does nothing. |
 
 `nowMs`, `partStart`, `offset` and `afterSeq` may be numbers or `BigInt`s. `part` is a number from 0 to 4294967295.
@@ -107,19 +109,31 @@ A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may b
 | `liveWords` | boolean | true | Live words are read while a part is spoken. |
 | `placement` | boolean | true | Placements are asked for after phrases and changes. |
 | `lowConfidencePermille` | number | core default | Confidence below which a phrase is low. |
+| `thirdHearing` | boolean | false | Two hearings that differ in a decisive word are put to a third recogniser of the language, within the part's budget, before the person is asked; the question then names the option two of three agree on. |
+| `switchLanguageByScript` | boolean | false | An answer refused for its script whose letters fit another language has the part heard again in that language, once per part. |
 
 `LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, equivalents? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
 `"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
 out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
 rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number; `commands`
-(`[{ phrase: "scratch that", command: "undoLast" }]`) are phrases that are commands when said on their own;
+(`[{ phrase: "scratch that", command: "undoLast" }, { phrase: "next row", command: "nextRow" }]`) are phrases that
+are commands when said on their own; `patterns` are commands with heard words in them, `{ command, prefix, middle? }`:
+`{ command: "correctLast", prefix: "no" }` ("no, left": the last decisive word of the phrase before becomes the heard
+decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
+occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
+the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
 `equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`).
 
-`RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback? }`. `languages` empty or left out: all.
+`RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }`. `languages` empty or left out: all.
+`shortestMs` (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
+next recogniser that takes it, and when none does, it is not heard (see `cut` and `notHeard`).
 
-`FieldDraft`: `{ id, fields?, holdsAlone? }`. A field with `fields` is a group whose fields repeat in rows.
+`FieldDraft`: `{ id, fields?, holdsAlone?, words?, names? }`. A field with `fields` is a group whose fields repeat in
+rows. `words` go with every hearing while the cursor stands in the field (those written in the part's language's
+scripts, within the word list's limit); `names` (`[{ language: "en", name: "comments" }]`) are what the person calls
+the field, for "go to <name>".
 
 `LimitsDraft` keys (all numbers): `keptSoundMsMax`, `partMsMax`, `partBudgetMs`, `partWaitMs`, `liveFirstMs`,
 `liveEveryMs`, `liveBudgetMs`, `placeBudgetMs`, `openPartsMax`, `parallelHearingsMax`, `partsMax`, `answerCharsMax`,
@@ -151,7 +165,7 @@ rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number;
 | `Source` | `{ kind: "part", part }` or `{ kind: "amendment", amendment }` |
 | `WordRange` | `{ start, end }`: words from `start` up to, not including, `end` |
 | `Span` | `{ source, words }` |
-| `Place` | `{ kind: "field", field, row }` or `{ kind: "notPlaced" }`. `row` is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0). |
+| `Place` | `{ kind: "field", field, row }`, `{ kind: "notPlaced" }`, or `{ kind: "instruction" }` for words said to steer the dictation, such as a spoken heading. `row` is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0). |
 | `Certainty` | `"certain"` or `"toConfirm"` |
 | `Rule` | `"number"` (spoken numbers as digits) or `"unit"` (a unit word as the language writes it) |
 | `Reply` | `{ kind: "choose", option }`, `{ kind: "typed", text }` or `{ kind: "dismiss" }`. Option 0 keeps the words as first heard. |
@@ -162,7 +176,7 @@ rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number;
 | `kind` | Other keys | Meaning |
 |---|---|---|
 | `sound` | `part`, `partStart`, `offset`, `pcm` (array of samples −32768 to 32767) | Sound of a part. Prefer `dictation.sound`. |
-| `cut` | `part`, `partStart`, `length` | The part is complete with `length` samples. |
+| `cut` | `part`, `partStart`, `length`, `voiced?` | The part is complete with `length` samples. `voiced` (default `true`, the safe side) says whether the host's speech detector heard a voice in it: a part too short for every recogniser, or answered with empty text, is then not heard (`tooShort`, `emptyAnswer`) and must be looked at; with `voiced: false` it is silence and ends quietly. A short "no" can decide a meaning, so leave `voiced` out when unsure. Written back only when `false`. |
 | `discard` | `part` | The part was no speech. |
 | `pause` | | Sound is refused until `unpause`. |
 | `unpause` | | |
@@ -179,8 +193,8 @@ rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number;
 
 | `kind` | Other keys | Answers |
 |---|---|---|
-| `heard` | `text`, `confidence?` (0 to 1000 or `null`) | `hear` |
-| `heardTimed` | `text`, `confidence?`, `times`: `[{ startMs, endMs }]`, one per word, from the start of the part's sound | `hear` |
+| `heard` | `text`, `confidence?` (0 to 1000 or `null`), `provisional?` (default `false`) | `hear`. Empty text (or only spaces) means the recogniser heard nothing: the part ends at once and no other recogniser is asked. `provisional: true` shows the words "to confirm", as a fallback's are; written back only when `true`. |
+| `heardTimed` | `text`, `confidence?`, `times`: `[{ startMs, endMs }]`, one per word, from the start of the part's sound, `provisional?` | `hear` |
 | `live` | `text` | `readLive` |
 | `placed` | `items`: `[{ keep?, place, certainty?, spans }]`, `forms?`: `[{ item, rule, span }]` | `place`. `keep` is an engine's item id to keep, or left out for a new one; `certainty` defaults to `"certain"`. Spans, never text: the core builds the text. A form asks for a rule over `span`, inside the item at position `item` of `items`; the core computes what it writes. |
 | `failed` | `why`: `"error"`, `"refused"` or `"unavailable"` | any |
@@ -247,10 +261,10 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 
 | `kind` | Other keys |
 |---|---|
-| `started` | `settings`: `{ sampleRateHz, keepsSound, language, recognisers: [{ name, languages, answerBudgetMs, fallback }], fieldCount, limits, secondHearing, liveWords, placement, lowConfidencePermille }` |
+| `started` | `settings`: `{ sampleRateHz, keepsSound, language, recognisers: [{ name, languages, answerBudgetMs, fallback, shortestMs }], fieldCount, limits, secondHearing, liveWords, placement, lowConfidencePermille, thirdHearing, switchLanguageByScript }` |
 | `rebuilt` | `epoch` |
 | `phrase` | `phrase`: `{ part, start, length, text, language, recogniser, confidence, doubt, gaps, times }` |
-| `notHeard` | `notHeard`: `{ part, start, length, reason, gaps }`; `reason` is `"noRecogniser"`, `"allFailed"` or `"tooManyGaps"` |
+| `notHeard` | `notHeard`: `{ part, start, length, reason, gaps }`; `reason` is `"noRecogniser"`, `"allFailed"`, `"tooManyGaps"`, `"tooShort"` (a voice was heard but the part was shorter than every recogniser takes) or `"emptyAnswer"` (a voice was heard but the recogniser answered with no text); the last two mean something was said here that nobody understood, and the part is listed in `readiness().notHeard` |
 | `discarded` | `part` |
 | `missing` | `missing`: `{ part, last, from, to }`: parts `part` to `last` never arrived; `to` is `null` when the end is not known |
 | `languageSet` | `from` (a part), `code` |
@@ -264,7 +278,8 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `answered` | `question` (its id), `reply` |
 | `stopping` | `nextPart` |
 | `leftNotPlaced` | `why`: a placement fault |
-| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`); what it does follows in the same step |
+| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`) |
+| `corrected` | `target`, `with` (spans): the heard words `with`, said in the command's phrase, stand in for the words `target`, which are replaced |
 | `finished` | `phrases`, `revision` |
 
 - `doubt`: `{ provisional, lowConfidence, unchecked, disputed, unasked }`, all booleans.
@@ -274,8 +289,9 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 - An item: `{ id, owner, place, certainty, spans, text, disputes, forms }`; `owner` is `"engine"` or `"person"`,
   `disputes` the ids of the questions about its words, `forms` the words written by a rule:
   `[{ rule, span, written }]`, with `text` holding what the rule wrote.
-- A question: `{ id, kind, part, words, options }`; `kind` is `"heardDifferently"` or `"heardOnce"`, `options` the
-  texts to choose from.
+- A question: `{ id, kind, part, words, options, recommended }`; `kind` is `"heardDifferently"` or `"heardOnce"`,
+  `options` the texts to choose from, `recommended` the option two of three hearings agree on (a third hearing was
+  asked and agreed with one of them), or `null`. It is a hint: nothing is settled without the person's reply.
 
 The `started` event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to `Dictation.start`.
@@ -295,6 +311,30 @@ from them, so they are what was given to `Dictation.start`.
 - `leftOut`: the "not placed" items the core makes for every run of words that no item or question holds, with ids
   from the next free one: what a placement would leave out. They are not on the board until a placement is taken.
 - `focus`: the person's cursor.
+
+## Ready to sign
+
+`dictation.readiness()`:
+
+```ts
+{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }
+```
+
+`questions` are open question ids; `toConfirm`, `shownNotPlaced` and `instructions` item ids; `notPlaced` runs of live
+words no item or question holds, as spans; `notHeard` and `beingHeard` part numbers; `missing` runs of parts that
+never arrived, `[{ first, last }]`; `awaited` the parts not written yet that the dictation still waits for,
+`{ first, last }` or `null`. `ready` is true when every list is empty but `instructions` (spoken headings keep nothing
+from being ready) and the dictation is not `broken`. The check changes nothing and makes no event.
+
+## History
+
+`dictation.history()` reads the events as a history: one `{ seq, at, kind, … }` per line, in event order, a placement
+giving one line per item. Kinds: `started` (`language`), `rebuilt`, `heard` (`part`, `language`, `recogniser`, `text`,
+`doubt`), `notHeard` (`part`, `reason`), `discarded`, `missing` (`first`, `last`), `languageSet`, `focusSet`,
+`paused`, `unpaused`, `placed` (`item`, `place`, `text`, `certainty`, `new`), `removed` (`item`), `undone`, `edited`,
+`asked` (`question`, `questionKind`, `part`, `options`, `recommended`), `answered` (`question`, `reply`), `spoken`,
+`corrected` (`target`, `replaced`, `with`: both texts), `leftNotPlaced`, `stopping`, `finished`. It holds the words:
+it is the host's record.
 
 ## A whole dictation
 

@@ -1,0 +1,308 @@
+//! The recognisers of the binary's dictations, from the config file. A native recogniser is one
+//! supervised worker process with its model, shared by every dictation and hearing one clip at a
+//! time; an HTTP recogniser is made for each dictation from its settings; a scripted one hears
+//! the same words in every part, to try the server without a model.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use shruti_core::{RecogniserNo, Settings, fnv1a};
+use shruti_hear::fakes::{Scripted, ScriptedRecogniser};
+use shruti_hear::{
+    HearFailure, Heard, HeardTimed, HttpJsonRecogniser, HttpJsonSettings, HttpRecogniser,
+    HttpSettings, Recognise, Request, SystemClock, World,
+};
+use shruti_native::{NativeRecogniser, Supervision, WorkerCommand};
+use shruti_server::{DictationId, Worlds};
+
+use crate::metrics::Metrics;
+use crate::placers;
+use crate::profiles::ProfilePlan;
+
+/// How a native worker is started: program, arguments, environment, start budget.
+pub type NativeParts = (
+    PathBuf,
+    Vec<String>,
+    BTreeMap<String, String>,
+    Option<Duration>,
+);
+
+/// A recogniser as the config describes it, not started.
+#[derive(Clone, Debug)]
+pub enum MakerPlan {
+    /// A worker process.
+    Native(WorkerCommand, Option<Duration>, bool),
+    /// A server of the Whisper-style transcription interface.
+    Http(HttpSettings, bool),
+    /// Any server that takes a WAV file and answers JSON.
+    HttpJson(Box<HttpJsonSettings>, bool),
+    /// These words, part after part, then the last again.
+    Scripted(Vec<String>, bool),
+}
+
+impl MakerPlan {
+    /// A native recogniser's plan; `live` when it reads live words.
+    #[must_use]
+    pub fn native((program, arguments, environment, start): NativeParts, live: bool) -> MakerPlan {
+        let mut command = WorkerCommand::new(program, &[]);
+        command.arguments = arguments.into_iter().map(OsString::from).collect();
+        command.environment = environment
+            .into_iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect();
+        MakerPlan::Native(command, start, live)
+    }
+
+    /// Whether it reads live words for profiles that show them.
+    #[must_use]
+    pub const fn live(&self) -> bool {
+        match self {
+            MakerPlan::Native(_, _, live)
+            | MakerPlan::Http(_, live)
+            | MakerPlan::HttpJson(_, live)
+            | MakerPlan::Scripted(_, live) => *live,
+        }
+    }
+
+    /// Starts it: a native worker starts loading its model now.
+    #[must_use]
+    pub fn start(&self) -> Maker {
+        match self {
+            MakerPlan::Native(command, start, _live) => {
+                let mut supervision = Supervision::default();
+                if let Some(budget) = start {
+                    supervision.start_budget = *budget;
+                }
+                let recogniser = NativeRecogniser::start(command.clone(), supervision);
+                Maker::Native(Arc::new(Mutex::new(recogniser)))
+            }
+            MakerPlan::Http(settings, _live) => Maker::Http(settings.clone()),
+            MakerPlan::HttpJson(settings, _live) => Maker::HttpJson(settings.clone()),
+            MakerPlan::Scripted(text, _live) => Maker::Scripted(text.clone()),
+        }
+    }
+}
+
+/// Makes a dictation's recogniser of one name.
+pub enum Maker {
+    /// A running worker, shared.
+    Native(Arc<Mutex<NativeRecogniser>>),
+    /// HTTP settings; a recogniser per dictation.
+    Http(HttpSettings),
+    /// JSON recogniser settings; a recogniser per dictation.
+    HttpJson(Box<HttpJsonSettings>),
+    /// Fixed words, part after part.
+    Scripted(Vec<String>),
+}
+
+impl Maker {
+    /// A recogniser for one dictation; an HTTP recogniser sends a hash of the dictation's id
+    /// ([`idempotency_name`]) as the start of its `Idempotency-Key`.
+    fn make(&self, dictation: Option<&DictationId>) -> Box<dyn Recognise + Send> {
+        match self {
+            Maker::Native(shared) => Box::new(SharedNative(Arc::clone(shared))),
+            Maker::Http(settings) => match HttpRecogniser::new(settings.clone()) {
+                Ok(mut recogniser) => {
+                    let name = dictation.map(idempotency_name);
+                    match recogniser.set_dictation_id(name.as_deref()) {
+                        Ok(()) => Box::new(recogniser),
+                        Err(_unusable) => Box::new(Unavailable),
+                    }
+                }
+                Err(_unusable) => Box::new(Unavailable),
+            },
+            Maker::HttpJson(settings) => match HttpJsonRecogniser::new((**settings).clone()) {
+                Ok(recogniser) => Box::new(recogniser),
+                Err(_unusable) => Box::new(Unavailable),
+            },
+            Maker::Scripted(lines) => {
+                let script = lines.iter().map(|line| Scripted::text(line)).collect();
+                Box::new(ScriptedRecogniser::new(script))
+            }
+        }
+    }
+}
+
+/// What an HTTP recogniser sends for a dictation at the start of its `Idempotency-Key`: a hash
+/// of the dictation's id as 16 hexadecimal digits, never the id itself, as whoever knows the id
+/// may ask to attach to the dictation. The same id gives the same name after a restart, so a
+/// request made again after a crash is still known as the same.
+#[must_use]
+pub fn idempotency_name(dictation: &DictationId) -> String {
+    let mut bytes = IDEMPOTENCY_DOMAIN.to_vec();
+    bytes.extend_from_slice(dictation.as_str().as_bytes());
+    format!("{:016x}", fnv1a(&bytes))
+}
+
+/// What the hash of [`idempotency_name`] begins with, so it is not the hash of the id alone.
+const IDEMPOTENCY_DOMAIN: &[u8] = b"shruti-idempotency-key\0";
+
+/// The worlds of the binary's dictations.
+pub struct ConfigWorlds {
+    makers: BTreeMap<String, Maker>,
+    live: Option<String>,
+    profiles: Vec<ProfilePlan>,
+    metrics: Arc<Metrics>,
+}
+
+impl ConfigWorlds {
+    /// Worlds from started recognisers, each with whether it reads live words.
+    #[must_use]
+    pub fn new(
+        makers: BTreeMap<String, (Maker, bool)>,
+        profiles: Vec<ProfilePlan>,
+        metrics: Arc<Metrics>,
+    ) -> ConfigWorlds {
+        let live = makers
+            .iter()
+            .find(|(_name, (_maker, live))| *live)
+            .map(|(name, _maker)| name.clone());
+        let makers = makers
+            .into_iter()
+            .map(|(name, (maker, _live))| (name, maker))
+            .collect();
+        ConfigWorlds {
+            makers,
+            live,
+            profiles,
+            metrics,
+        }
+    }
+
+    /// A recogniser of this name for one dictation, its hearings counted.
+    fn metered(
+        &self,
+        name: &str,
+        dictation: Option<&DictationId>,
+    ) -> Option<Box<dyn Recognise + Send>> {
+        let maker = self.makers.get(name)?;
+        Some(Box::new(Metered {
+            name: name.to_owned(),
+            inner: maker.make(dictation),
+            metrics: Arc::clone(&self.metrics),
+        }))
+    }
+
+    /// The world of a dictation, with its id when known.
+    fn world(&self, dictation: Option<&DictationId>, settings: &Settings) -> World {
+        let mut recognisers: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
+        let named = (0..=u16::MAX).map_while(|number| settings.recogniser(RecogniserNo(number)));
+        for recogniser in named {
+            if let Some(metered) = self.metered(recogniser.name(), dictation) {
+                let _none = recognisers.insert(recogniser.name().to_owned(), metered);
+            }
+        }
+        let live = self
+            .live
+            .as_ref()
+            .filter(|_name| settings.live_words())
+            .and_then(|name| self.metered(name, dictation));
+        let profile = self
+            .profiles
+            .iter()
+            .find(|profile| profile.settings == *settings);
+        World {
+            recognisers,
+            live,
+            place: profile.and_then(placers::place),
+            clock: Box::new(SystemClock::new()),
+        }
+    }
+}
+
+impl ConfigWorlds {
+    /// The native workers, to wait until their models are loaded.
+    #[must_use]
+    pub fn natives(&self) -> Vec<Arc<Mutex<NativeRecogniser>>> {
+        self.makers
+            .values()
+            .filter_map(|maker| match maker {
+                Maker::Native(shared) => Some(Arc::clone(shared)),
+                Maker::Http(_) | Maker::HttpJson(_) | Maker::Scripted(_) => None,
+            })
+            .collect()
+    }
+}
+
+impl Worlds for ConfigWorlds {
+    fn make(&self, settings: &Settings) -> World {
+        self.world(None, settings)
+    }
+
+    fn make_for(&self, dictation: &DictationId, settings: &Settings) -> World {
+        self.world(Some(dictation), settings)
+    }
+}
+
+/// A shared worker as one dictation's recogniser: one clip at a time for all of them.
+struct SharedNative(Arc<Mutex<NativeRecogniser>>);
+
+impl SharedNative {
+    /// The worker, for one clip.
+    fn worker(&self) -> MutexGuard<'_, NativeRecogniser> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Recognise for SharedNative {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        self.worker().hear(request)
+    }
+
+    fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
+        self.worker().hear_keyed(request, key)
+    }
+}
+
+/// A dictation's recogniser whose every hearing is counted and timed, by its name only.
+struct Metered {
+    name: String,
+    inner: Box<dyn Recognise + Send>,
+    metrics: Arc<Metrics>,
+}
+
+impl Metered {
+    /// Counts one hearing.
+    fn count<T>(&self, heard: &Result<T, HearFailure>, began: Instant) {
+        let outcome = match heard {
+            Ok(_) => "answered",
+            Err(HearFailure::EmptyClip) => "emptyClip",
+            Err(HearFailure::Refused) => "refused",
+            Err(HearFailure::Unavailable) => "unavailable",
+            Err(HearFailure::TimedOut) => "timedOut",
+            Err(HearFailure::Crashed) => "crashed",
+            Err(HearFailure::Broken) => "broken",
+            Err(HearFailure::Error) => "error",
+        };
+        self.metrics.heard(&self.name, outcome, began.elapsed());
+    }
+}
+
+impl Recognise for Metered {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        let began = Instant::now();
+        let heard = self.inner.hear(request);
+        self.count(&heard, began);
+        heard
+    }
+
+    fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
+        let began = Instant::now();
+        let heard = self.inner.hear_keyed(request, key);
+        self.count(&heard, began);
+        heard
+    }
+}
+
+/// A recogniser that could not be made: every clip fails as unavailable.
+struct Unavailable;
+
+impl Recognise for Unavailable {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        shruti_hear::refuse_empty(request)?;
+        Err(HearFailure::Unavailable)
+    }
+}

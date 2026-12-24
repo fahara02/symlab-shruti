@@ -1,0 +1,352 @@
+openapi: 3.1.0
+info:
+  title: Symlab Shruti server — HTTP, server-sent events and long polling
+  version: 0.1.0
+  summary: The plain-HTTP transports of a Shruti hub (crates/shruti-serve).
+  description: |
+    A Shruti hub runs dictations for clients that attach with roles. Over plain HTTP a client
+    opens a session with a hello, sends commands with POST, and reads the hub's messages as
+    server-sent events or by long polling. WebSocket (`/v1/ws`) and gRPC (`shruti.v1.Hub`) carry
+    the same messages; see docs/protocol.md and proto/shruti/v1/shruti.proto.
+
+    The JSON shapes of events, answers, the board and the rest are those of docs/javascript.md;
+    they are described loosely here (`Message`) so the schemas cannot drift from the code.
+
+    Not certified, not a medical device, no claim of compliance with any standard.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://127.0.0.1:7700
+    description: shruti-server --demo
+security:
+  - bearer: []
+  - {}
+tags:
+  - name: sessions
+  - name: operations
+paths:
+  /v1/describe:
+    get:
+      tags: [sessions]
+      summary: What a client needs to know before it opens a dictation.
+      responses:
+        "200":
+          description: The profiles, the wait for clients, the queue size and where to cut sound.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Description" }
+        "403": { $ref: "#/components/responses/Refused" }
+  /v1/sessions:
+    post:
+      tags: [sessions]
+      summary: Begins a session with a hello.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Hello" }
+      responses:
+        "201":
+          description: The session's id (keep it like a key) and the welcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, welcome]
+                properties:
+                  session: { type: string, description: 128 random bits as 32 hex digits. }
+                  welcome: { $ref: "#/components/schemas/Message" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "409": { $ref: "#/components/responses/Refused" }
+        "503": { $ref: "#/components/responses/Refused" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /v1/sessions/{session}:
+    parameters: [{ $ref: "#/components/parameters/Session" }]
+    delete:
+      tags: [sessions]
+      summary: Leaves; answered once the client is detached.
+      responses:
+        "204": { description: Left. }
+        "404": { $ref: "#/components/responses/NoSession" }
+  /v1/sessions/{session}/events:
+    parameters:
+      - { $ref: "#/components/parameters/Session" }
+      - name: after
+        in: query
+        description: |
+          Long polling: the last event the client has. When it is not the last one this
+          session handed out (a response was lost), the session attaches again after it.
+        schema: { type: integer, minimum: 0 }
+      - name: wait
+        in: query
+        description: "Long polling: seconds to wait for a first message, at most 30."
+        schema: { type: integer, minimum: 0, maximum: 30 }
+      - name: Last-Event-ID
+        in: header
+        description: "Server-sent events: resume after this event (the session attaches again)."
+        schema: { type: integer, minimum: 0 }
+    get:
+      tags: [sessions]
+      summary: The hub's messages, as server-sent events, or by long polling when `after` or `wait` is given.
+      description: |
+        Server-sent events: one JSON message per event; an `event` message carries its `seq` and a
+        `snapshot` its `latestSeq` as the SSE `id`; a comment every 15 s keeps proxies open. One
+        stream per session: a second replaces the first, which ends.
+        Answers to commands are in the responses to the commands, not in the stream.
+        A resume (`Last-Event-ID`, or `after` that is not the last event handed out) attaches the
+        session again; when the hub refuses it, the HTTP session is deleted and the response is the
+        refusal (403, 404, 409, 503). Every later request on that session id gets 404: open a fresh
+        session with an attach hello.
+      responses:
+        "200":
+          description: A stream, or the messages queued now (long polling).
+          content:
+            text/event-stream:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/Message" }
+        "403": { $ref: "#/components/responses/ResumeRefused" }
+        "404":
+          description: |
+            No such session for this caller (a `problem`), or a resume refused as `gone` (a
+            `refusal`); either way the session id is no longer known.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/Problem" }
+                  - { $ref: "#/components/schemas/Refusal" }
+        "409": { $ref: "#/components/responses/ResumeRefused" }
+        "410": { description: The session's stream has ended (long polling). }
+        "503": { $ref: "#/components/responses/ResumeRefused" }
+  /v1/sessions/{session}/commands:
+    parameters: [{ $ref: "#/components/parameters/Session" }]
+    post:
+      tags: [sessions]
+      summary: A command (answered here) or a sync (answered in the stream).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: "#/components/schemas/CommandEnvelope" }
+                - { $ref: "#/components/schemas/Sync" }
+      responses:
+        "200":
+          description: The core's answer (`answer`) or `notAllowed`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "202": { description: The sync was passed on; `synced` follows in the stream. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/NoSession" }
+        "410":
+          description: "The session has ended; `{ kind: \"closed\", reason }`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+  /v1/sessions/{session}/sound:
+    parameters: [{ $ref: "#/components/parameters/Session" }]
+    post:
+      tags: [sessions]
+      summary: Sound as a binary message.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              description: |
+                All little-endian: ask (8 bytes), part (4), partStart (8), offset (8), then the
+                samples as signed 16-bit. It means the same as a `sound` command.
+      responses:
+        "200":
+          description: The core's answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/NoSession" }
+        "410": { description: The session has ended. }
+  /metrics:
+    get:
+      tags: [operations]
+      summary: The server's numbers in the Prometheus text format (a known caller only).
+      responses:
+        "200":
+          description: Counts and histograms; no heard text, sound, token or principal.
+          content:
+            text/plain:
+              schema: { type: string }
+        "403": { description: No known caller. }
+  /healthz:
+    get:
+      tags: [operations]
+      summary: The process answers. No caller needed.
+      security: [{}]
+      responses:
+        "200": { description: ok }
+  /readyz:
+    get:
+      tags: [operations]
+      summary: The recognisers are loaded and journal writes succeed. No caller needed, no detail.
+      security: [{}]
+      responses:
+        "200": { description: ready }
+        "503": { description: not ready }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: A token from the config's `[[authorise.tokens]]`; none with `allow-local` on this computer.
+  parameters:
+    Session:
+      name: session
+      in: path
+      required: true
+      description: The id `POST /v1/sessions` gave; it works only for the caller that opened it.
+      schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+  responses:
+    Refused:
+      description: The hello was refused; nothing changed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Refusal" }
+    ResumeRefused:
+      description: |
+        The resume was refused (403 `notAllowed`, 409 `speakerPresent`, 503 `overLimit`, `noId` or
+        `journalFailed`); the HTTP session is deleted.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Refusal" }
+    Problem:
+      description: The request does not fit the protocol.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NoSession:
+      description: No such session for this caller.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Role:
+      type: string
+      enum: [speaker, editor, viewer]
+    Hello:
+      oneOf:
+        - type: object
+          required: [kind, profile, role]
+          additionalProperties: false
+          properties:
+            kind: { const: open }
+            profile: { type: string }
+            role: { $ref: "#/components/schemas/Role" }
+            onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+        - type: object
+          required: [kind, dictationId, role]
+          additionalProperties: false
+          properties:
+            kind: { const: attach }
+            dictationId: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+            role: { $ref: "#/components/schemas/Role" }
+            receivedSeq: { type: integer, minimum: 0, default: 0 }
+            onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+    OnBehalfOf:
+      type: string
+      minLength: 1
+      description: |
+        The person a service acts for. Only a token allowed to delegate may send it; the right is
+        checked again for every message.
+    CommandEnvelope:
+      type: object
+      required: [kind, ask, command]
+      additionalProperties: false
+      properties:
+        kind: { const: command }
+        ask: { type: integer, minimum: 0, description: A number the client chooses; the answer carries it back. }
+        command:
+          type: object
+          required: [kind]
+          description: |
+            `sound` (part, partStart, offset, pcm16le: base64), `cut` (part, partStart, length),
+            `discard` (part), `pause`, `unpause`, `language` (code), `focus` (field?, row?, only?),
+            `undo` (part?), `answer` (question, reply), `edited` (items), `stop` (nextPart).
+          properties:
+            kind:
+              type: string
+              enum: [sound, cut, discard, pause, unpause, language, focus, undo, answer, edited, stop]
+    Sync:
+      type: object
+      required: [kind, ask]
+      additionalProperties: false
+      properties:
+        kind: { const: sync }
+        ask: { type: integer, minimum: 0 }
+    Message:
+      type: object
+      required: [kind]
+      description: |
+        A message of the hub: `welcome` (dictationId, role, latestSeq), `event` (event), `snapshot`
+        (board, latestSeq), `answer` (ask, answer), `notAllowed` (ask), `live` (live), `note`
+        (note), `failure` (failure), `closed` (reason), `synced` (ask), `refusal` (refusal),
+        `problem` (path, problem). Shapes as in docs/protocol.md and docs/javascript.md.
+      properties:
+        kind:
+          type: string
+          enum: [welcome, event, snapshot, answer, notAllowed, live, note, failure, closed, synced, refusal, problem]
+    Refusal:
+      type: object
+      required: [kind, refusal]
+      properties:
+        kind: { const: refusal }
+        refusal:
+          type: object
+          required: [kind]
+          properties:
+            kind:
+              type: string
+              enum: [notAllowed, unknownProfile, gone, speakerPresent, overLimit, noId, journalFailed]
+            limit: { type: string }
+    Problem:
+      type: object
+      required: [kind, path, problem]
+      properties:
+        kind: { const: problem }
+        path: { type: string, description: Where in the message, such as message.command.part. }
+        problem: { type: string, description: What was expected; never the content itself. }
+    Description:
+      type: object
+      required: [profiles, resumeSeconds, queueMessagesMax, cutting]
+      properties:
+        profiles:
+          type: array
+          items:
+            type: object
+            required: [name, languages, language, sampleRateHz, partMsMax, keepsSound]
+            properties:
+              name: { type: string }
+              languages: { type: array, items: { type: string } }
+              language: { type: string }
+              sampleRateHz: { type: integer }
+              partMsMax: { type: integer }
+              keepsSound: { type: boolean }
+        resumeSeconds: { type: integer }
+        queueMessagesMax: { type: integer }
+        cutting:
+          type: object
+          properties:
+            pauseMs: { type: integer }
+            partMsMin: { type: integer }
+            partMsSoftMax: { type: integer }

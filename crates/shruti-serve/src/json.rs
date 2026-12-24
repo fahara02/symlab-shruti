@@ -1,0 +1,427 @@
+//! The JSON form of the protocol (`docs/protocol.md`), used by WebSocket and by server-sent events
+//! with HTTP. Events, answers, live words, notes, failures and the board have the shapes of
+//! `shruti-json`, which the WebAssembly package shares. Sound in JSON is `pcm16le`: base64 of
+//! little-endian 16-bit samples; WebSocket and HTTP may carry it as a binary message instead.
+//! Text is private: nothing here logs.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use shruti_core::{Command, Frame, PartNo, SampleOffset, Samples, Seq};
+use shruti_json::reader::{JsonProblem, Object};
+use shruti_json::{
+    answer_json, board_json, event_json, failure_json, live_words_json, note_json, read_command,
+    readiness_json,
+};
+use shruti_server::{
+    ClientCommand, ClientMessage, CloseReason, Description, DictationId, Hello, Refusal, Role,
+    ServerMessage,
+};
+
+/// One message from a client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClientFrame {
+    /// The first message: open or attach.
+    Hello(Greeting),
+    /// A command.
+    Command(ClientMessage),
+    /// Asks for `synced` once everything before it was sent.
+    Sync(u64),
+}
+
+/// A hello, and the person the caller acts for when it says so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Greeting {
+    /// Open or attach.
+    pub hello: Hello,
+    /// The person a service acts for (`onBehalfOf`); the hook must allow it to delegate.
+    pub on_behalf_of: Option<String>,
+}
+
+impl Greeting {
+    /// The caller the transport named, acting for the person this hello names.
+    #[must_use]
+    pub fn caller(&self, caller: shruti_server::Caller) -> shruti_server::Caller {
+        caller.acting_for(self.on_behalf_of.as_deref())
+    }
+}
+
+/// The most characters of an `onBehalfOf` name.
+pub const ON_BEHALF_OF_CHARS_MAX: usize = 256;
+
+/// Bytes before the samples in a binary sound message: ask, part, part start, offset.
+pub const SOUND_HEADER_BYTES: usize = 28;
+
+/// Reads a client's text message.
+///
+/// # Errors
+///
+/// Where the JSON does not fit the protocol.
+pub fn read_client_frame(text: &str) -> Result<ClientFrame, JsonProblem> {
+    let value = shruti_json::parse(text, "message")?;
+    match Object::kind_of(&value, "message")? {
+        "open" | "attach" => read_hello(&value).map(ClientFrame::Hello),
+        "command" => {
+            let object = Object::open(&value, "message", &["kind", "ask", "command"])?;
+            let ask = object.whole("ask")?;
+            let command = read_client_command(object.required("command")?, "message.command")?;
+            Ok(ClientFrame::Command(ClientMessage { ask, command }))
+        }
+        "sync" => {
+            let object = Object::open(&value, "message", &["kind", "ask"])?;
+            object.whole("ask").map(ClientFrame::Sync)
+        }
+        _ => Err(JsonProblem::new(
+            "message.kind",
+            "expected one of open, attach, command, sync",
+        )),
+    }
+}
+
+/// Reads a hello with the person it acts for, if any.
+fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
+    let known = [
+        "kind",
+        "profile",
+        "dictationId",
+        "role",
+        "receivedSeq",
+        "onBehalfOf",
+    ];
+    let object = Object::open(value, "message", &known)?;
+    let on_behalf_of = object.optional_string("onBehalfOf")?;
+    let fits = |name: &String| !name.is_empty() && name.chars().count() <= ON_BEHALF_OF_CHARS_MAX;
+    if on_behalf_of.as_ref().is_some_and(|name| !fits(name)) {
+        let problem = "expected 1 to 256 characters";
+        return Err(JsonProblem::new(&object.path_of("onBehalfOf"), problem));
+    }
+    let hello = hello_of(value)?;
+    Ok(Greeting {
+        hello,
+        on_behalf_of,
+    })
+}
+
+/// Reads a hello: `{ kind: "open", profile, role }` or
+/// `{ kind: "attach", dictationId, role, receivedSeq }`, each with an optional `onBehalfOf`.
+fn hello_of(value: &Value) -> Result<Hello, JsonProblem> {
+    if Object::kind_of(value, "message")? == "open" {
+        let object = Object::open(value, "message", &["kind", "profile", "role", "onBehalfOf"])?;
+        return Ok(Hello::Open {
+            profile: object.string("profile")?,
+            role: read_role(&object)?,
+        });
+    }
+    let known = ["kind", "dictationId", "role", "receivedSeq", "onBehalfOf"];
+    let object = Object::open(value, "message", &known)?;
+    let id = object.string("dictationId")?;
+    let dictation = DictationId::parse(&id).ok_or_else(|| {
+        let problem = "expected 1 to 64 letters, digits, - or _";
+        JsonProblem::new(&object.path_of("dictationId"), problem)
+    })?;
+    Ok(Hello::Attach {
+        dictation,
+        role: read_role(&object)?,
+        received: Seq(object.whole_or("receivedSeq", 0)?),
+    })
+}
+
+/// Reads `"speaker"`, `"editor"` or `"viewer"`.
+fn read_role(object: &Object<'_>) -> Result<Role, JsonProblem> {
+    match object.string("role")?.as_str() {
+        "speaker" => Ok(Role::Speaker),
+        "editor" => Ok(Role::Editor),
+        "viewer" => Ok(Role::Viewer),
+        _ => Err(JsonProblem::new(
+            &object.path_of("role"),
+            "expected speaker, editor or viewer",
+        )),
+    }
+}
+
+/// Reads a command a client may send: every command of the core but `tick` and `result`, and
+/// sound as `pcm16le`.
+fn read_client_command(value: &Value, path: &str) -> Result<ClientCommand, JsonProblem> {
+    if Object::kind_of(value, path)? == "sound" {
+        return read_sound(value, path).map(ClientCommand::Sound);
+    }
+    let not_for_clients = || JsonProblem::new(path, "the hub sends ticks and results itself");
+    Ok(match read_command(value, path)? {
+        Command::Cut {
+            part,
+            part_start,
+            length,
+            voiced,
+        } => ClientCommand::Cut {
+            part,
+            part_start,
+            length,
+            voiced,
+        },
+        Command::Discard { part } => ClientCommand::Discard { part },
+        Command::Pause => ClientCommand::Pause,
+        Command::Unpause => ClientCommand::Unpause,
+        Command::Language { code } => ClientCommand::Language { code },
+        Command::Focus(focus) => ClientCommand::Focus(focus),
+        Command::Undo { part } => ClientCommand::Undo { part },
+        Command::Answer { question, reply } => ClientCommand::Answer { question, reply },
+        Command::Edited { items } => ClientCommand::Edited { items },
+        Command::Stop { next_part } => ClientCommand::Stop { next_part },
+        Command::Sound(_) | Command::Tick | Command::Result { .. } => {
+            return Err(not_for_clients());
+        }
+    })
+}
+
+/// Reads `{ kind: "sound", part, partStart, offset, pcm16le }`.
+fn read_sound(value: &Value, path: &str) -> Result<Frame, JsonProblem> {
+    let known = ["kind", "part", "partStart", "offset", "pcm16le"];
+    let object = Object::open(value, path, &known)?;
+    let encoded = object.string("pcm16le")?;
+    let bytes = STANDARD.decode(encoded.as_bytes()).map_err(|_bad| {
+        JsonProblem::new(
+            &object.path_of("pcm16le"),
+            "expected base64 (standard alphabet)",
+        )
+    })?;
+    let pcm = samples(&bytes).ok_or_else(|| {
+        JsonProblem::new(&object.path_of("pcm16le"), "expected whole 16-bit samples")
+    })?;
+    Ok(Frame {
+        part: PartNo(object.whole("part")?),
+        part_start: SampleOffset(object.whole("partStart")?),
+        offset: Samples(object.whole("offset")?),
+        pcm,
+    })
+}
+
+/// Reads a binary sound message: `ask` (8 bytes), `part` (4), `partStart` (8), `offset` (8),
+/// then the samples, all little-endian.
+///
+/// # Errors
+///
+/// A message shorter than its header, or with half a sample.
+pub fn read_binary_sound(bytes: &[u8]) -> Result<ClientMessage, JsonProblem> {
+    let short = || JsonProblem::new("sound", "expected 28 bytes of header, then whole samples");
+    let (header, rest) = bytes
+        .split_at_checked(SOUND_HEADER_BYTES)
+        .ok_or_else(short)?;
+    let (ask, header) = header.split_first_chunk::<8>().ok_or_else(short)?;
+    let (part, header) = header.split_first_chunk::<4>().ok_or_else(short)?;
+    let (part_start, header) = header.split_first_chunk::<8>().ok_or_else(short)?;
+    let (offset, _none) = header.split_first_chunk::<8>().ok_or_else(short)?;
+    let frame = Frame {
+        part: PartNo(u32::from_le_bytes(*part)),
+        part_start: SampleOffset(u64::from_le_bytes(*part_start)),
+        offset: Samples(u64::from_le_bytes(*offset)),
+        pcm: samples(rest).ok_or_else(short)?,
+    };
+    Ok(ClientMessage {
+        ask: u64::from_le_bytes(*ask),
+        command: ClientCommand::Sound(frame),
+    })
+}
+
+/// Little-endian 16-bit samples; `None` for half a sample.
+pub(crate) fn samples(bytes: &[u8]) -> Option<Vec<i16>> {
+    if bytes.len() & 1 == 1 {
+        return None;
+    }
+    bytes
+        .chunks(2)
+        .map(|pair| <[u8; 2]>::try_from(pair).ok().map(i16::from_le_bytes))
+        .collect()
+}
+
+/// Samples as `pcm16le` base64, the way a client writes them.
+#[must_use]
+pub fn pcm16le(pcm: &[i16]) -> String {
+    let bytes: Vec<u8> = pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    STANDARD.encode(bytes)
+}
+
+/// A message of the hub.
+#[must_use]
+pub fn server_json(message: &ServerMessage) -> Value {
+    match message {
+        ServerMessage::Welcome {
+            dictation,
+            role,
+            latest,
+        } => json!({
+            "kind": "welcome", "dictationId": dictation.as_str(), "role": role.name(),
+            "latestSeq": latest.0,
+        }),
+        ServerMessage::Event(event) => json!({ "kind": "event", "event": event_json(event) }),
+        ServerMessage::Snapshot {
+            board,
+            focus,
+            latest,
+        } => {
+            json!({ "kind": "snapshot", "board": board_json(board, focus), "latestSeq": latest.0 })
+        }
+        ServerMessage::Answer { ask, answer } => {
+            json!({ "kind": "answer", "ask": ask, "answer": answer_json(answer) })
+        }
+        ServerMessage::NotAllowed { ask } => json!({ "kind": "notAllowed", "ask": ask }),
+        ServerMessage::Live(live) => json!({ "kind": "live", "live": live_words_json(live) }),
+        ServerMessage::Note(note) => json!({ "kind": "note", "note": note_json(note) }),
+        ServerMessage::Failure(failure) => {
+            json!({ "kind": "failure", "failure": failure_json(failure) })
+        }
+        ServerMessage::Readiness(readiness) => {
+            json!({ "kind": "readiness", "readiness": readiness_json(readiness) })
+        }
+        ServerMessage::Closed(reason) => {
+            json!({ "kind": "closed", "reason": close_reason_name(*reason) })
+        }
+    }
+}
+
+/// The name of a close reason.
+#[must_use]
+pub const fn close_reason_name(reason: CloseReason) -> &'static str {
+    match reason {
+        CloseReason::Left => "left",
+        CloseReason::TooSlow => "tooSlow",
+        CloseReason::Replaced => "replaced",
+        CloseReason::Revoked => "revoked",
+        CloseReason::Expired => "expired",
+        CloseReason::JournalFailed => "journalFailed",
+    }
+}
+
+/// `{ kind: "refusal", refusal: { kind, limit? } }`.
+#[must_use]
+pub fn refusal_json(refusal: Refusal) -> Value {
+    let inner = match refusal {
+        Refusal::NotAllowed => json!({ "kind": "notAllowed" }),
+        Refusal::UnknownProfile => json!({ "kind": "unknownProfile" }),
+        Refusal::Gone => json!({ "kind": "gone" }),
+        Refusal::SpeakerPresent => json!({ "kind": "speakerPresent" }),
+        Refusal::OverLimit { limit } => json!({ "kind": "overLimit", "limit": limit }),
+        Refusal::NoId => json!({ "kind": "noId" }),
+        Refusal::JournalFailed => json!({ "kind": "journalFailed" }),
+    };
+    json!({ "kind": "refusal", "refusal": inner })
+}
+
+/// `{ kind: "synced", ask }`.
+#[must_use]
+pub fn synced_json(ask: u64) -> Value {
+    json!({ "kind": "synced", "ask": ask })
+}
+
+/// `{ kind: "problem", path, problem }`: a client's message that does not fit the protocol.
+#[must_use]
+pub fn problem_json(problem: &JsonProblem) -> Value {
+    json!({ "kind": "problem", "path": problem.path, "problem": problem.problem })
+}
+
+/// What a client needs to know before it opens a dictation.
+#[must_use]
+pub fn description_json(description: &Description) -> Value {
+    let profiles = description.profiles.iter().map(|profile| {
+        json!({
+            "name": profile.name, "languages": profile.languages, "language": profile.language,
+            "sampleRateHz": profile.sample_rate.0, "partMsMax": profile.part_ms_max,
+            "keepsSound": profile.keeps_sound,
+        })
+    });
+    let cutting = &description.cutting;
+    json!({
+        "profiles": profiles.collect::<Vec<Value>>(),
+        "resumeSeconds": description.resume_seconds,
+        "queueMessagesMax": description.queue_messages_max,
+        "cutting": {
+            "pauseMs": cutting.pause_ms, "partMsMin": cutting.part_ms_min,
+            "partMsSoftMax": cutting.part_ms_soft_max,
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: REQ-SERVE-001
+    #[test]
+    fn a_binary_sound_message_means_the_same_as_its_json() {
+        let pcm = [1_i16, -2, 300];
+        let text = format!(
+            r#"{{ "kind": "command", "ask": 5, "command": {{ "kind": "sound", "part": 2,
+            "partStart": 32000, "offset": 160, "pcm16le": "{}" }} }}"#,
+            pcm16le(&pcm)
+        );
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&5_u64.to_le_bytes());
+        bytes.extend_from_slice(&2_u32.to_le_bytes());
+        bytes.extend_from_slice(&32_000_u64.to_le_bytes());
+        bytes.extend_from_slice(&160_u64.to_le_bytes());
+        for sample in pcm {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        let from_json = read_client_frame(&text).unwrap();
+        let from_binary = read_binary_sound(&bytes).unwrap();
+        assert_eq!(from_json, ClientFrame::Command(from_binary));
+        assert!(read_binary_sound(&bytes[..bytes.len() - 1]).is_err());
+        assert!(read_binary_sound(&bytes[..10]).is_err());
+    }
+
+    // covers: REQ-SERVE-001
+    #[test]
+    fn hellos_are_read() {
+        let open = r#"{ "kind": "open", "profile": "notes", "role": "speaker" }"#;
+        let expected = Hello::Open {
+            profile: "notes".to_owned(),
+            role: Role::Speaker,
+        };
+        let greeting = Greeting {
+            hello: expected,
+            on_behalf_of: None,
+        };
+        assert_eq!(
+            read_client_frame(open).unwrap(),
+            ClientFrame::Hello(greeting)
+        );
+        let delegated = r#"{ "kind": "open", "profile": "notes", "role": "speaker",
+            "onBehalfOf": "a person" }"#;
+        let ClientFrame::Hello(delegated) = read_client_frame(delegated).unwrap() else {
+            panic!("a hello");
+        };
+        assert_eq!(delegated.on_behalf_of.as_deref(), Some("a person"));
+        let empty =
+            r#"{ "kind": "open", "profile": "notes", "role": "speaker", "onBehalfOf": "" }"#;
+        assert!(read_client_frame(empty).is_err());
+        let attach = r#"{ "kind": "attach", "dictationId": "d-1", "role": "viewer",
+            "receivedSeq": 4 }"#;
+        assert!(matches!(
+            read_client_frame(attach).unwrap(),
+            ClientFrame::Hello(Greeting {
+                hello: Hello::Attach {
+                    received: Seq(4),
+                    role: Role::Viewer,
+                    ..
+                },
+                ..
+            })
+        ));
+        let path = r#"{ "kind": "attach", "dictationId": "../x", "role": "viewer" }"#;
+        assert!(read_client_frame(path).is_err());
+    }
+
+    // covers: REQ-SERVE-001
+    #[test]
+    fn commands_and_syncs_are_read_and_ticks_refused() {
+        let cut = r#"{ "kind": "command", "ask": 1, "command": { "kind": "cut", "part": 0,
+            "partStart": 0, "length": 16000 } }"#;
+        assert!(matches!(
+            read_client_frame(cut).unwrap(),
+            ClientFrame::Command(_)
+        ));
+        let sync = r#"{ "kind": "sync", "ask": 3 }"#;
+        assert_eq!(read_client_frame(sync).unwrap(), ClientFrame::Sync(3));
+        let tick = r#"{ "kind": "command", "ask": 1, "command": { "kind": "tick" } }"#;
+        assert!(read_client_frame(tick).is_err());
+    }
+}

@@ -55,6 +55,7 @@ fn timed(text: &str, times: &[(u32, u32)]) -> WishAnswer {
         text: Spoken::new(text.to_owned()),
         confidence: None,
         times,
+        provisional: false,
     }
 }
 
@@ -62,6 +63,7 @@ fn plain(text: &str) -> WishAnswer {
     WishAnswer::Heard {
         text: Spoken::new(text.to_owned()),
         confidence: None,
+        provisional: false,
     }
 }
 

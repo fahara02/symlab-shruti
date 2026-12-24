@@ -51,13 +51,23 @@ fn limit(arguments: &Arguments) -> Result<(), ArgumentError> {
 }
 
 /// Loads the engine the command line names.
-#[cfg(any(feature = "sherpa", feature = "whisper", feature = "onnx"))]
+#[cfg(any(
+    feature = "sherpa",
+    feature = "whisper",
+    feature = "onnx",
+    feature = "tflite"
+))]
 fn load(arguments: &Arguments) -> Result<Box<dyn Engine>, Box<dyn std::error::Error>> {
     shruti_native::worker::engines::load(arguments)
 }
 
 /// No engine is built into this worker.
-#[cfg(not(any(feature = "sherpa", feature = "whisper", feature = "onnx")))]
+#[cfg(not(any(
+    feature = "sherpa",
+    feature = "whisper",
+    feature = "onnx",
+    feature = "tflite"
+)))]
 fn load(arguments: &Arguments) -> Result<Box<dyn Engine>, Box<dyn std::error::Error>> {
     let engine = arguments.get("engine").unwrap_or_default().to_owned();
     Err(Box::new(ArgumentError::UnknownEngine(engine)))

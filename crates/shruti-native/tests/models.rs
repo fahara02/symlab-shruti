@@ -60,8 +60,10 @@ fn wav(path: &Path) -> (Vec<i16>, u32) {
         }
         if id == b"data" {
             samples = body
-                .chunks_exact(2)
-                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| i16::from_le_bytes(*pair))
                 .collect();
         }
         at += 8 + size + (size & 1);
@@ -311,4 +313,128 @@ fn whisper_hears_the_test_speech_and_keeps_the_contract() {
         restart,
     );
     contract(&mut recogniser, sound, rate, said(&dir, "0.wav"));
+}
+
+#[cfg(feature = "tflite")]
+fn tflite_arguments() -> Vec<String> {
+    let models = models();
+    vec![
+        "--engine".into(),
+        "moonshine-tflite".into(),
+        "--languages".into(),
+        "en".into(),
+        "--threads".into(),
+        THREADS.into(),
+        "--library".into(),
+        path(&models, "litert-2.5.0/libLiteRt.so"),
+        "--model".into(),
+        path(&models, "moonshine_tiny_5s_i8.tflite"),
+        "--tokenizer".into(),
+        path(&models, "moonshine-tiny-tokenizer.json"),
+    ]
+}
+
+// covers: REQ-TFLITE-003, REQ-TFLITE-005
+#[cfg(feature = "tflite")]
+#[test]
+#[ignore = "needs SHRUTI_MODELS and the tflite feature"]
+fn tflite_moonshine_hears_the_test_speech_and_keeps_the_contract() {
+    let arguments = tflite_arguments();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let (mut recogniser, started) = start(&arguments);
+    let dir = moonshine_dir();
+    let (sound, rate) = wav(&dir.join("test_wavs").join("0.wav"));
+    let heard = recogniser.hear(&request(&sound, rate)).unwrap();
+    assert!(!heard.text.is_empty());
+    eprintln!(
+        "moonshine-tflite heard {} characters",
+        heard.text.char_count()
+    );
+    let per_second = decode_ms_per_second(&mut recogniser, &sound, rate);
+    let restart = restart_after_kill(&mut recogniser, &sound, rate);
+    report(
+        "moonshine tiny i8 (LiteRT 2.5.0)",
+        started,
+        per_second,
+        restart,
+    );
+    contract(&mut recogniser, sound, rate, said(&dir, "0.wav"));
+}
+
+// covers: REQ-TFLITE-002, REQ-TFLITE-003
+#[cfg(feature = "tflite")]
+#[test]
+#[ignore = "needs SHRUTI_MODELS and the tflite feature"]
+fn tflite_moonshine_hears_every_test_clip_and_refuses_other_rates() {
+    let arguments = tflite_arguments();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let (mut recogniser, _) = start(&arguments);
+    let dir = moonshine_dir().join("test_wavs");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".wav"))
+        .collect();
+    names.sort();
+    for name in &names {
+        let (sound, rate) = wav(&dir.join(name));
+        let answer = recogniser.hear(&request(&sound, rate));
+        if rate != 16_000 {
+            assert!(
+                matches!(answer, Err(shruti_hear::HearFailure::Refused)),
+                "{name}"
+            );
+            continue;
+        }
+        let heard = answer.unwrap();
+        let expected = said(&moonshine_dir(), name).unwrap_or_default();
+        eprintln!(
+            "moonshine-tflite {name}: {:.1} s, {} of {} expected words heard",
+            sound.len() as f64 / f64::from(rate),
+            words_found(heard.text.as_str(), &expected),
+            expected.split_whitespace().count()
+        );
+    }
+    let empty = recogniser.hear(&request(&[], 16_000));
+    assert!(matches!(empty, Err(shruti_hear::HearFailure::EmptyClip)));
+}
+
+/// How many of the expected words are in the heard text, ignoring case and punctuation.
+fn words_found(heard: &str, expected: &str) -> usize {
+    let plain = |text: &str| -> Vec<String> {
+        text.split_whitespace()
+            .map(|word| {
+                word.chars()
+                    .filter(|c| c.is_alphanumeric() || *c == '\'')
+                    .collect::<String>()
+                    .to_lowercase()
+            })
+            .collect()
+    };
+    let heard = plain(heard);
+    plain(expected)
+        .iter()
+        .filter(|word| heard.contains(word))
+        .count()
+}
+
+#[cfg(feature = "tflite")]
+#[test]
+#[ignore = "needs SHRUTI_MODELS and the tflite feature"]
+fn tflite_moonshine_decoding_time_with_one_thread() {
+    let mut arguments = tflite_arguments();
+    let at = arguments
+        .iter()
+        .position(|word| word == "--threads")
+        .unwrap();
+    arguments[at + 1] = "1".into();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let (mut recogniser, started) = start(&arguments);
+    let (sound, rate) = wav(&moonshine_dir().join("test_wavs").join("0.wav"));
+    let per_second = decode_ms_per_second(&mut recogniser, &sound, rate);
+    eprintln!(
+        "moonshine tiny i8 (LiteRT 2.5.0), 1 thread: ready in {} ms; decoding {per_second:.0} ms \
+         per second of sound",
+        started.as_millis()
+    );
 }

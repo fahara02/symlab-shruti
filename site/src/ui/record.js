@@ -197,7 +197,14 @@ const EVENT_TEXT = {
   paused: () => "",
   unpaused: () => "",
   rebuilt: (event) => `epoch ${event.epoch}`,
+  spoken: (event) => `part ${event.part} was a command: ${event.command}`,
+  corrected: ({ target, with: by }) =>
+    `word ${target.words.start} of ${sourceText(target.source)} replaced by ${sourceText(by.source)}`,
 };
+
+function sourceText(source) {
+  return source.kind === "part" ? `part ${source.part}` : `amendment ${source.amendment}`;
+}
 
 const WISH_TEXT = {
   hear: (wish, names) =>

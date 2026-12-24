@@ -75,6 +75,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(SECOND as u64),
+            voiced: true,
         };
         steps.push(self.send(at, &cut));
         steps
@@ -100,6 +101,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: None,
+            provisional: false,
         };
         self.answer(at, wish, answer)
     }
@@ -220,6 +222,7 @@ fn commit_fault(run: &mut Run, wish: &HearWish, fault: Fault, at: u64) -> Step {
     let text = |text: String| WishAnswer::Heard {
         text: Spoken::new(text),
         confidence: None,
+        provisional: false,
     };
     let answer = match fault {
         Fault::Failed(why) => WishAnswer::Failed(why),
@@ -508,6 +511,7 @@ fn after_every_fault_of_the_placer_the_next_part_is_heard_and_placed_normally() 
     let wrong_kind = WishAnswer::Heard {
         text: Spoken::new("the left side".to_owned()),
         confidence: None,
+        provisional: false,
     };
     let faults: [Option<WishAnswer>; 5] = [
         Some(WishAnswer::Failed(WishFailed::Error)),
@@ -619,6 +623,7 @@ fn after_every_fault_of_the_live_word_reader_live_words_and_the_part_go_on() {
             part: PartNo(0),
             part_start: SampleOffset(0),
             length: Samples(sent as u64 * FRAME as u64),
+            voiced: true,
         };
         let wishes = hears(&run.send(again.until.0, &cut));
         assert_eq!(wishes.len(), 1);
@@ -791,6 +796,7 @@ fn a_stopped_dictation_finishes_when_the_world_never_answers() {
             part: PartNo(4),
             part_start: SampleOffset(400_000),
             length: Samples(SECOND as u64),
+            voiced: true,
         },
     );
     let step = run.send(
@@ -931,6 +937,7 @@ impl StopWorld {
                     part: PartNo(part),
                     part_start: SampleOffset(start),
                     length: Samples(length as u64),
+                    voiced: true,
                 };
                 self.at(at + 10, cut);
             }
@@ -972,11 +979,13 @@ impl StopWorld {
             (_, Behaviour::Hostile) => WishAnswer::Heard {
                 text: text("left\u{0}right"),
                 confidence: None,
+                provisional: false,
             },
             (Wish::Place(_), Behaviour::WrongKind) | (Wish::ReadLive(_), Behaviour::WrongKind) => {
                 WishAnswer::Heard {
                     text: text("the left"),
                     confidence: None,
+                    provisional: false,
                 }
             }
             (_, Behaviour::WrongKind) => WishAnswer::Live {
@@ -992,6 +1001,7 @@ impl StopWorld {
                         .pick(&["the left side", "no water", "", "right 12"]),
                 ),
                 confidence: None,
+                provisional: false,
             },
         }
     }

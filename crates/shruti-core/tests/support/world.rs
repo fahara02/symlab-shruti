@@ -22,6 +22,7 @@ enum Behaviour {
     Flood,
     Double,
     Late,
+    OtherScript,
 }
 
 /// Something that happens at a moment.
@@ -55,6 +56,16 @@ const ENGLISH: [&str; 12] = [
     "the", "left", "right", "no", "water", "small", "12", "listed", "dust", "normal", "not", "seen",
 ];
 const BANGLA: [&str; 4] = ["বাম", "ডান", "না", "আছে"];
+
+/// Parts that are spoken commands when the settings have them, and words otherwise.
+const COMMANDS: [&[&str]; 6] = [
+    &["no", "left"],
+    &["no", "right"],
+    &["change", "water", "to", "dust"],
+    &["next", "row"],
+    &["go", "to", "amount"],
+    &["scratch", "that"],
+];
 
 /// The simulated world of one run.
 pub struct World {
@@ -165,6 +176,9 @@ impl World {
     fn words_for(&mut self, language: &str, length: usize) -> Vec<&'static str> {
         let most = (length / 8000 + 2) as u64;
         let count = self.rng.between(0, most.min(6));
+        if language == "en" && length > 0 && self.rng.chance(120) {
+            return self.rng.pick(&COMMANDS).to_vec();
+        }
         let pool: &[&'static str] = if language == "bn" { &BANGLA } else { &ENGLISH };
         (0..count).map(|_| *self.rng.pick(pool)).collect()
     }
@@ -207,6 +221,7 @@ impl World {
             part: PartNo(part),
             part_start: SampleOffset(spoken.start),
             length: Samples(spoken.length as u64),
+            voiced: true,
         };
         if self.rng.chance(self.swarm.part_discarded) && !sent.is_empty() {
             self.at(
@@ -297,6 +312,7 @@ impl World {
         }
         let deep = self.deep_every > 0 && self.observer.steps % self.deep_every == 0;
         self.observer.see(&self.dictation, &step, deep);
+        self.check_word_lists(&step);
         self.check_deadline(command, &step);
         if let (Command::Sound(frame), Answer::Refused(Refused::Gap { expected })) =
             (command, step.answer)
@@ -305,6 +321,33 @@ impl World {
         }
         for wish in &step.wishes {
             self.answer_wish(wish);
+        }
+    }
+
+    /// A hearing's word list holds its language's words and, from the field of the cursor, only
+    /// words written in that language's scripts.
+    fn check_word_lists(&mut self, step: &Step) {
+        let settings = self.dictation.settings();
+        for wish in &step.wishes {
+            let Wish::Hear(hear) = wish else { continue };
+            let language = settings.language(&hear.language).unwrap();
+            let fits = |word: &String| {
+                word.chars()
+                    .filter_map(Script::of)
+                    .all(|s| language.allows(s))
+            };
+            assert!(
+                hear.words.iter().all(fits),
+                "{}: a word list crossed into another language",
+                self.observer.label
+            );
+            if hear
+                .words
+                .iter()
+                .any(|word| FIELD_WORDS.contains(&word.as_str()))
+            {
+                self.observer.seen.insert("a hearing with a field's words");
+            }
         }
     }
 
@@ -349,6 +392,7 @@ impl World {
             part: PartNo(part),
             part_start: SampleOffset(spoken.start),
             length: Samples(spoken.length as u64),
+            voiced: true,
         };
         self.at(at + 10, Delivery::Command(cut));
     }
@@ -393,6 +437,7 @@ impl World {
                     Behaviour::Flood,
                     Behaviour::Double,
                     Behaviour::Late,
+                    Behaviour::OtherScript,
                 ];
                 let chosen = all[weighted(&mut self.rng, &self.swarm.behaviours)];
                 self.behaviours.insert(key, chosen);
@@ -409,6 +454,7 @@ impl World {
             _ => WishAnswer::Heard {
                 text: self.text_of(hear.part.0, behaviour),
                 confidence: Permille::new(self.rng.below(1001) as u16),
+                provisional: false,
             },
         };
         self.at(
@@ -450,6 +496,7 @@ impl World {
                 .collect::<Vec<_>>()
                 .join(" "),
             Behaviour::Foreign => "привет мир как дела".to_owned(),
+            Behaviour::OtherScript => "বাম দিকে না".to_owned(),
             Behaviour::Flood => vec!["word"; 500].join(" "),
             _ => words.join(" "),
         };
@@ -545,9 +592,14 @@ impl World {
                     reply: self.rng.pick(&replies).clone(),
                 }
             }
-            3 => Command::Focus(Focus {
+            3 if self.rng.chance(500) => Command::Focus(Focus {
                 field: Some(FieldId("summary".to_owned())),
                 row: 0,
+                only: false,
+            }),
+            3 => Command::Focus(Focus {
+                field: Some(FieldId("name".to_owned())),
+                row: 1,
                 only: false,
             }),
             4 => Command::Pause,
@@ -601,7 +653,42 @@ fn settings_for(rng: &mut Rng) -> Settings {
         backup.languages = vec!["en".to_owned()];
         draft.recognisers.insert(1, backup);
     }
+    // Parts are at most 1.25 s long: a first reading after 400 ms leaves time for live words
+    // to come back while the part is still open.
+    draft.limits.live_first_ms = *rng.pick(&[400, 1_200]);
+    draft.third_hearing = rng.chance(500);
+    draft.switch_language_by_script = rng.chance(500);
+    if rng.chance(600) {
+        add_spoken_commands(&mut draft);
+    }
     Settings::check(&draft).expect("simulated settings are valid")
+}
+
+/// Words the field "summary" and the group's field "name" carry for hearings; one in another
+/// script, which must never go with an English hearing.
+const FIELD_WORDS: [&str; 3] = ["dust", "seen", "বাম"];
+
+/// Spoken commands, patterns, field words and spoken names of fields, in English.
+fn add_spoken_commands(draft: &mut SettingsDraft) {
+    let english = &mut draft.languages[0];
+    english.commands = vec![
+        ("scratch that".to_owned(), VoiceCommand::UndoLast),
+        ("next row".to_owned(), VoiceCommand::NextRow),
+    ];
+    let pattern = |command, prefix: &str, middle: &str| CommandPattern {
+        command,
+        prefix: prefix.to_owned(),
+        middle: middle.to_owned(),
+    };
+    english.patterns = vec![
+        pattern(VoiceCommand::CorrectLast, "no", ""),
+        pattern(VoiceCommand::Change, "change", "to"),
+        pattern(VoiceCommand::GoTo, "go to", ""),
+    ];
+    let fields = &mut draft.layout.fields;
+    fields[1].words = FIELD_WORDS.iter().map(|word| (*word).to_owned()).collect();
+    fields[2].fields[0].words = vec!["seen".to_owned()];
+    fields[2].fields[1].names = vec![("en".to_owned(), "amount".to_owned())];
 }
 
 /// One item of a structured placement.

@@ -88,6 +88,8 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-DOUBT-009 | A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole. |
 | REQ-DOUBT-010 | An answer that is nothing but a phrase the language lists as invented over silence, or that repeats one run of words more than `repeats_max` times in a row, is refused, and the next recogniser is asked. |
 | REQ-DOUBT-006 | Decisive words and word lists belong to a language; a hearing wish carries its own language's list only. |
+| REQ-DOUBT-011 | A hearing's word list is its language's list and the words of the field the cursor stands in that are written in the language's scripts, each once, within `word_list_max`; when the limit is reached the field's words are kept and the language's fill the rest. |
+| REQ-DOUBT-012 | With `third_hearing` set, two hearings that differ in a decisive word are put to the next recogniser of the language before the phrase is written, while the part's sound is held and within the part's budget; its question then names the option two of the three hearings agree on (`recommended`), and nothing is settled without the person. Without a third recogniser, a third answer, or time left, the question is raised as before, with no recommendation. |
 
 ## 11 Bounded
 | Id | Requirement |
@@ -120,15 +122,46 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-TYPE-002 | Sample offsets, sample counts, moments, durations, part numbers, event numbers and revisions are types of their own and do not mix. |
 | REQ-TYPE-003 | A proposed placement has no field for text. |
 
+## Silence, short words and provisional answers
+| Id | Requirement |
+|---|---|
+| REQ-QUIET-001 | A recogniser's answer whose text is empty or only spaces ends the part as heard nothing: no other recogniser is asked, neither the next in the order nor a second hearing, and the asks still awaited are forgotten. When the host's cut said no voice was heard (`voiced: false`), the part ends as silence: a phrase with empty text that places nothing and keeps nothing from being ready. |
+| REQ-QUIET-002 | When the cut said a voice was heard (`voiced: true`, the default when unknown), an empty answer ends the part as not heard with the reason `EmptyAnswer`, with its first sample and length; it is listed in `readiness().not_heard` (not ready) and in `history()`. |
+| REQ-QUIET-003 | A recogniser with `shortest_ms` above 0 is not sent a part shorter than that; the next recogniser in the order that takes the part is asked instead. `shortest_ms` is bounded (0 to 10 000 ms). |
+| REQ-QUIET-004 | A part shorter than every recogniser of its language takes ends without a hearing: discarded as silence when the cut said no voice was heard, else not heard with the reason `TooShort`, with its first sample and length, listed in `readiness().not_heard` and `history()`, so that a short word such as a "no" never vanishes unseen. |
+| REQ-QUIET-005 | A recogniser may mark its answer provisional (`provisional` on `Heard` and `HeardTimed`); the phrase is then provisional as a fallback's is, and every item holding its words is shown "to confirm". |
+| REQ-QUIET-006 | In JSON, `voiced` of a cut defaults to true and `provisional` of an answer to false; both are written back and read back unchanged. |
+
 ## Traced to the sound
 | Id | Requirement |
 |---|---|
 | REQ-TRACE-001 | When a recogniser gives word times, the core checks them (one per word, never running backwards, inside the part) and keeps them; any placed words can be traced to the stretch of sound they were said in. Times that do not fit refuse the answer, and the next recogniser is asked. |
 
+## Hearing in another language
+| Id | Requirement |
+|---|---|
+| REQ-LANG-001 | With `switch_language_by_script` set, an answer refused for its script whose letters fit another language of the settings has the part heard again in that language, with its recognisers and word list, once per part and only while no answer is in hand; the phrase records the language it was heard in. Off by default. |
+
+## Ready to sign
+| Id | Requirement |
+|---|---|
+| REQ-SIGN-001 | `Dictation::readiness` lists open questions, items to confirm, words not placed (left out by every item, and shown as not placed), instruction items, parts not heard, runs of missing parts, parts being heard and parts still awaited; it is ready only when all of these but the instructions are empty and the dictation is not broken. |
+| REQ-SIGN-002 | The check is pure: it changes nothing, makes no event, and gives the same answer for the same state. |
+
+## Audit trail
+| Id | Requirement |
+|---|---|
+| REQ-AUDIT-001 | `history(events)` reads the event record as a history in event order: what was heard (with its language and doubt), where words went, what the person changed, which questions were asked and how they were answered, spoken commands and corrections with both texts, each with its event number and moment; every event is named. |
+| REQ-AUDIT-002 | The history is pure (the same events give the same history; a rebuild only adds) and its `Debug` form holds no heard or typed word. |
+
 ## Spoken commands
 | Id | Requirement |
 |---|---|
 | REQ-VOICE-001 | A phrase that is, as a whole, one of the language's command phrases is a command: "scratch that" takes out the phrase before it and itself, as an event, leaving the person's items theirs. The same words inside a longer phrase are just words. |
+| REQ-VOICE-002 | "no, <word>" (a pattern of the language's settings), with one heard decisive word, replaces the last decisive word of the phrase before by that heard word, as an amendment that keeps its place; the old word is marked replaced and the engine's items holding it are taken away, in events. A word the person holds or a question waits on is never corrected. |
+| REQ-VOICE-003 | "change <a> to <b>" replaces the last occurrence of the heard words `a` (compared in their compared form, in one source, free of the person and of questions) in the last `correction_reach_phrases` phrases by the heard words `b`, as an amendment that keeps its place. |
+| REQ-VOICE-004 | "next row" moves the cursor to the next row of the group its field is in; "go to <name>" moves it to the field the language calls so (spoken names per language and field, from the settings). Each move is an event. |
+| REQ-VOICE-005 | Command phrases and patterns are settings, checked as a whole (a fixed phrase takes no heard words; a pattern has a prefix, and a middle exactly when it is a change; spoken names of fields name a language of the settings and a field that takes words, once per language). A phrase is a command only when all of it fits; a command's own words are withdrawn in the same step. A command that cannot act, or a correction whose words two hearings heard differently, stays as words. |
 
 ## Live words
 | Id | Requirement |
@@ -145,10 +178,26 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 
 | Id | Requirement |
 |---|---|
-| REQ-PLACE-001 | The rule placer sends a sentence that is nothing but a field's heading to "not placed" and the words after it to that field; otherwise a sentence goes to the field whose terms it holds most (a tie to the first on the page), else to the cursor's field to confirm, else "not placed". |
+| REQ-PLACE-001 | The rule placer marks a sentence that is nothing but a field's heading as an instruction (counted, never written in a field) and sends the words after it to that field; otherwise a sentence goes to the field whose terms it holds most (a tie to the first on the page), else to the cursor's field to confirm, else "not placed". |
 | REQ-PLACE-002 | A model's value becomes spans of heard words, found whole and in spoken order; a value not heard is dropped and counted, never written; words no value took are shown as not placed. |
 | REQ-PLACE-003 | A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once. |
 | REQ-PLACE-004 | The core takes every proposal of the rule placer: no refusal and no word left out. |
+| REQ-PLACE-005 | Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (`. , ; : ! ?`), so a sign, unit or currency is part of the value ("-5" never matches "5", nor "5%"); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently. |
+
+# Requirements of shruti-place-ai
+
+Ready-made placers that ask a language model where heard words belong.
+
+| Id | Requirement |
+|---|---|
+| REQ-AIPLACE-001 | The AI placer asks with the heard words a placer may place (`free_words`, read from `Board::reading()`), numbered in spoken order and marked when an open question holds them, the described fields (other names, terms, rows) and the cursor, and a JSON schema of field -> list of `{from, to, text, row, unsure}` (`from` and `to` the numbers of the first and last heard word taken, both included) with every field required and no other key; the Anthropic adapter sends it as `output_config.format` `json_schema` to `/v1/messages`, the OpenAI-compatible adapter as a strict `json_schema` `response_format` to `/v1/chat/completions`. With no word to place, nothing is asked. |
+| REQ-AIPLACE-002 | The model can only choose words: the proposal's spans are built from each value's word numbers, never by looking its text up (`shruti_place::anchor` is not used). A value is dropped and counted, never written, and its words stay not placed, when its numbers are out of range or backwards, take a word an earlier value took or an open question holds, or when its `text` is not the heard words it names, word for word and byte for byte apart from case (a heard `-5` copied as `5`, a heard `No.` copied as `no`, a "correction", a reworded or invented value). An unsure value is proposed to confirm. |
+| REQ-AIPLACE-003 | Every proposal the AI placer makes from an answer that keeps the schema is spans of heard words that the core takes with no placement refusal; an unsure value is shown to confirm. |
+| REQ-AIPLACE-004 | The Anthropic adapter sends the model (default the latest recommended Claude model), `anthropic-version`, the key in `x-api-key`, no sampling parameter, and reads only an answer with `stop_reason` `end_turn`, its last text block. |
+| REQ-AIPLACE-005 | An answer that is not JSON, breaks the schema (a missing, unknown or mistyped key, a row the field cannot have), holds more values than heard words, is cut short, passes the bounded read, or comes after the budget is a typed failure (`Broken`, `TimedOut`), within the budget; a refusal is `Refused`, a provider out of reach `Unavailable`. Each maps onto `WishFailed`, so the core asks again or leaves the words not placed. |
+| REQ-AIPLACE-006 | `Fallback` asks its second placer when the first fails, and counts it; the AI placer with `RulePlace` as the second places by rules when the model is out of reach, also through the driver. |
+| REQ-AIPLACE-007 | No key or heard word appears in the `Debug` form, the report or the errors of the placers, models and settings; keys are a type whose `Debug` is redacted; the library reads no key from the environment; plain `http://` goes to this computer only (the name `localhost` or a loopback address; never a name that only starts like one, such as `127.host.example`), unless the host allows it. |
+| REQ-AIPLACE-008 | A time or size setting is refused when set (`SetupError::BadLimit`) when it is 0 or above its most: the time to connect (most a minute), the bytes of an answer (most 16 MiB), the tokens the model may write (most 1 000 000). |
 
 # Requirements of shruti-server
 
@@ -173,16 +222,137 @@ The hub and its sessions, before any transport. Every transport runs the contrac
 | REQ-SERVER-014 | The journal holds events only, never sound; heard words and the caller's name never appear in the `Debug` form of messages, sessions or callers. |
 | REQ-SERVER-015 | The file journal syncs every record to disk before the step is shown, drops a last record cut short by a crash, refuses a damaged one, and deletes the file with its dictation. |
 | REQ-SERVER-016 | The hub in process keeps the transport contract suite. |
+| REQ-SERVER-017 | The same caller attaching as speaker with events it already has (a resume) replaces its earlier speaker session, which is closed as "replaced"; another caller is still refused as "speaker present". |
+| REQ-SERVER-018 | A snapshot carries the person's cursor as it stands, with the board. |
+| REQ-SERVER-020 | A caller may act for a person (`on_behalf_of` in its hello) only when the hook allows it to delegate; the hook sees both names; a revoke by either name ends the sessions that carry it, and no other; `Debug` shows only the names' lengths. |
+| REQ-SERVER-019 | A host's worlds get the dictation's id when it opens and when it is rebuilt, so a recogniser can send it (an HTTP recogniser's `Idempotency-Key`). |
+| REQ-SERVER-021 | The hub sends every session the core's `Dictation::readiness` as a `readiness` message when it begins and whenever it changes; a client (the console included) shows it and never works it out itself. After a dictation with a question open, and after it is answered, the last one a client got equals the core's readiness of the same events. |
+| REQ-SERVER-022 | A new hub trims every journal after its last whole record before reading it (`Journal::trim`; the file journal cuts the file and syncs it), so a record torn by a crash never makes a later record unreadable: after a torn write, a restart, more records and another restart, nothing is lost and nothing deleted. |
+| REQ-SERVER-023 | A session whose caller acts for a person is asked the delegate right again with every message; once it is withdrawn, the next message ends the session as revoked. |
+| REQ-SERVER-024 | Each principal (the caller's own name) has its own limits over the hub: `dictations_per_principal_max` live dictations it opened (default 16) and `sessions_per_principal_max` sessions at once (default 64), refused as over the limit by name; a session that leaves gives its slot back. |
+| REQ-SERVER-025 | A dictation that is busy (a recogniser hearing one of its parts) holds up no other: the hub's tick skips it and its next deadline counts it as due 50 ms later; a dictation starts (and syncs its first journal record) without holding the registry. |
+| REQ-SERVER-026 | The `Debug` form of a dictation id shows only its first four characters. |
+| REQ-SERVER-027 | The file journal's folder is created private to its owner (mode 0700 on Unix). |
 
 # Requirements of shruti-hear
 
 ## The HTTP recogniser (feature `http`)
 | Id | Requirement |
 |---|---|
-| REQ-HTTP-001 | The HTTP recogniser sends `POST {address}/v1/audio/transcriptions` with the clip as a 16-bit mono WAV at the clip's rate, the model, the language always named (its code without region), the word list as a prompt of whole words within a character cap, `response_format=verbose_json` and, when asked, `timestamp_granularities[]=word`; a server that refuses `verbose_json` is asked again for `json` within the same budget, and for `json` from then on. |
+| REQ-HTTP-001 | The HTTP recogniser sends `POST {address}/v1/audio/transcriptions` with the clip as a 16-bit mono WAV at the clip's rate, the model, the language always named (its code without region), the word list as a prompt of whole words within a character cap, `response_format=verbose_json` and, when asked, `timestamp_granularities[]=word`; a server that refuses `verbose_json` with 400, 415 or 422 and a body naming the response format is asked again for `json` within the same budget, and for `json` from then on. |
 | REQ-HTTP-002 | The request's budget is a hard deadline: connecting, sending and reading end by it, and a server too slow is answered `TimedOut` within the budget and the contract's slack. |
 | REQ-HTTP-003 | An empty clip is refused before anything is sent. A refusal of the request (4xx) is `Refused`; a server out of reach (connection refused, 5xx, a key or address not taken, 429) is `Unavailable`; an answer that is not JSON, has no text or passes the bounded read is `Broken`. |
 | REQ-HTTP-004 | Word times the server gives in seconds become `WordTime` in milliseconds; the driver passes them on only when they fit the text (one per word, in order, inside the clip), and otherwise answers the text alone. |
 | REQ-HTTP-005 | With a dictation id set by the host, each hearing sends `Idempotency-Key: <dictation id>-<request key>` from the wish's `request_key`; without one, no such header. |
-| REQ-HTTP-006 | No key, sound, word or heard text appears in the `Debug` form or the errors of the recogniser and its settings; keys are a type whose `Debug` is redacted; the library reads no key from the environment; plain `http://` goes to this computer only, unless the host allows it. |
+| REQ-HTTP-006 | No key, sound, word or heard text appears in the `Debug` form or the errors of the recogniser and its settings; keys are a type whose `Debug` is redacted; the library reads no key from the environment; plain `http://` goes to this computer only, unless the host allows it (the name `localhost` or a loopback address; never a name that only starts like one). |
 | REQ-HTTP-007 | The HTTP recogniser keeps the recogniser contract (`contract::check`) against a fake server. |
+| REQ-HTTP-008 | A clip is sent again only for the format fallback of REQ-HTTP-001: any other refusal (a 400, 415 or 422 that does not name the response format, a 413 for a clip too large, any other status) is answered at once and the clip is not uploaded again. |
+| REQ-HTTP-009 | A time or size setting is refused when set (`HttpSetupError::BadLimit`): the time to connect 0 or above a minute, the bytes of an answer 0 or above 64 MiB, the bytes of sound 0 or above 1 GiB, the prompt's characters above 8 192 (0 sends no prompt). |
+
+## The configurable JSON recogniser (feature `http`)
+| Id | Requirement |
+|---|---|
+| REQ-HTTPJSON-001 | `HttpJsonRecogniser` sends the clip as a 16-bit mono WAV, raw (`Content-Type: audio/wav`) or as one file of a multipart form under a configured field and a file name that says nothing about the sound; the language as a query parameter, a form field or not at all, under a configured name and mapped per language to the provider's code; the key in a configured header with an optional prefix; fixed fields per recogniser and per language (form fields or query parameters); and the word list as a repeated field, or not at all, switchable per language. |
+| REQ-HTTPJSON-002 | The answer is read by dot paths: text, words, a word's text, type (only the configured word type counts; the configured spacing type separates words; other types are skipped; pieces between spacings are joined into one word), confidence (0 to 1) or log-probability, a provisional flag and a silence flag. The phrase's confidence is the lowest word confidence. |
+| REQ-HTTPJSON-003 | When the words, after joining, are not the words of the text one by one, the whole word list (times and confidences) is dropped and the text is kept. |
+| REQ-HTTPJSON-004 | Empty text, or the silence flag set, is answered as heard with empty text (silence), never as an error. |
+| REQ-HTTPJSON-005 | Any status but 200 is answered as the HTTP recogniser answers it (`Refused`, `Unavailable`, `TimedOut`), so the core asks the next recogniser; the budget, limits, key secrecy and loopback rules of the HTTP recogniser hold. |
+| REQ-HTTPJSON-006 | The JSON recogniser keeps the recogniser contract (`contract::check`) against fake servers of both shapes (raw WAV with a bearer key; multipart with a key header). |
+
+# Requirements of shruti-serve
+
+The transports of the hub and the `shruti-server` binary. Every transport is a thin adapter around
+`shruti_server::Session` and keeps the same contract suite.
+
+| Id | Requirement |
+|---|---|
+| REQ-SERVE-001 | Every transport keeps the contract suite of `shruti_server` through real sockets on 127.0.0.1: gRPC over HTTP/2 (h2c and TLS); WebSocket over HTTP/1.1 (plain and TLS) and HTTP/2 (extended CONNECT); server-sent events with HTTP commands over HTTP/1.1 and HTTP/2 (plain and TLS). A binary sound message means the same as its JSON form. |
+| REQ-SERVE-002 | A whole dictation (sound, cut, phrase, stop, finished) runs end to end through the `shruti-server` binary over WebSocket, gRPC and server-sent events. |
+| REQ-SERVE-003 | A client whose connection dropped attaches again after the last event it has and gets exactly the events after it: over WebSocket and gRPC with `receivedSeq`, over server-sent events with `Last-Event-ID` on the same session. |
+| REQ-SERVE-004 | One listener serves HTTP/1.1 and HTTP/2 on one port, plain (h2c) and over TLS (rustls, ALPN `h2` and `http/1.1`). |
+| REQ-SERVE-005 | Nobody gets in by default: without an `[authorise]` section every hello and `Describe` is refused. A token gives its principal's roles only; `allow-local` lets in loopback callers only; tokens never appear in `Debug` forms or logs. |
+| REQ-SERVE-006 | The hub's calls run on the blocking pool, never on the async workers; the writer of a session is woken by the session's `on_ready`, nothing polls; a client that does not take its messages within the send limit is dropped, and the dictation and the other sessions do not wait. |
+| REQ-SERVE-007 | The config file is checked as a whole (`--check-config`): every problem is named at once, unknown keys are refused, and no secret is shown. Secrets come from environment variables the file names; the library reads no environment. |
+| REQ-SERVE-008 | The gRPC form maps every value of the hub's messages, every place of an item (field, not placed, instruction) included; the JSON form is `shruti-json`'s, shared with the WebAssembly package. The binary's log holds no heard text, token or principal. |
+| REQ-SERVE-010 | Long polling over plain HTTP (`GET …/events?after=<seq>&wait=<s>`, at most 30 s) keeps the contract suite over HTTP/1.1 and HTTP/2; a client whose `after` is not the last event handed out (a lost response) gets the session attached again after it, so no event is lost or doubled. |
+| REQ-SERVE-011 | A speaker that resumes while one of its commands still runs is not refused: the HTTP session holds its link during a command, and the hub lets the same caller resume as speaker. |
+| REQ-SERVE-012 | The console page at `/` is one self-contained page (no CDN, a strict content security policy), served only when the config turns it on; it is on by default only with `allow-local`. |
+| REQ-SERVE-013 | `GET /healthz` answers while the process runs and `GET /readyz` once the recognisers are loaded and no journal write has failed; neither needs a caller or gives any detail. |
+| REQ-SERVE-014 | `shruti-server --demo` runs a whole server on this computer with nothing to set up (allow-local, scripted words, the rule placer, a memory journal, the console) and logs its URL. |
+| REQ-SERVE-015 | Profiles may place by rules (on this computer; the default when their settings place) or by an AI placer (`anthropic` or `openai`, with the rule placer behind it on request); the start log says whether heard words leave this computer, and never shows a key. |
+| REQ-SERVE-016 | The gRPC reflection service lists and describes the `Hub` service, so tools need no proto file. |
+| REQ-SERVE-017 | A hello may name the person a service acts for (`onBehalfOf` in JSON, `on_behalf_of` in gRPC); only tokens whose roles include `delegate` may do so. |
+| REQ-SERVE-018 | A whole dictation through the binary with the memory journal writes no file anywhere (not in its working folder, home or temporary folders), and its log holds no heard word, token or principal. |
+| REQ-SERVE-009 | On SIGTERM or Ctrl-C the binary stops accepting, ends every stream, gives open connections their grace period, and exits with 0. |
+| REQ-SERVE-019 | A recogniser of `kind = "http-json"` in the config file becomes an `HttpJsonRecogniser`: body, language, key header and prefix, fixed fields per recogniser and per language, word list and answer paths as the file says; the key comes from the environment variable it names; a setting it cannot send is a problem of the config, naming the setting and never a secret. |
+| REQ-SERVE-020 | Under `allow-local` every request must name a loopback host (`localhost`, `127.0.0.1` or `[::1]`, any port) in its `Host` (or HTTP/2 authority); another is refused with 403, so a page elsewhere cannot reach the server through a name that points here. |
+| REQ-SERVE-021 | A WebSocket upgrade that carries an `Origin` is refused with 403 unless the origin is the server's own (the host and port the request names) or listed in the host's allowed origins; under `allow-local` this check always applies, otherwise only when the host lists origins. An upgrade without an `Origin` is not a browser's and passes. |
+| REQ-SERVE-023 | A connection with no request, stream or WebSocket under way for the idle time (default 60 s) is closed, over HTTP/1.1 and HTTP/2 alike (HTTP/2 pings do not count); a stream of server-sent events, a long poll, a gRPC stream or a WebSocket keeps its connection. |
+| REQ-SERVE-024 | One peer address may hold at most `connections_per_peer_max` connections at once (default 256); a further one is closed as soon as it is accepted, and a closed one gives its place back. |
+| REQ-SERVE-025 | An unknown caller holds nothing: a WebSocket upgrade is refused with 401 before the upgrade, a gRPC session with `UNAUTHENTICATED` before its hello is read, and `POST /v1/sessions` with 403 before its body is read. |
+| REQ-SERVE-026 | The server pings every WebSocket (default every 30 s); a socket that sent nothing, not even the answer to the last ping, by the next ping is closed (1001), and its client detached. |
+| REQ-SERVE-028 | The `Authorization` scheme `Bearer` is read in any case. |
+| REQ-SERVE-029 | Only taken cuts are timed for `cut_to_phrase`: a cut not allowed, refused, sent again or sent to a session that ended is forgotten at once. |
+| REQ-SERVE-030 | `GET /metrics` on the main listener is for principals with the role `metrics` only (every caller on this computer under `allow-local`); a `metrics_address` listener of its own needs no caller. |
+| REQ-SERVE-031 | An HTTP recogniser's `Idempotency-Key` begins with a hash of the dictation's id (16 hexadecimal digits, the same after a restart), never the id itself. |
+| REQ-SERVE-032 | The console's content security policy names its inline scripts by their SHA-256 hashes, worked out from the page the binary carries; `script-src` holds no `'unsafe-inline'`. |
+| REQ-SERVE-033 | A stream's pump stops as soon as its client's connection is gone; an HTTP session is dropped after the idle time with no request, poll or message written to its stream (a polling client keeps it only by polling), which detaches its client, so the dictation of a client that dropped its stream or stopped polling expires and frees its room. |
+| REQ-SERVE-034 | An HTTP session keeps the whole caller of its hello, the person a service acts for included: a resume attaches again as that caller, so revoking the person after a resume ends the session. |
+| REQ-SERVE-035 | A resume (`Last-Event-ID`, or a poll whose `after` was not handed out) that the hub refuses or that breaks ends the HTTP session, with the refusal's status (403, 404, 409 or 503); its place in the table is free at once and later requests on it get 404. |
+| REQ-SERVE-036 | An HTTP session has one stream at a time: a new stream (server-sent events or polling) stops the old one's pump before it starts, under the session's stream lock, so of several opened at once only the last stays open. |
+| REQ-SERVE-037 | A snapshot sent over server-sent events carries its `latestSeq` as the event's `id`, so a client that resumes after it uses `Last-Event-ID` as with any event. |
+| REQ-SERVE-040 | The JavaScript client counts a connection as up only once the server answered it (a welcome, or the stream's first `200`); the pause between attempts grows until a welcome arrives, so a session that cannot come back is never retried in a tight loop. |
+| REQ-SERVE-041 | When the server no longer knows the client's HTTP session (404 on its stream, poll or a command), the JavaScript client opens a fresh session that attaches after the last event it has, once, and carries `onBehalfOf` over; a refusal that may pass (`speakerPresent`, `overLimit`, `noId`, `journalFailed`) is tried again after the pause, any other ends the session. |
+
+# Requirements of shruti-native
+
+## The supervised worker
+| Id | Requirement |
+|---|---|
+| REQ-NATIVE-001 | A job the worker protocol cannot carry (a body over 32 MiB) is answered `Refused` at once, before anything is sent and without waiting for its budget; the worker stays. |
+| REQ-NATIVE-002 | Stretches of speech a worker returns are checked against the clip: each within its length, not ending before it starts, in order; any other answer is `Broken` and the worker is replaced. |
+| REQ-NATIVE-003 | A worker killed because a job outlasted its budget is replaced without using up the restart budget, and counted as a timeout apart from crashes; crashes, broken answers and starts that never become ready still use it up. |
+| REQ-NATIVE-004 | An engine whose model hears one language serves only that language unless `--languages` says otherwise: `moonshine-tflite` and sherpa-onnx `moonshine` serve `en` by default; a job in another language is refused by the engine. |
+
+## The LiteRT (TensorFlow Lite) engine (feature `tflite`)
+| Id | Requirement |
+|---|---|
+| REQ-TFLITE-001 | The LiteRT library is loaded when the worker starts, from the file `--library` names; nothing of LiteRT is built. A missing file, a file that is not the library, a library without a function the engine calls, a model LiteRT refuses, or a model whose signatures lack the inputs and outputs the engine needs (types and fixed shapes), has more than 64 signatures, inputs or outputs, or has a strided (not dense) tensor is a load error: the worker exits with code 2 and the host answers `Unavailable`, never a crash of the host. |
+| REQ-TFLITE-002 | An empty clip, a clip at a sample rate other than 16 kHz, or a language the worker does not serve is refused by the engine before anything reaches the runtime; the host refuses an empty clip as `EmptyClip` before it is sent. |
+| REQ-TFLITE-003 | Moonshine tiny on LiteRT, in the supervised worker, hears the test speech and keeps the recogniser contract (`contract::check`); a worker killed from outside fails its job and is replaced, and the next clip is heard. |
+| REQ-TFLITE-004 | Text is made from the model's own vocabulary file: pieces are joined, the word mark becomes a space, byte pieces become their bytes as UTF-8, special and unknown tokens are left out (special: marked so in `added_tokens`, or any vocabulary entry written as a tag such as `<unk>`, `<s>`, `</s>`, `<pad>`), and one leading space is taken off. Bytes that are not UTF-8 fail the job (`Error`), never a replacement character. |
+| REQ-TFLITE-005 | Sound longer than the model's 5 s window is heard in consecutive windows, each sample at most once, at most 63 tokens a window, so every hearing ends, also on silence and noise; a window that reaches 63 tokens without the end token fails the job (`Error`), so the core asks the next recogniser. |
+| REQ-TFLITE-006 | A window is cut at the quietest 20 ms frame within the last second before its 5 s boundary (energy in whole numbers); a tail window shorter than 0.5 s is dropped when it is near-silent (mean square below 10,000, about -50 dB of full scale) and heard otherwise. |
+| REQ-TFLITE-007 | The engine uses no float arithmetic beyond turning samples into floats (DEV-002): the next token is chosen by comparing the scores' bits as whole numbers, and a score that is not a number never wins. |
+
+# Requirements of the monitoring numbers
+
+| Id | Requirement |
+|---|---|
+| REQ-METRICS-001 | The server counts, as a dictation runs: dictations open, sessions by role, steps, events by kind, phrases, parts not heard by reason, hearings by recogniser and outcome, the engine's faults with a recogniser by recogniser, kind and why, placements taken and refused by fault, words left not placed, questions asked and answered, sessions closed as too slow, journal appends and failures. |
+| REQ-METRICS-002 | Two latency histograms in milliseconds with fixed buckets: from a cut to its phrase (or not-heard), and from a hearing wish to its answer, by recogniser; buckets are cumulative and `+Inf` holds every observation. |
+| REQ-METRICS-003 | Live-word flicker is counted: live words already shown for a part that are not the start of the words shown next. Only hashes of words are kept to see it. |
+| REQ-METRICS-004 | The numbers are served as `GET /metrics` in the Prometheus text format, to a known caller only, or on a listener of their own (`metrics_address`), and as an in-process snapshot from the same list. No heard text, sound, token or principal ever appears in them; label values are names of roles, kinds, faults and recognisers from the settings. |
+
+# Requirements of shruti-bench
+
+The quality bench: recorded test clips played through recognisers, measured per recogniser and
+language. See [bench.md](bench.md).
+
+| Id | Requirement |
+|---|---|
+| REQ-BENCH-001 | The manifest is read from TOML or JSON (by the file's extension) with unknown keys refused; each clip is a 16-bit PCM mono WAV file (8 to 192 kHz), its reference transcript and its language, and is changed to the rate its recogniser takes in whole numbers only; every problem of the manifest, its languages and its clips is named at once by its place, never with a word of a transcript. |
+| REQ-BENCH-002 | Each hearing is aligned with its reference by the fewest substitutions, deletions and insertions of words, a dropped word counted as dropped where a substitution would cost the same, and words past the aligned limit counted as added or dropped; each kind is counted, and the word error rate is their sum per word said, in thousandths. |
+| REQ-BENCH-003 | Before they are compared, both texts are put in the language's compared form: `shruti_core::normal_form` (lower case, no punctuation around a word) and `Language::compared_form` (equivalents joined); words of punctuation alone are left out. |
+| REQ-BENCH-004 | Edits that touch a decisive word of the language (its decisive words and, unless turned off, every word with a digit) are counted again on their own: the decisive-word error rate per decisive word said, and decisive deletions (a dropped "not") as a number of their own. |
+| REQ-BENCH-005 | Each hearing is timed on an injected clock; the mean and 95th percentile (nearest rank) of milliseconds of hearing per second of sound are reported over clips heard. Refusals, timeouts and other failures are counted apart, and a failed hearing counts every word said as deleted. |
+| REQ-BENCH-006 | Recognisers come from the manifest: `shruti-native` workers by program, arguments and environment, and `shruti-hear`'s HTTP recogniser by address and model, its key from the environment variable the manifest names; only the binary reads the environment, and no key appears in a `Debug` form, a problem or the output. |
+| REQ-BENCH-007 | The report has a row per recogniser and language, and per language an order from best to worst: fewest decisive deletions, then fewest decisive errors, then fewest decisive words added (which counts where no decisive word was said), then the lowest word error rate, then the fewest failures, then the fastest 95th percentile. |
+| REQ-BENCH-008 | The binary writes a plain table to stdout and the JSON report to the file it is given; neither, nor any problem or `Debug` form, holds sound or text said or heard: only counts, times and the names of clips, languages and recognisers. |
+
+# Requirements of shruti-hear's driver and contract
+
+| Id | Requirement |
+|---|---|
+| REQ-HEAR-001 | The driver gives a placer the time the core still gives its wish (`Place::propose(dictation, wish, left)`), so a placer never answers later than the core waits. |
+| REQ-HEAR-002 | The recogniser contract suite checks the keyed hearing (`hear_keyed`) as well: it hears the speech in time, and word times, when given, are one per word, never backwards, and inside the clip. |

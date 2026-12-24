@@ -79,6 +79,7 @@ fn heard(texts: &[&str]) -> (Dictation, Option<WishId>) {
             part,
             part_start: start,
             length: Samples(SECOND as u64),
+            voiced: true,
         };
         let step = dictation.step(at, &cut);
         for wish in step.wishes {
@@ -86,6 +87,7 @@ fn heard(texts: &[&str]) -> (Dictation, Option<WishId>) {
                 let answer = WishAnswer::Heard {
                     text: Spoken::new((*text).to_owned()),
                     confidence: None,
+                    provisional: false,
                 };
                 let result = dictation.step(
                     at,
@@ -129,6 +131,7 @@ fn texts_by_field(dictation: &Dictation) -> Vec<(String, String)> {
             let field = match &item.place {
                 Place::Field { field, .. } => field.0.clone(),
                 Place::NotPlaced => "not placed".to_owned(),
+                Place::Instruction => "instruction".to_owned(),
             };
             (field, item.text.as_str().to_owned())
         })
@@ -156,7 +159,7 @@ fn a_spoken_heading_sends_the_words_after_it_to_its_field() {
     assert_eq!(
         texts_by_field(&dictation),
         [
-            ("not placed".to_owned(), "Conclusion.".to_owned()),
+            ("instruction".to_owned(), "Conclusion.".to_owned()),
             ("conclusion".to_owned(), "it is a dent.".to_owned())
         ]
     );
@@ -220,6 +223,7 @@ fn the_cursor_takes_what_fits_nowhere_and_asks_to_confirm() {
             part: PartNo(0),
             part_start: SampleOffset(0),
             length: Samples(SECOND as u64),
+            voiced: true,
         };
         let step = dictation.step(TimeMs(2), &cut);
         let Some(Wish::Hear(hear)) = step.wishes.into_iter().next() else {
@@ -228,6 +232,7 @@ fn the_cursor_takes_what_fits_nowhere_and_asks_to_confirm() {
         let answer = WishAnswer::Heard {
             text: Spoken::new("the weather is fine".to_owned()),
             confidence: None,
+            provisional: false,
         };
         let result = dictation.step(
             TimeMs(3),
@@ -414,3 +419,113 @@ fn the_core_takes_every_rule_placement_of_random_dictations() {
         assert_eq!(tally.not_placed, 0, "seed {seed}: every word has an item");
     }
 }
+
+fn value(field: &str, text: &str) -> Value {
+    Value {
+        field: FieldId(field.to_owned()),
+        row: 0,
+        text: text.to_owned(),
+        unsure: false,
+    }
+}
+
+/// The text and certainty of each item a model's values became, in field order.
+fn anchored_texts(
+    dictation: &Dictation,
+    values: &[Value],
+) -> (Vec<(String, Certainty)>, Vec<usize>) {
+    let anchored = anchor(dictation.board(), values);
+    let texts = anchored
+        .proposal
+        .items
+        .iter()
+        .filter(|item| item.place != Place::NotPlaced)
+        .map(|item| {
+            let text = dictation.board().sources.text_of(&item.spans).unwrap();
+            (text, item.certainty)
+        })
+        .collect();
+    (texts, anchored.dropped)
+}
+
+// covers: REQ-PLACE-005
+#[test]
+fn a_sign_or_a_unit_is_part_of_the_value() {
+    for (said, copied) in [
+        ("the change is 5 today", "-5"),
+        ("the change is -5 today", "5"),
+        ("the share is 5% today", "5"),
+        ("the share is 5 today", "5%"),
+        ("the price is $5 today", "5"),
+        ("the angle is 5° today", "5"),
+        ("there is (no water", "no water"),
+    ] {
+        let (dictation, _) = heard(&[said]);
+        let (texts, dropped) = anchored_texts(&dictation, &[value("comments", copied)]);
+        assert_eq!(dropped, vec![0], "{copied:?} is not in {said:?}: {texts:?}");
+    }
+}
+
+// covers: REQ-PLACE-005
+#[test]
+fn case_and_closing_punctuation_do_not_matter() {
+    for (said, copied, found) in [
+        ("there is no. water", "No", "no."),
+        ("there is no water", "No.", "no"),
+        ("it is Likely, normal", "likely normal!", "Likely, normal"),
+    ] {
+        let (dictation, _) = heard(&[said]);
+        let (texts, dropped) = anchored_texts(&dictation, &[value("conclusion", copied)]);
+        assert!(dropped.is_empty(), "{copied:?} in {said:?}");
+        assert_eq!(texts, vec![(found.to_owned(), Certainty::Certain)]);
+    }
+}
+
+// covers: REQ-PLACE-005, REQ-PLACE-002
+#[test]
+fn two_fields_with_opposite_signs_get_their_own_numbers() {
+    let (mut dictation, wish) = heard(&["first is -5. second is 5."]);
+    let values = [value("comments", "5"), value("conclusion", "-5")];
+    let anchored = anchor(dictation.board(), &values);
+    assert!(anchored.dropped.is_empty());
+    let step = propose(&mut dictation, wish.unwrap(), anchored.proposal);
+    assert!(refusals(&step).is_empty(), "{:?}", step.failures);
+    let texts = texts_by_field(&dictation);
+    assert!(
+        texts.contains(&("comments".to_owned(), "5.".to_owned())),
+        "{texts:?}"
+    );
+    assert!(
+        texts.contains(&("conclusion".to_owned(), "-5.".to_owned())),
+        "{texts:?}"
+    );
+}
+
+// covers: REQ-PLACE-005
+#[test]
+fn a_value_heard_in_more_than_one_place_is_shown_to_confirm() {
+    let (dictation, _) = heard(&["left is 5. right is 5."]);
+    let (texts, dropped) = anchored_texts(&dictation, &[value("comments", "5")]);
+    assert!(dropped.is_empty());
+    assert_eq!(
+        texts,
+        vec![("5.".to_owned(), Certainty::ToConfirm)],
+        "never picked silently"
+    );
+    let (texts, _) = anchored_texts(
+        &dictation,
+        &[value("comments", "5"), value("conclusion", "5")],
+    );
+    assert_eq!(
+        texts,
+        vec![
+            ("5.".to_owned(), Certainty::ToConfirm),
+            ("5.".to_owned(), Certainty::Certain)
+        ],
+        "once the first is taken, the second is the only one left"
+    );
+}
+
+// Deliberate break: in crates/shruti-place/src/anchor.rs, `strict_form` returning
+// `shruti_core::normal_form(word)`: `a_sign_or_a_unit_is_part_of_the_value` fails ("-5" anchors
+// to "5").

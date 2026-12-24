@@ -25,8 +25,13 @@ pub struct PartHearing {
     pub length: Samples,
     /// Sound that never arrived.
     pub gaps: Vec<Gap>,
-    /// Its language's code.
+    /// The code of the language it is heard in.
     pub language: String,
+    /// It was heard again in another language, by the script of a refused answer; once only.
+    pub switched: bool,
+    /// The host heard a voice in it (or did not say): empty text from a recogniser then means
+    /// "not understood", not silence.
+    pub voiced: bool,
 }
 
 /// How a part ended, waiting for its turn to be committed.

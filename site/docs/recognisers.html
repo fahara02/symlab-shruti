@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recognisers · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Recognisers." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      
+      <main id="main">
+        <article>
+<h1 id="recognisers"><a class="anchor" href="#recognisers">Recognisers</a></h1>
+<p>A recogniser is anything that implements <code>shruti_hear::Recognise</code>: it hears one clip in one language
+with a word list, within a budget, and answers with text or a typed <code>HearFailure</code>. The contract is
+written on the trait, and <code>shruti_hear::contract::check</code> proves it for any implementation. Shruti
+ships two kinds:</p>
+<ul>
+<li><strong>On this computer</strong>: <code>shruti_native::NativeRecogniser</code> runs sherpa-onnx, whisper.cpp or ONNX
+Runtime in a supervised worker process. See <a href="native.html">native.md</a>.</li>
+<li><strong>On a server</strong>: <code>shruti_hear::HttpRecogniser</code>, below. It needs no model on the computer and works
+out of the box with any server that speaks the Whisper-style transcription interface.
+<code>shruti_hear::HttpJsonRecogniser</code> is set up for any other server that takes a WAV file and
+answers JSON.</li>
+</ul>
+<p>Not certified, not a medical device, no claim of compliance with any standard.</p>
+<h2 id="using-a-cloud-or-network-recogniser"><a class="anchor" href="#using-a-cloud-or-network-recogniser">Using a cloud or network recogniser</a></h2>
+<p><code>HttpRecogniser</code> is behind the cargo feature <code>http</code> of <code>shruti-hear</code>:</p>
+<pre><code class="language-toml">shruti-hear = { version = &quot;0.1&quot;, features = [&quot;http&quot;] }</code></pre>
+<p>It speaks the interface that hosted OpenAI-compatible services, whisper.cpp's server, faster-whisper
+servers and others serve: <code>POST {address}/v1/audio/transcriptions</code> with a multipart form, answered
+with JSON.</p>
+<pre><code class="language-rust">use shruti_core::DurationMs;
+use shruti_hear::{HttpRecogniser, HttpSettings, Secret};
+
+// The host reads the key from wherever it keeps secrets; the library reads no environment.
+let key = Secret::new(key_from_the_host)?;
+let settings = HttpSettings::new(&quot;https://speech.example&quot;, &quot;whisper-1&quot;)?
+    .with_key(key)
+    .with_word_times(true)
+    .with_connect_timeout(DurationMs(3_000))?;
+let mut recogniser = HttpRecogniser::new(settings)?;
+recogniser.set_dictation_id(Some(&quot;dictation-0001&quot;))?;
+// Give it to the driver under the name the settings use for it:
+// world.recognisers.insert(&quot;server&quot;.to_owned(), Box::new(recogniser));</code></pre>
+<h3 id="what-is-sent"><a class="anchor" href="#what-is-sent">What is sent</a></h3>
+<div class="table"><table>
+<thead><tr><th>Form field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td><code>file</code></td><td>The clip as a WAV file: 16-bit mono PCM at the clip's own rate (<code>clip.wav</code>, <code>audio/wav</code>).</td></tr>
+<tr><td><code>model</code></td><td>The model name of the settings.</td></tr>
+<tr><td><code>language</code></td><td>The language's code without its region (<code>en-GB</code> is sent as <code>en</code>). Always sent: the server never guesses the language. A code that is not 2 to 8 letters is refused before sending.</td></tr>
+<tr><td><code>prompt</code></td><td>The language's word list, whole words joined with <code>, </code>, at most <code>with_prompt_chars_max</code> characters (600 by default; 0 sends no prompt). Words with control characters are left out.</td></tr>
+<tr><td><code>response_format</code></td><td><code>verbose_json</code>. A server that refuses it with 400, 415 or 422 and a body that names the response format (<code>response_format</code>, <code>response format</code> or <code>verbose_json</code>) is asked again for <code>json</code> within the same budget, and is asked for <code>json</code> from then on (no word times). Any other refusal (413 for a clip too large included) is answered at once: the clip is never uploaded again.</td></tr>
+<tr><td><code>timestamp_granularities[]</code></td><td><code>word</code>, when <code>with_word_times(true)</code>.</td></tr>
+</tbody>
+</table></div>
+<p>Headers: <code>Authorization: Bearer &lt;key&gt;</code> when a key is set; each <code>with_header</code> header; and
+<code>Idempotency-Key: &lt;dictation id&gt;-&lt;request key&gt;</code> when the host set a dictation id. The request key is
+<code>HearWish::request_key</code>, the same for the same part, recogniser, language and sound, also after a
+rebuild, so a request made again after a crash is known to a provider that takes such keys. Without
+a dictation id no such header is sent: the key alone would be the same for the same sound in two
+dictations.</p>
+<h3 id="the-budget-is-a-hard-deadline"><a class="anchor" href="#the-budget-is-a-hard-deadline">The budget is a hard deadline</a></h3>
+<p>Connecting (TLS included), sending and reading all end by the request's budget; connecting also ends
+by <code>with_connect_timeout</code> (5 s by default). A server too slow is answered <code>TimedOut</code> at the budget.
+An answer is read up to <code>with_answer_bytes_max</code> bytes (1 MiB by default); a longer one is <code>Broken</code>. A
+clip over <code>with_sound_bytes_max</code> bytes (25 MiB by default) is refused before it is sent.</p>
+<p>Every setting is checked when it is set, and is <code>Err(HttpSetupError::BadLimit)</code> out of range:
+<code>with_connect_timeout</code> 1 ms to a minute, <code>with_answer_bytes_max</code> 1 byte to 64 MiB,
+<code>with_sound_bytes_max</code> 1 byte to 1 GiB, <code>with_prompt_chars_max</code> 0 to 8 192. Plain <code>http://</code> goes
+to this computer only (the name <code>localhost</code>, or a loopback address such as <code>127.0.0.1</code> or
+<code>[::1]</code>; never a name that only starts like one, such as <code>127.host.example</code>), unless
+<code>allow_plain_http(true)</code>.</p>
+<h3 id="failures"><a class="anchor" href="#failures">Failures</a></h3>
+<div class="table"><table>
+<thead><tr><th>What happened</th><th><code>HearFailure</code></th><th>The core counts it as</th></tr></thead>
+<tbody>
+<tr><td>Empty clip (refused before anything is sent)</td><td><code>EmptyClip</code></td><td>refused</td></tr>
+<tr><td>4xx, other than below; a language code or clip size not sendable</td><td><code>Refused</code></td><td>refused</td></tr>
+<tr><td>401, 403, 404, 429; 5xx; connection refused or reset; host not found; TLS failure</td><td><code>Unavailable</code></td><td>unavailable</td></tr>
+<tr><td>The budget ran out; 408</td><td><code>TimedOut</code></td><td>error</td></tr>
+<tr><td>Not JSON, no <code>text</code>, an answer too long, a broken exchange, a redirect</td><td><code>Broken</code></td><td>error</td></tr>
+<tr><td>Anything else</td><td><code>Error</code></td><td>error</td></tr>
+</tbody>
+</table></div>
+<h3 id="word-times"><a class="anchor" href="#word-times">Word times</a></h3>
+<p>When the server gives <code>words[].start</code> and <code>words[].end</code> (seconds), they become <code>shruti_core::WordTime</code>
+in milliseconds from the start of the clip. If one word has no readable time, none is kept. The
+driver passes the times on (<code>WishAnswer::HeardTimed</code>) only when they fit the text: one per word
+(words parted by spaces), never running backwards, inside the clip (a time a little past the end is
+brought back to it). Times that do not fit are dropped and the text is answered alone, so a server
+that counts words its own way never costs the text.</p>
+<h3 id="privacy-and-keys"><a class="anchor" href="#privacy-and-keys">Privacy and keys</a></h3>
+<ul>
+<li>No sound, word, heard text or key goes into a log, an error or a <code>Debug</code> form. Keys and the values
+of extra headers are <code>Secret</code>: its <code>Debug</code> says <code>redacted</code> and it has no <code>Display</code>. The HTTP client
+logs (through the <code>log</code> crate, if the host installs a logger) only the method, the address and a
+list of headers known not to be secret.</li>
+<li>The library never reads the environment: no key, no proxy. Requests go straight to the server.</li>
+<li>Plain <code>http://</code> is allowed to this computer (<code>localhost</code>, a <code>127.x.x.x</code> or <code>[::1]</code> address)
+only. A server on the local network over plain <code>http://</code> needs <code>allow_plain_http(true)</code>, and the sound then crosses
+the network unencrypted. Prefer <code>https://</code>.</li>
+<li>TLS is rustls on <em>ring</em>, checking certificates against the system's trusted roots, so a server with
+a certificate from a local authority the computer trusts works.</li>
+</ul>
+<h3 id="servers"><a class="anchor" href="#servers">Servers</a></h3>
+<ul>
+<li><strong>Hosted services</strong> with this interface: the address of the service, its model name, a key.</li>
+<li><strong>whisper.cpp's server</strong>: start it with <code>--inference-path /v1/audio/transcriptions</code>, or keep its
+own path and call <code>with_path(&quot;/inference&quot;)</code>. Its <code>verbose_json</code> holds segments; word times come only
+from servers that give <code>words</code>.</li>
+<li><strong>faster-whisper servers</strong> that serve this interface: the address and the model name they list.</li>
+</ul>
+<p>A path other than <code>/v1/audio/transcriptions</code> is set with <code>with_path</code>, for servers that serve the
+interface under another prefix.</p>
+<h2 id="any-server-that-takes-a-wav-file-and-answers-json"><a class="anchor" href="#any-server-that-takes-a-wav-file-and-answers-json">Any server that takes a WAV file and answers JSON</a></h2>
+<p><code>HttpJsonRecogniser</code> (feature <code>http</code>) is set up rather than written: <code>HttpJsonSettings</code> says how the
+sound, the language, the key, fixed fields and the word list are sent, and where in the JSON answer
+the text and the words are. It keeps every rule of <code>HttpRecogniser</code>: the budget is a hard deadline,
+plain <code>http://</code> goes to this computer only unless allowed, the bytes of sound and of the answer are
+bounded, and no key, sound, word or text reaches a log, an error or a <code>Debug</code> form.</p>
+<pre><code class="language-rust">use shruti_hear::{AnswerPaths, Body, Field, HttpJsonRecogniser, HttpJsonSettings, Secret, Sent};
+
+let mut answer = AnswerPaths::new(&quot;text&quot;);
+answer.words = Some(&quot;words&quot;.to_owned());
+answer.word_type = Some(&quot;type&quot;.to_owned());          // only &quot;word&quot; pieces count
+answer.word_type_spacing = Some(&quot;spacing&quot;.to_owned()); // pieces between spacings are one word
+answer.word_logprob = Some(&quot;logprob&quot;.to_owned());     // confidence = exp(logprob)
+answer.word_start = Some(&quot;start&quot;.to_owned());         // seconds
+answer.word_end = Some(&quot;end&quot;.to_owned());
+let settings = HttpJsonSettings::new(&quot;https://speech.example/v1/speech-to-text&quot;)?
+    .with_body(Body::multipart(&quot;file&quot;))?                // file name &quot;audio.wav&quot;
+    .with_language(Sent::Form, &quot;language_code&quot;)?
+    .with_language_code(&quot;en&quot;, &quot;eng&quot;)?                   // else the code without its region
+    .with_key(&quot;x-api-key&quot;, &quot;&quot;, Secret::new(key_from_the_host)?)?
+    .with_field(Field::form(&quot;model_id&quot;, &quot;model-name&quot;))?
+    .with_field(Field::form(&quot;temperature&quot;, &quot;0&quot;))?
+    .with_language_field(&quot;en&quot;, Field::form(&quot;numbers_format&quot;, &quot;digits&quot;))?
+    .with_word_list(Sent::Form, &quot;keyterms&quot;)?            // one field per word
+    .without_word_list_for(&quot;bn&quot;)
+    .with_answer(answer)?;
+let recogniser = HttpJsonRecogniser::new(settings)?;</code></pre>
+<div class="table"><table>
+<thead><tr><th>Setting</th><th>Choices</th></tr></thead>
+<tbody>
+<tr><td><code>with_body</code></td><td><code>Body::RawWav</code> (the default: the WAV is the whole body, <code>Content-Type: audio/wav</code>, every value goes in the query) or <code>Body::Multipart { file_field, file_name }</code></td></tr>
+<tr><td><code>with_language(sent, name)</code></td><td>the language as a query parameter (<code>Sent::Query</code>) or a form field (<code>Sent::Form</code>); left out: not sent. <code>with_language_code</code> maps a language to the provider's code</td></tr>
+<tr><td><code>with_key(header, prefix, secret)</code></td><td>such as <code>&quot;Authorization&quot;</code> with <code>&quot;Bearer &quot;</code>, or <code>&quot;x-api-key&quot;</code> with <code>&quot;&quot;</code></td></tr>
+<tr><td><code>with_field</code>, <code>with_language_field</code></td><td>fixed <code>Field::query(name, value)</code> or <code>Field::form(name, value)</code>, for every request or for one language</td></tr>
+<tr><td><code>with_word_list(sent, name)</code>, <code>without_word_list_for(language)</code>, <code>with_word_list_max(n)</code></td><td>the word list as a field repeated once per word (at most <code>n</code>, 100 by default), switched off per language; left out: not sent</td></tr>
+<tr><td><code>with_answer(AnswerPaths)</code></td><td>dot paths (<code>result.text</code>, <code>alternatives.0.text</code>) to the text, the words, a word's text, type, confidence (0 to 1) or log-probability, start and end (seconds), and the flags <code>provisional</code> and <code>silence</code></td></tr>
+<tr><td><code>with_connect_timeout</code>, <code>with_answer_bytes_max</code>, <code>with_sound_bytes_max</code>, <code>allow_plain_http</code></td><td>as for <code>HttpRecogniser</code></td></tr>
+</tbody>
+</table></div>
+<p>A form field set for a raw WAV body is refused when the recogniser is made (<code>HttpSetupError::BadField</code>).</p>
+<p>What it makes of the answer:</p>
+<ul>
+<li><strong>The words must be the text's words.</strong> Pieces of one word (such as <code>don</code> and <code>'t</code> between two
+spacings) are joined; other types (sound events) are skipped. When the words, after joining, are
+not the words of the text one by one, the whole word list (times and confidences) is dropped and
+the text is kept.</li>
+<li><strong>The phrase's confidence</strong> is the lowest word confidence. A log-probability becomes <code>exp(logprob)</code>
+from a table of tenths with straight lines between them, in integers (off by less than 0.2 % of
+the value, below one permille); a log-probability above 0 counts as 0.</li>
+<li><strong>Empty text, or the silence flag, is silence</strong>, not an error: the answer is heard with empty text,
+and the core ends the part as heard nothing (see the guide, &quot;Silence, short words and provisional
+answers&quot;).</li>
+<li><strong>The provisional flag</strong> marks the answer provisional: its words are shown &quot;to confirm&quot;.</li>
+<li><strong>Any status but 200</strong> is a failure as <code>HttpRecogniser</code> maps it (<code>Refused</code>, <code>Unavailable</code>,
+<code>TimedOut</code>, <code>Broken</code>), so the core asks the next recogniser.</li>
+</ul>
+<p>The server's config file sets one up with <code>kind = &quot;http-json&quot;</code> (see <a href="server.html">server.md</a>).</p>
+<p>A recogniser may also be given <code>shortest_ms</code> in the settings (<code>shortestMs</code> in JSON): a part shorter
+than that is not sent to it. A short &quot;no&quot; is worth more than a wasted request, so a part no
+recogniser takes is shown as not understood when the host heard a voice in it.</p>
+<h3 id="testing-a-recogniser-of-your-own"><a class="anchor" href="#testing-a-recogniser-of-your-own">Testing a recogniser of your own</a></h3>
+<p>Run <code>shruti_hear::contract::check</code> against it with a clip of speech. The tests of <code>HttpRecogniser</code>
+do so against a fake server started inside the test (<code>crates/shruti-hear/tests/http</code>).</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/recognisers.md">Read docs/recognisers.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

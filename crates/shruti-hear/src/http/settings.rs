@@ -1,8 +1,9 @@
 //! How an [`crate::HttpRecogniser`] reaches its server: the address, the model, the key, extra
-//! headers and the time it may take to connect. Every value is checked when it is set, so a
-//! recogniser is never made from settings it cannot send.
+//! headers, the time it may take to connect and the sizes it sends and reads. Every value is
+//! checked when it is set, so a recogniser is never made from settings it cannot send.
 
 use std::fmt;
+use std::net::IpAddr;
 
 use shruti_core::DurationMs;
 
@@ -22,6 +23,18 @@ pub const ANSWER_BYTES_DEFAULT: u64 = 1_048_576;
 /// Bytes of sound sent at most, unless set otherwise: the upload limit of the widely used hosted
 /// interface. A longer clip is refused before it is sent.
 pub const SOUND_BYTES_DEFAULT: u64 = 26_214_400;
+
+/// The longest time to connect that can be set: a minute.
+pub const CONNECT_TIMEOUT_MAX_MS: u64 = 60_000;
+
+/// The most characters of prompt that can be set.
+pub const PROMPT_CHARS_MAX: usize = 8_192;
+
+/// The most bytes of an answer that can be set to be read: 64 MiB.
+pub const ANSWER_BYTES_MAX: u64 = 67_108_864;
+
+/// The most bytes of sound that can be set to be sent: 1 GiB.
+pub const SOUND_BYTES_MAX: u64 = 1_073_741_824;
 
 /// The longest value of a header, a key, a model name or a dictation id.
 const VALUE_CHARS_MAX: usize = 4_096;
@@ -48,6 +61,16 @@ pub enum HttpSetupError {
     BadHeader,
     /// The dictation id is empty, too long, or holds a character a header cannot carry.
     BadDictationId,
+    /// A time or a size is out of range: the time to connect, the bytes of an answer or of
+    /// sound 0 or above their most, or the prompt's characters above their most.
+    BadLimit,
+    /// A field of the JSON recogniser (a form field, a query parameter, the file's field or
+    /// name, a language code) is empty, too long or holds a character it cannot carry, or a
+    /// form field was set for a raw WAV body.
+    BadField,
+    /// A path into the JSON recogniser's answer is empty, too long, or holds a space or a
+    /// control character.
+    BadAnswerPath,
 }
 
 impl HttpSetupError {
@@ -62,6 +85,9 @@ impl HttpSetupError {
             HttpSetupError::BadKey => "bad key",
             HttpSetupError::BadHeader => "bad header",
             HttpSetupError::BadDictationId => "bad dictation id",
+            HttpSetupError::BadLimit => "time or size out of range",
+            HttpSetupError::BadField => "bad field",
+            HttpSetupError::BadAnswerPath => "bad answer path",
         }
     }
 }
@@ -195,12 +221,16 @@ impl HttpSettings {
     }
 
     /// Time to set up a connection, TLS included. The request's budget bounds it too.
-    #[must_use]
-    pub fn with_connect_timeout(self, timeout: DurationMs) -> HttpSettings {
-        HttpSettings {
+    ///
+    /// # Errors
+    ///
+    /// [`HttpSetupError::BadLimit`] when it is 0 or above a minute (60 000 ms).
+    pub fn with_connect_timeout(self, timeout: DurationMs) -> Result<HttpSettings, HttpSetupError> {
+        within(timeout.0, 1, CONNECT_TIMEOUT_MAX_MS)?;
+        Ok(HttpSettings {
             connect_timeout: timeout,
             ..self
-        }
+        })
     }
 
     /// Asks the server for the time of each word.
@@ -223,30 +253,44 @@ impl HttpSettings {
     }
 
     /// Characters of the word list sent as the prompt; 0 sends no prompt.
-    #[must_use]
-    pub fn with_prompt_chars_max(self, chars: usize) -> HttpSettings {
-        HttpSettings {
+    ///
+    /// # Errors
+    ///
+    /// [`HttpSetupError::BadLimit`] when it is above 8 192.
+    pub fn with_prompt_chars_max(self, chars: usize) -> Result<HttpSettings, HttpSetupError> {
+        if chars > PROMPT_CHARS_MAX {
+            return Err(HttpSetupError::BadLimit);
+        }
+        Ok(HttpSettings {
             prompt_chars_max: chars,
             ..self
-        }
+        })
     }
 
     /// Bytes of an answer read at most; a longer answer is a broken one.
-    #[must_use]
-    pub fn with_answer_bytes_max(self, bytes: u64) -> HttpSettings {
-        HttpSettings {
+    ///
+    /// # Errors
+    ///
+    /// [`HttpSetupError::BadLimit`] when it is 0 or above 64 MiB.
+    pub fn with_answer_bytes_max(self, bytes: u64) -> Result<HttpSettings, HttpSetupError> {
+        within(bytes, 1, ANSWER_BYTES_MAX)?;
+        Ok(HttpSettings {
             answer_bytes_max: bytes,
             ..self
-        }
+        })
     }
 
     /// Bytes of sound sent at most; a longer clip is refused before it is sent.
-    #[must_use]
-    pub fn with_sound_bytes_max(self, bytes: u64) -> HttpSettings {
-        HttpSettings {
+    ///
+    /// # Errors
+    ///
+    /// [`HttpSetupError::BadLimit`] when it is 0 or above 1 GiB.
+    pub fn with_sound_bytes_max(self, bytes: u64) -> Result<HttpSettings, HttpSetupError> {
+        within(bytes, 1, SOUND_BYTES_MAX)?;
+        Ok(HttpSettings {
             sound_bytes_max: bytes,
             ..self
-        }
+        })
     }
 
     /// The whole address requests go to.
@@ -256,14 +300,19 @@ impl HttpSettings {
 
     /// Checks that plain `http://` goes to this computer only, unless allowed.
     pub(crate) fn check_plain(&self) -> Result<(), HttpSetupError> {
-        let Some(rest) = self.address.strip_prefix("http://") else {
-            return Ok(());
-        };
-        if self.plain_http || is_this_computer(host_of(rest)) {
-            Ok(())
-        } else {
-            Err(HttpSetupError::PlainHttp)
-        }
+        check_plain_address(&self.address, self.plain_http)
+    }
+}
+
+/// Checks that an address sends plain `http://` to this computer only, unless `allowed`.
+pub(crate) fn check_plain_address(address: &str, allowed: bool) -> Result<(), HttpSetupError> {
+    let Some(rest) = address.strip_prefix("http://") else {
+        return Ok(());
+    };
+    if allowed || is_this_computer(host_of(rest)) {
+        Ok(())
+    } else {
+        Err(HttpSetupError::PlainHttp)
     }
 }
 
@@ -277,7 +326,7 @@ pub(crate) fn checked_dictation_id(id: &str) -> Result<String, HttpSetupError> {
 }
 
 /// The address without a trailing `/`, when it is a plain `http(s)://host[:port][/path]`.
-fn checked_address(address: &str) -> Result<String, HttpSetupError> {
+pub(crate) fn checked_address(address: &str) -> Result<String, HttpSetupError> {
     let trimmed = address.trim_end_matches('/');
     let rest = trimmed
         .strip_prefix("https://")
@@ -303,18 +352,32 @@ fn host_of(rest: &str) -> &str {
     authority.split(':').next().unwrap_or_default()
 }
 
-/// Whether a host names this computer.
+/// Checks that a time or a size is between `least` and `most`, both included.
+pub(crate) fn within(value: u64, least: u64, most: u64) -> Result<(), HttpSetupError> {
+    if (least..=most).contains(&value) {
+        Ok(())
+    } else {
+        Err(HttpSetupError::BadLimit)
+    }
+}
+
+/// Whether a host names this computer: the name `localhost`, or a loopback address written as
+/// an address (`127.0.0.1`, `::1`). A name that only starts like one, such as
+/// `127.host.example`, is another computer.
 fn is_this_computer(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost") || host == "::1" || host.starts_with("127.")
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
 }
 
 /// Printable text of a sane length: no control character.
-fn is_plain_text(text: &str) -> bool {
+pub(crate) fn is_plain_text(text: &str) -> bool {
     !text.is_empty() && text.len() <= VALUE_CHARS_MAX && !text.chars().any(char::is_control)
 }
 
 /// Text a header value can carry: visible ASCII and spaces, not empty, of a sane length.
-fn is_header_value(text: &str) -> bool {
+pub(crate) fn is_header_value(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= VALUE_CHARS_MAX
         && text
@@ -323,7 +386,7 @@ fn is_header_value(text: &str) -> bool {
 }
 
 /// A header name: a token of letters, digits and `-`.
-fn is_header_name(name: &str) -> bool {
+pub(crate) fn is_header_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= VALUE_CHARS_MAX
         && name
@@ -356,15 +419,80 @@ mod tests {
         }
     }
 
+    // covers: REQ-HTTP-006
     #[test]
     fn plain_http_goes_to_this_computer_only_unless_allowed() {
-        let near = HttpSettings::new("http://127.0.0.1:8080", "small").unwrap();
-        assert_eq!(near.check_plain(), Ok(()));
-        let far = HttpSettings::new("http://speech.example", "small").unwrap();
-        assert_eq!(far.check_plain(), Err(HttpSetupError::PlainHttp));
-        assert_eq!(far.allow_plain_http(true).check_plain(), Ok(()));
-        let six = HttpSettings::new("http://[::1]:9000", "small").unwrap();
-        assert_eq!(six.check_plain(), Ok(()));
+        for near in [
+            "http://127.0.0.1:8080",
+            "http://localhost",
+            "http://[::1]:9000",
+        ] {
+            let settings = HttpSettings::new(near, "small").unwrap();
+            assert_eq!(settings.check_plain(), Ok(()), "{near}");
+        }
+        for far in [
+            "http://speech.example",
+            "http://127.attacker.example",
+            "http://127.0.0.1.attacker.example:80",
+            "http://localhost.attacker.example",
+            "http://[::2]",
+        ] {
+            let settings = HttpSettings::new(far, "small").unwrap();
+            assert_eq!(
+                settings.check_plain(),
+                Err(HttpSetupError::PlainHttp),
+                "{far}"
+            );
+            assert_eq!(settings.allow_plain_http(true).check_plain(), Ok(()));
+        }
+    }
+
+    type Set = fn(HttpSettings) -> Result<HttpSettings, HttpSetupError>;
+
+    // covers: REQ-HTTP-009
+    #[test]
+    fn times_and_sizes_out_of_range_are_refused() {
+        let settings = HttpSettings::new("https://speech.example", "small").unwrap();
+        let out_of_range: [Set; 7] = [
+            |settings| settings.with_connect_timeout(DurationMs(0)),
+            |settings| settings.with_connect_timeout(DurationMs(CONNECT_TIMEOUT_MAX_MS + 1)),
+            |settings| settings.with_answer_bytes_max(0),
+            |settings| settings.with_answer_bytes_max(ANSWER_BYTES_MAX + 1),
+            |settings| settings.with_sound_bytes_max(0),
+            |settings| settings.with_sound_bytes_max(SOUND_BYTES_MAX + 1),
+            |settings| settings.with_prompt_chars_max(PROMPT_CHARS_MAX + 1),
+        ];
+        for (number, set) in out_of_range.iter().enumerate() {
+            assert_eq!(
+                set(settings.clone()),
+                Err(HttpSetupError::BadLimit),
+                "{number}"
+            );
+        }
+    }
+
+    // covers: REQ-HTTP-009
+    #[test]
+    fn the_least_and_most_times_and_sizes_are_taken() {
+        let settings = HttpSettings::new("https://speech.example", "small").unwrap();
+        let fine = settings
+            .clone()
+            .with_connect_timeout(DurationMs(1))
+            .and_then(|settings| settings.with_answer_bytes_max(1))
+            .and_then(|settings| settings.with_sound_bytes_max(1))
+            .and_then(|settings| settings.with_prompt_chars_max(0))
+            .unwrap();
+        assert_eq!(
+            (fine.connect_timeout, fine.answer_bytes_max),
+            (DurationMs(1), 1)
+        );
+        assert_eq!((fine.sound_bytes_max, fine.prompt_chars_max), (1, 0));
+        let most = settings
+            .with_connect_timeout(DurationMs(CONNECT_TIMEOUT_MAX_MS))
+            .and_then(|settings| settings.with_answer_bytes_max(ANSWER_BYTES_MAX))
+            .and_then(|settings| settings.with_sound_bytes_max(SOUND_BYTES_MAX))
+            .and_then(|settings| settings.with_prompt_chars_max(PROMPT_CHARS_MAX));
+        assert!(most.is_ok());
     }
 
     #[test]

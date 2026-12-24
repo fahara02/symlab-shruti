@@ -13,6 +13,7 @@
 //! | `slow-start` | waits 60 s before saying ready |
 //! | `no-start` | exits before saying ready, as a worker whose model is missing |
 //! | `noisy-start` | prints a line to stdout before ready, as a chatty native library |
+//! | `wide-span` | echoes, and finds speech that ends one sample after the clip |
 
 use std::io::{self, BufReader, Write};
 use std::path::PathBuf;
@@ -42,6 +43,7 @@ enum OnJob {
     Hang,
     Garbage,
     WrongId,
+    WideSpan,
 }
 
 /// The fake engine.
@@ -71,6 +73,11 @@ impl Engine for Fake {
     fn detect(&mut self, job: &DetectJob) -> Result<Vec<SpeechSpan>, JobFailure> {
         misbehave(self.on_job);
         let end = u64::try_from(job.pcm.len()).map_err(|_| JobFailure::Error)?;
+        let end = if self.on_job == OnJob::WideSpan {
+            end.saturating_add(1)
+        } else {
+            end
+        };
         Ok(vec![SpeechSpan { start: 0, end }])
     }
 }
@@ -78,7 +85,7 @@ impl Engine for Fake {
 /// Does the behaviour's harm, if it has one. `WrongId` is done by the writer below.
 fn misbehave(on_job: OnJob) {
     match on_job {
-        OnJob::Echo | OnJob::WrongId => {}
+        OnJob::Echo | OnJob::WrongId | OnJob::WideSpan => {}
         OnJob::Crash => std::process::exit(3),
         OnJob::Abort => std::process::abort(),
         OnJob::Hang => loop {
@@ -139,6 +146,7 @@ fn main() -> ExitCode {
         "hang" => OnJob::Hang,
         "garbage" => OnJob::Garbage,
         "wrong-id" => OnJob::WrongId,
+        "wide-span" => OnJob::WideSpan,
         "crash-once" => crash_once(marker),
         "no-start" => return ExitCode::from(2),
         _ => return ExitCode::from(64),

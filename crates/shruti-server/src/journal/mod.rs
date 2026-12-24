@@ -53,6 +53,19 @@ pub trait Journal: Send {
     ///
     /// When they could not be listed.
     fn dictations(&mut self) -> Result<Vec<DictationId>, JournalError>;
+
+    /// Cuts off the end of the dictation's journal after its last whole record: the rest of a
+    /// record a crash cut short, which was never shown to a client. A new hub calls it for every
+    /// dictation before it reads them back, so the next `append` follows a whole record. The
+    /// default does nothing: a journal that never keeps part of a record needs nothing more.
+    ///
+    /// # Errors
+    ///
+    /// When the journal could not be read or cut.
+    fn trim(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
+        let _nothing_to_cut = dictation;
+        Ok(())
+    }
 }
 
 /// What went wrong with a journal. No path and no content.

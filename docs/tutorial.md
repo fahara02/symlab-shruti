@@ -110,6 +110,7 @@ A **cut** says the part is complete, and how long it is. Now the engine can hear
         part,
         part_start,
         length: Samples(16_000),
+        voiced: true,
     };
     Ok(dictation.step(TimeMs(1_000), &cut).wishes)
 }
@@ -135,6 +136,7 @@ fn world(wish: Wish) -> Option<(WishId, WishAnswer)> {
                 WishAnswer::Heard {
                     text,
                     confidence: None,
+                    provisional: false,
                 },
             ))
         }
@@ -244,7 +246,7 @@ Writing spans by hand is fine for one field. For a real form, the crate `shruti-
 `RulePlacer` follows the way people dictate into a form:
 
 1. If the cursor is set to "only here", everything goes there.
-2. A sentence that is only a field's heading ("Comments.") makes that field the current one. The heading's own words
+2. A sentence that is only a field's heading ("Defects.") makes that field the current one. The heading's own words
    are shown as not placed, since a heading is a command, not content.
 3. While a heading is current, sentences go to its field.
 4. Otherwise a sentence goes to the field whose **terms** it holds most often. A tie goes to the field first on the
@@ -289,7 +291,7 @@ fn settings() -> Result<Settings, Failed> {
         languages: vec![english],
         recognisers: vec![RecogniserDraft::new("my recogniser")],
         layout: LayoutDraft {
-            fields: vec![FieldDraft::plain("comments"), FieldDraft::plain("action")],
+            fields: vec![FieldDraft::plain("defects"), FieldDraft::plain("action")],
         },
         live_words: false,
         ..SettingsDraft::default()
@@ -313,8 +315,8 @@ fn description(settings: &Settings) -> Result<Description, Failed> {
     let draft = DescriptionDraft {
         fields: vec![
             FieldDescription {
-                id: "comments".to_owned(),
-                title: "Comments".to_owned(),
+                id: "defects".to_owned(),
+                title: "Defects".to_owned(),
                 other_names: vec!["what we saw".to_owned()],
                 terms: vec!["crack".to_owned(), "seal".to_owned()],
             },
@@ -428,13 +430,13 @@ It prints:
 
 <!-- output: placing_with_rules -->
 ```text
-    comments: the left door seal is not tight.
+    defects: the left door seal is not tight.
 (not placed): Action.
       action: order a new seal by Friday.
 finished: true
 ```
 
-- "seal" is a term of `comments`, so the first sentence goes there (rule 4).
+- "seal" is a term of `defects`, so the first sentence goes there (rule 4).
 - "Action." is a heading: it makes `action` current and is itself shown as not placed (rule 2).
 - The last sentence holds "seal" too, but a heading is current, so it goes to `action` (rule 3).
 

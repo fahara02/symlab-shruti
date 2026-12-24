@@ -82,6 +82,7 @@ fn say(driver: &mut Driver, part: u32, samples: u64) -> Vec<Step> {
         part: PartNo(part),
         part_start,
         length: Samples(samples),
+        voiced: true,
     }));
     steps
 }
@@ -207,4 +208,38 @@ fn the_same_script_gives_the_same_events() {
         driver.dictation().encoded()
     };
     assert_eq!(run(), run());
+}
+
+/// A placer that notes the time it was given.
+struct Timed {
+    left: std::sync::Arc<std::sync::Mutex<Vec<DurationMs>>>,
+}
+
+impl Place for Timed {
+    fn propose(
+        &mut self,
+        _dictation: &Dictation,
+        _wish: &PlaceWish,
+        left: DurationMs,
+    ) -> Result<Proposal, WishFailed> {
+        self.left.lock().unwrap().push(left);
+        Ok(notes(3))
+    }
+}
+
+// covers: REQ-HEAR-001
+#[test]
+fn a_placer_is_given_the_time_left_for_its_wish() {
+    let clock = FakeClock::at(TimeMs(0));
+    let local = ScriptedRecogniser::new(vec![Scripted::text("no water seen")]).on(&clock);
+    let mut parts = world(&clock, vec![("local", local)]);
+    let left = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    parts.place = Some(Box::new(Timed {
+        left: std::sync::Arc::clone(&left),
+    }));
+    let (mut driver, _) = Driver::start(settings(&["local"], false), parts);
+    say(&mut driver, 0, RATE);
+    let given = left.lock().unwrap().clone();
+    assert!(!given.is_empty(), "the placer was asked");
+    assert!(given.iter().all(|left| left.0 > 0), "{given:?}");
 }

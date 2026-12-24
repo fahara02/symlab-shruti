@@ -310,7 +310,7 @@ fn settings_that_fail_the_check_are_refused() {
     assert_eq!(decode_events(&twice), Err(DecodeError::BadSettings { at }));
 
     let mut bad_tag = bytes.clone();
-    bad_tag[head.len() - 1] = 20;
+    bad_tag[head.len() - 1] = 99;
     let at = head.len() as u64 - 1;
     assert_eq!(decode_events(&bad_tag), Err(DecodeError::BadTag { at }));
 }

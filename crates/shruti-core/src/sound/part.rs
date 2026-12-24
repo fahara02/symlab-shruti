@@ -21,6 +21,8 @@ pub struct PartSound {
     pub cut_at: Option<TimeMs>,
     /// When the last frame was taken.
     pub last_frame_at: TimeMs,
+    /// The host heard a voice in it; true until a cut says otherwise (the safe side).
+    pub voiced: bool,
 }
 
 impl PartSound {
@@ -35,6 +37,7 @@ impl PartSound {
             length: None,
             cut_at: None,
             last_frame_at: TimeMs(0),
+            voiced: true,
         }
     }
 
@@ -59,5 +62,6 @@ impl PartSound {
         self.covered.clear();
         self.length = None;
         self.cut_at = None;
+        self.voiced = true;
     }
 }

@@ -82,6 +82,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(LENGTH as u64),
+            voiced: true,
         }));
         hear_wishes(&steps)
     }
@@ -90,6 +91,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: confidence.map(|value| Permille::new(value).unwrap()),
+            provisional: false,
         };
         self.step(&Command::Result { wish, answer })
     }
@@ -346,7 +348,6 @@ fn other_differences_raise_no_question_and_leave_the_phrase_settled() {
         ("the door is fine", "door is fine"),
         ("no no water", "no no water"),
         ("left", "left and more words here"),
-        ("", ""),
     ];
     for (first, second) in pairs {
         let label = format!("{first} / {second}");

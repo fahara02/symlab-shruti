@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The hub's protocol · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: The hub's protocol." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#contents">Contents</a></li>
+          <li><a href="#a-session">A session</a></li>
+          <li><a href="#roles-and-rights">Roles and rights</a></li>
+          <li><a href="#json-conventions">JSON conventions</a></li>
+          <li><a href="#client-to-hub">Client to hub</a></li>
+          <li><a href="#hub-to-client">Hub to client</a></li>
+          <li><a href="#resume-snapshot-and-expiry">Resume, snapshot and expiry</a></li>
+          <li><a href="#slow-clients-and-limits">Slow clients and limits</a></li>
+          <li><a href="#transports">Transports</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="the-hubs-protocol"><a class="anchor" href="#the-hubs-protocol">The hub's protocol</a></h1>
+<p>A Shruti hub (<code>crates/shruti-server</code>) runs dictations for clients that attach with roles. Every transport carries
+the same messages: gRPC uses <code>proto/shruti/v1/shruti.proto</code> (package <code>shruti.v1</code>); WebSocket, server-sent events and
+plain HTTP use the JSON form on this page. The Rust values are <code>ClientMessage</code>, <code>Hello</code> and <code>ServerMessage</code> in
+<code>crates/shruti-server/src/message.rs</code>; a transport is a thin adapter around a <code>Session</code>, and every transport runs the
+contract suite <code>shruti_server::contract</code>, so none behaves differently.</p>
+<p>Not certified, not a medical device, no claim of compliance with any standard.</p>
+<h2 id="contents"><a class="anchor" href="#contents">Contents</a></h2>
+<ol>
+<li><a href="#a-session">A session</a></li>
+<li><a href="#roles-and-rights">Roles and rights</a></li>
+<li><a href="#json-conventions">JSON conventions</a></li>
+<li><a href="#client-to-hub">Client to hub</a></li>
+<li><a href="#hub-to-client">Hub to client</a></li>
+<li><a href="#resume-snapshot-and-expiry">Resume, snapshot and expiry</a></li>
+<li><a href="#slow-clients-and-limits">Slow clients and limits</a></li>
+<li><a href="#transports">Transports</a></li>
+</ol>
+<h2 id="a-session"><a class="anchor" href="#a-session">A session</a></h2>
+<ol>
+<li>The client may first ask the hub to describe itself: its profiles (named settings a client may open, with their
+languages, sample rate, longest part and whether the client must keep its sound), <code>resumeSeconds</code>,
+<code>queueMessagesMax</code>, and hints where to cut sound into parts.</li>
+<li>The client's first message is a hello: <strong>open</strong> a new dictation from a profile, or <strong>attach</strong> to one that exists,
+with a role and the number of the last event it has.</li>
+<li>The hub answers with a <strong>welcome</strong> (the dictation's id, the role, the number of its last event), then the events
+the client does not have yet, or a refusal, which ends the session.</li>
+<li>The client sends commands, each with an <code>ask</code> number it chooses. The sender gets one <strong>answer</strong> per command, with
+its <code>ask</code>; every session of the dictation gets the events, live words, notes and failures the command caused.</li>
+<li>Either side ends the session. The hub's last message says why (<strong>closed</strong>).</li>
+</ol>
+<p>A dictation's id is the only handle to it: it comes from the operating system's random source (128 bits) and must be
+kept like a key. The hub also asks the host's authorisation hook for every hello and every message.</p>
+<h2 id="roles-and-rights"><a class="anchor" href="#roles-and-rights">Roles and rights</a></h2>
+<div class="table"><table>
+<thead><tr><th>Role</th><th>May send</th></tr></thead>
+<tbody>
+<tr><td><code>speaker</code></td><td>everything: sound, cut, discard, pause, unpause, language, focus, undo, answer, edited, stop. One speaker at a time per dictation.</td></tr>
+<tr><td><code>editor</code></td><td>the person's commands: language, focus, undo, answer, edited</td></tr>
+<tr><td><code>viewer</code></td><td>nothing; only reads</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>A command outside the role is answered <code>notAllowed</code> and changes nothing; the session goes on.</li>
+<li>A second speaker is refused (<code>speakerPresent</code>), unless the host lets a new speaker take over; then the first one's
+session is closed as <code>replaced</code>.</li>
+<li>The host's hook decides who may have which role. With no hook nobody gets in. When the hook withdraws a right, the
+session is closed as <code>revoked</code> at its next message (or at once, when the host calls revoke).</li>
+<li>A command sent twice (a resend after a reconnect, two devices) counts once: the second answer is <code>alreadyHad</code>.</li>
+</ul>
+<h2 id="json-conventions"><a class="anchor" href="#json-conventions">JSON conventions</a></h2>
+<p>The conventions of <code>docs/javascript.md</code> hold: camelCase keys, a <code>kind</code> tag for enums with data, plain strings for
+enums without, whole numbers, <code>null</code> for absent values on the way out, unknown keys refused on the way in. Events,
+commands, answers, live words, notes, failures and the board have exactly the shapes of <code>docs/javascript.md</code>. Text is
+private: never log it.</p>
+<p>Two things differ from the JavaScript package, because the hub sends its own wishes and keeps sound off JSON:</p>
+<ul>
+<li>A client sends no <code>tick</code> and no <code>result</code>: the hub does that.</li>
+<li>Sound in JSON is <code>pcm16le</code>: the samples as little-endian signed 16-bit, in base64. WebSocket may carry sound as a
+binary message instead (see <a href="#transports">Transports</a>).</li>
+</ul>
+<h2 id="client-to-hub"><a class="anchor" href="#client-to-hub">Client to hub</a></h2>
+<h3 id="hello"><a class="anchor" href="#hello">Hello</a></h3>
+<pre><code class="language-js">{ kind: &quot;open&quot;, profile: &quot;notes&quot;, role: &quot;speaker&quot; }
+{ kind: &quot;attach&quot;, dictationId: &quot;…&quot;, role: &quot;editor&quot;, receivedSeq: 17 }</code></pre>
+<p><code>receivedSeq</code> is the last event the client has; 0 for none.</p>
+<p>A service that opens sessions for people adds <code>onBehalfOf: &quot;&lt;person&gt;&quot;</code> to either hello (gRPC: <code>Hello.on_behalf_of</code>).
+Only a caller allowed to delegate may send it; the hub checks that right again for every message, and a revoke by
+either name ends the session.</p>
+<h3 id="commands"><a class="anchor" href="#commands">Commands</a></h3>
+<pre><code class="language-js">{ kind: &quot;command&quot;, ask: 5, command: { kind: &quot;cut&quot;, part: 0, partStart: 0, length: 16000 } }</code></pre>
+<div class="table"><table>
+<thead><tr><th><code>command.kind</code></th><th>Other keys</th></tr></thead>
+<tbody>
+<tr><td><code>sound</code></td><td><code>part</code>, <code>partStart</code>, <code>offset</code>, <code>pcm16le</code> (base64)</td></tr>
+<tr><td><code>cut</code></td><td><code>part</code>, <code>partStart</code>, <code>length</code>, <code>voiced?</code> (default <code>true</code>: the client's speech detector heard a voice; <code>false</code> lets a part too short for every recogniser, or answered with no text, end as silence instead of &quot;not understood&quot;; gRPC: <code>Cut.voiced</code>, unset is <code>true</code>)</td></tr>
+<tr><td><code>discard</code></td><td><code>part</code></td></tr>
+<tr><td><code>pause</code>, <code>unpause</code></td><td></td></tr>
+<tr><td><code>language</code></td><td><code>code</code></td></tr>
+<tr><td><code>focus</code></td><td><code>field?</code>, <code>row?</code>, <code>only?</code></td></tr>
+<tr><td><code>undo</code></td><td><code>part?</code></td></tr>
+<tr><td><code>answer</code></td><td><code>question</code>, <code>reply</code></td></tr>
+<tr><td><code>edited</code></td><td><code>items</code></td></tr>
+<tr><td><code>stop</code></td><td><code>nextPart</code></td></tr>
+</tbody>
+</table></div>
+<h3 id="sync"><a class="anchor" href="#sync">Sync</a></h3>
+<pre><code class="language-js">{ kind: &quot;sync&quot;, ask: 9 }</code></pre>
+<p>Optional. The hub answers <code>{ kind: &quot;synced&quot;, ask: 9 }</code> once every command sent before the sync has been taken and
+every message queued for this session before it has been sent. A client uses it to know it is up to date, for
+example before it shows &quot;saved&quot; or after a reconnect. gRPC: <code>ClientEnvelope.sync</code> and <code>ServerEnvelope.synced</code>.</p>
+<h2 id="hub-to-client"><a class="anchor" href="#hub-to-client">Hub to client</a></h2>
+<div class="table"><table>
+<thead><tr><th><code>kind</code></th><th>Other keys</th><th>Who gets it</th></tr></thead>
+<tbody>
+<tr><td><code>welcome</code></td><td><code>dictationId</code>, <code>role</code>, <code>latestSeq</code></td><td>the new session, first</td></tr>
+<tr><td><code>refusal</code></td><td><code>refusal</code>: <code>{ kind, limit? }</code>, <code>kind</code> one of <code>notAllowed</code>, <code>unknownProfile</code>, <code>gone</code>, <code>speakerPresent</code>, <code>overLimit</code>, <code>noId</code>, <code>journalFailed</code></td><td>a hello that was refused; the session ends</td></tr>
+<tr><td><code>event</code></td><td><code>event</code>: <code>{ seq, at, kind, … }</code> as in <code>docs/javascript.md</code></td><td>every session, once each, in order of <code>seq</code></td></tr>
+<tr><td><code>snapshot</code></td><td><code>board</code> (as <code>dictation.board()</code> in <code>docs/javascript.md</code>, with the cursor as <code>focus</code>), <code>latestSeq</code></td><td>a session that cannot be sent its missing events one by one</td></tr>
+<tr><td><code>answer</code></td><td><code>ask</code>, <code>answer</code> (<code>taken</code>, <code>alreadyHad</code>, <code>ignored</code>, <code>refused</code>, <code>fault</code>)</td><td>the sender only</td></tr>
+<tr><td><code>notAllowed</code></td><td><code>ask</code></td><td>the sender only</td></tr>
+<tr><td><code>live</code></td><td><code>live</code>: <code>{ part, settled, moving }</code></td><td>every session; not numbered, not sent again</td></tr>
+<tr><td><code>note</code></td><td><code>note</code>: <code>cutByEngine</code> or <code>sendAgainFrom</code></td><td>every session; after a rebuild, a speaker that attaches gets <code>sendAgainFrom</code> until it sends sound</td></tr>
+<tr><td><code>failure</code></td><td><code>failure</code>, as in a step's failures</td><td>every session</td></tr>
+<tr><td><code>readiness</code></td><td><code>readiness</code>: <code>{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }</code>, as <code>dictation.readiness()</code> in <code>docs/javascript.md</code></td><td>every session: when it begins (after its events or snapshot) and whenever it changes. It is the core's own answer to &quot;may this be signed?&quot;: show it, never work it out in the client</td></tr>
+<tr><td><code>closed</code></td><td><code>reason</code>: <code>left</code>, <code>tooSlow</code>, <code>replaced</code>, <code>revoked</code>, <code>expired</code> or <code>journalFailed</code></td><td>the session, last</td></tr>
+<tr><td><code>synced</code></td><td><code>ask</code></td><td>the session that sent the sync</td></tr>
+<tr><td><code>problem</code></td><td><code>path</code>, <code>problem</code></td><td>a client whose message did not fit the protocol; the session ends (WebSocket closes with 1007, gRPC ends with <code>INVALID_ARGUMENT</code>, HTTP answers 400)</td></tr>
+</tbody>
+</table></div>
+<p>Within one session messages come in order: the answer to a command before the events it caused, and events in the
+order of their numbers.</p>
+<h2 id="resume-snapshot-and-expiry"><a class="anchor" href="#resume-snapshot-and-expiry">Resume, snapshot and expiry</a></h2>
+<ul>
+<li>The hub writes each step's events to its journal before any client sees them. A host chooses the journal: in memory
+(the default; a crash loses the dictation) or files on its own disk, synced on every step.</li>
+<li>A client that lost its connection attaches again with the last event it has and gets exactly the events after it.</li>
+<li>When those are more than the hub sends one by one (<code>resume_events_max</code>), or the client claims an event the hub
+never had (the hub crashed after the client saw it), the hub sends a <code>snapshot</code>: the board as it stands and the
+number of its last event. The client replaces what it shows; events after <code>latestSeq</code> follow as usual. There is
+never a silent gap.</li>
+<li>A dictation with no session for <code>resumeSeconds</code> is ended and its journal deleted. A later attach is refused as
+<code>gone</code>: start a new dictation.</li>
+<li>After a crash the hub rebuilds every dictation whose journal has not expired. A speaker that attaches gets
+<code>{ kind: &quot;note&quot;, note: { kind: &quot;sendAgainFrom&quot;, part, offset } }</code> and sends the sound again from there, with the same
+part numbers. A client that keeps no sound gets the missing range reported as events.</li>
+</ul>
+<h2 id="slow-clients-and-limits"><a class="anchor" href="#slow-clients-and-limits">Slow clients and limits</a></h2>
+<ul>
+<li>Every session has a queue of at most <code>queueMessagesMax</code> messages. The dictation never waits for a client: when the
+queue is full, that session is closed as <code>tooSlow</code> after the messages it holds. The client attaches again from the
+last event it has. Other sessions and the dictation go on.</li>
+<li>The hub holds totals over all dictations: dictations at once, sound room (each dictation reserves its own
+<code>keptSoundMsMax</code>), sessions per dictation. Past one, the hello is refused as <code>overLimit</code> with the limit's name.</li>
+</ul>
+<h2 id="transports"><a class="anchor" href="#transports">Transports</a></h2>
+<p><code>docs/server.md</code> gives the exact endpoints, with examples; these are the mappings every transport keeps.</p>
+<div class="table"><table>
+<thead><tr><th>Transport</th><th>Session</th><th>Client messages</th><th>Hub messages</th></tr></thead>
+<tbody>
+<tr><td>gRPC (HTTP/2)</td><td>one <code>Hub.Session</code> stream</td><td><code>ClientEnvelope</code>: <code>hello</code> first, then <code>command</code></td><td><code>ServerEnvelope</code></td></tr>
+<tr><td>WebSocket</td><td>one socket</td><td>JSON text messages; sound may be a binary message</td><td>JSON text messages</td></tr>
+<tr><td>Server-sent events with HTTP</td><td>a session id given by the hello call</td><td>the hello and each command as an HTTP <code>POST</code> with a JSON body; the response holds the <code>welcome</code>, <code>refusal</code>, <code>answer</code> or <code>notAllowed</code></td><td><code>text/event-stream</code>, one JSON message per event; an <code>event</code> message carries its <code>seq</code> and a <code>snapshot</code> its <code>latestSeq</code> as the SSE <code>id</code>, so <code>Last-Event-ID</code> resumes. One stream per session: a second replaces the first, which ends</td></tr>
+<tr><td>HTTP/1.1 or HTTP/2, no stream</td><td>as above</td><td>as above</td><td>long polling: a <code>GET</code> returns the messages queued so far, waiting a short time when there are none. (<code>GET …/events?after=&lt;seq&gt;&amp;wait=&lt;s&gt;</code>, <code>docs/server.md</code>)</td></tr>
+</tbody>
+</table></div>
+<p>Over HTTP a resume (<code>Last-Event-ID</code>, or a poll whose <code>after</code> is not the last event handed out) attaches the session
+again. When the hub refuses that attach, the HTTP session is deleted and the response carries the refusal with its
+status (403 <code>notAllowed</code>, 404 <code>gone</code>, 409 <code>speakerPresent</code>, 503 <code>overLimit</code> …); every later request on that session
+id gets 404. A client then opens a fresh session with an attach hello after the last event it has, with a growing
+pause, and counts the connection as up only once a welcome arrives.</p>
+<p>A binary sound message on WebSocket is, all numbers little-endian: <code>ask</code> (8 bytes), <code>part</code> (4 bytes), <code>partStart</code>
+(8 bytes), <code>offset</code> (8 bytes), then the samples as signed 16-bit. It means the same as a <code>sound</code> command.</p>
+<p>The caller's identity comes from the transport's own authentication (a bearer token, a client certificate) and is
+given to the hub as a <code>Caller</code>; it is never part of these messages.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/protocol.md">Read docs/protocol.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

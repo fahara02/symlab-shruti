@@ -2,10 +2,20 @@
 //! their engine and their stdin and stdout. Nothing here prints sound or text.
 
 pub mod arguments;
-#[cfg(any(feature = "sherpa", feature = "whisper", feature = "onnx"))]
+#[cfg(any(
+    feature = "sherpa",
+    feature = "whisper",
+    feature = "onnx",
+    feature = "tflite"
+))]
 pub mod engines;
 pub mod isolate;
-#[cfg(any(feature = "sherpa", feature = "whisper", feature = "onnx"))]
+#[cfg(any(
+    feature = "sherpa",
+    feature = "whisper",
+    feature = "onnx",
+    feature = "tflite"
+))]
 mod pcm;
 
 use std::io::{Read, Write};

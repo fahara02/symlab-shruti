@@ -12,6 +12,8 @@ bridge to these models works; they say nothing about how well a model hears a gi
 | Moonshine tiny, English, int8, for sherpa-onnx (`sherpa-onnx-moonshine-tiny-en-int8.tar.bz2`, 107.6 MB) | Useful Sensors (model); k2-fsa (ONNX export and archive) | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2 | sherpa-onnx release tag `asr-models`, archive dated 26 Oct 2024 | `d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2` | MIT (the archive's `LICENSE`, Copyright 2024 Useful Sensors) | `--engine moonshine` (feature `sherpa`) |
 | Silero VAD (`silero_vad.onnx`, 2.3 MB) | Silero Team (snakers4) | https://github.com/snakers4/silero-vad/raw/v6.2/src/silero_vad/data/silero_vad.onnx | tag `v6.2` | `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` | MIT | `--engine silero-vad` (feature `sherpa`), `--engine silero-onnx` (feature `onnx`), `--vad` |
 | Whisper tiny.en, ggml (`ggml-tiny.en.bin`, 77.7 MB) | OpenAI (model); ggerganov / whisper.cpp (ggml conversion) | https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin | Hugging Face commit `5359861c739e955e79d9a303bcbc70fb988958b1` | `921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f` | MIT | `--engine whisper` (feature `whisper`) |
+| Moonshine tiny, English, for LiteRT (`moonshine_tiny_5s_i8.tflite`, 51,936,896 bytes: float32 encoder, int8 decoder; signatures `encode` and `decode`) | Moonshine AI, formerly Useful Sensors (model); Google's `litert-community` (LiteRT export and quantisation) | https://huggingface.co/litert-community/moonshine-tiny/resolve/152d4b5527c532b79cf264a6cf414b7a07978c0b/moonshine_tiny_5s_i8.tflite | Hugging Face commit `152d4b5527c532b79cf264a6cf414b7a07978c0b` | `97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9` | MIT (model card: weights and tokenizer inherited from `UsefulSensors/moonshine-tiny`) | `--engine moonshine-tflite` (feature `tflite`), `--model` |
+| Moonshine tiny vocabulary (`tokenizer.json` of the base model, saved as `moonshine-tiny-tokenizer.json`, 1,985,530 bytes, 32,768 tokens, byte-fallback BPE) | Moonshine AI (Hugging Face `moonshine-ai/moonshine-tiny`, formerly `UsefulSensors/moonshine-tiny`) | https://huggingface.co/moonshine-ai/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json | Hugging Face commit `390624ed33d594443aa4aa221f5b9f283b545b5a` | `6579793438bc4fbafffacf699169ff53e3769c5a0a0f5e71cdee8853e8130deb` | MIT | `--engine moonshine-tflite`, `--tokenizer` (the LiteRT model card says to take it from the base model) |
 
 ## Runtime library fetched for the tests
 
@@ -20,11 +22,12 @@ Not a model, but fetched and checked the same way, for the `onnx` feature (ort l
 | Library | Publisher | Source URL | Version | SHA-256 | Licence |
 |---|---|---|---|---|---|
 | ONNX Runtime for Linux x64 (`onnxruntime-linux-x64-1.31.1.tgz`) | Microsoft | https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-x64-1.31.1.tgz | 1.31.1 | `c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9` | MIT (third-party notices in the archive) |
+| LiteRT for Linux x86-64: Google's official Python wheel `ai_edge_litert-2.5.0-cp312-cp312-manylinux_2_27_x86_64.whl`, of which only `ai_edge_litert/libLiteRt.so` (9,180,536 bytes, LiteRT's C runtime) and the licence are taken | Google AI Edge | https://files.pythonhosted.org/packages/68/ea/3a8ed4e44849d5f5b8364073ed32ded4322b35c22bd1242c846860c53ad1/ai_edge_litert-2.5.0-cp312-cp312-manylinux_2_27_x86_64.whl | 2.5.0 (PyPI `ai-edge-litert`) | `6d3ece7af6b2bb80442740f0c7f65da4947501528ff34bce819abe1ac0f8300c` (as PyPI publishes it) | Apache-2.0 (the wheel's `LICENSE`) |
 
 ## Test speech
 
 The tests use no recorded voices of their own. They read the speech files shipped inside the Moonshine
-archive (`test_wavs/0.wav`, 16 kHz mono PCM16, with its words in `test_wavs/trans.txt`), under the archive's
+archive (`test_wavs/0.wav` and `1.wav`, 16 kHz mono PCM16, and `8k.wav` at 8 kHz, with its words in `test_wavs/trans.txt`), under the archive's
 licence. The words are read from that file at run time and are not copied into this repository. The files
 appear to come from the LibriSpeech corpus (public-domain audiobook readings, corpus under CC BY 4.0); this
 was not confirmed with the archive's publisher.
@@ -35,7 +38,13 @@ was not confirmed with the archive's publisher.
   was not tried.
 - The SHA-256 values were taken from the first download on the build machine on 25 Dec 2026; the GitHub
   release and the Hugging Face file publish no checksum of their own, so the values pin what was fetched
-  then, not what the publisher signed.
+  then, not what the publisher signed. Exceptions: the LiteRT `.tflite` file's value is its Hugging Face
+  LFS object id, and the LiteRT wheel's is the one PyPI publishes; both matched the download. The
+  `tokenizer.json` is not an LFS file; its value was computed from the first download.
+- LiteRT 2.5.0 (`libLiteRt.so` from the wheel above) loads `moonshine_tiny_5s_i8.tflite` on the CPU (XNNPACK)
+  and the real-model tests hear with it. The float32 file and the chip-specific NPU files of the same
+  repository were not tried. The C functions the engine calls were checked to be exported by that
+  library (`nm -D`); a later LiteRT may change them.
 
 ## The lab page (`site/`)
 
@@ -89,3 +98,20 @@ Only the recording is fetched from the Parakeet repository, not its model.
 |---|---|---|---|---|
 | “well, I don't wish to see it any more …” | `https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, `c71fb9dd741f3f98f5149db796c59affd29341f3`, `test_wavs/0.wav` | 237,964 | `5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150` | CC BY 4.0 |
 | “yet these thoughts affected …” (LibriSpeech 1221-135766-0002, 8 kHz) | the Zipformer repository above, `test_wavs/8k.wav` | 77,244 | `f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e` | CC BY 4.0 |
+
+## The sherpa-onnx library linked at build time
+
+With the `sherpa` feature, the build script of `sherpa-onnx-sys` 2.0.4 links sherpa-onnx's prebuilt static
+library (Apache-2.0). Left alone, it downloads the archive from the project's GitHub release **without checking a
+checksum**. `crates/shruti-native/scripts/fetch-models.sh` fetches the archive for this machine, checks it against
+the SHA-256 GitHub publishes for the release asset, and prints the `SHERPA_ONNX_ARCHIVE_DIR` to build with, so
+nothing unchecked is downloaded at build time.
+
+| Archive | URL | SHA-256 | Size |
+|---|---|---|---|
+| `sherpa-onnx-v2.0.4-linux-x64-static-lib.tar.bz2` | `https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/` + name | `26b2dcc7d07885bf3d0662c656bd6f8bdd24f83dad024fead68b1571aba052ed` | 25,417,761 |
+| `sherpa-onnx-v2.0.4-linux-aarch64-static-lib.tar.bz2` | same release | `c0bf26fb6bee71201992fed8b331d5788041f95c5a38697f10d4926787502916` | 23,947,180 |
+
+The x86-64 checksum was also confirmed on a copy downloaded by the build. Other platforms: download the archive named
+in `sherpa-onnx-sys`'s build script and check it against the release's published digest before setting
+`SHERPA_ONNX_ARCHIVE_DIR`.

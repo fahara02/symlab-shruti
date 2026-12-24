@@ -164,7 +164,9 @@ impl Driver {
             Wish::ReadLive(live) => {
                 budget(now, live.until).map(|left| (live.id, self.read_live(live, left)))
             }
-            Wish::Place(place) => budget(now, place.until).map(|_| (place.id, self.place(place))),
+            Wish::Place(place) => {
+                budget(now, place.until).map(|left| (place.id, self.place(place, left)))
+            }
             Wish::Forget(_) => None,
         }
     }
@@ -211,12 +213,12 @@ impl Driver {
             .map_or_else(failed, |heard| WishAnswer::Live { text: heard.text })
     }
 
-    /// Asks the placer for a proposal.
-    fn place(&mut self, wish: &PlaceWish) -> WishAnswer {
+    /// Asks the placer for a proposal within the time left.
+    fn place(&mut self, wish: &PlaceWish, left: DurationMs) -> WishAnswer {
         let Some(placer) = self.world.place.as_mut() else {
             return WishAnswer::Failed(WishFailed::Unavailable);
         };
-        match placer.propose(&self.dictation, wish) {
+        match placer.propose(&self.dictation, wish, left) {
             Ok(proposal) => WishAnswer::Placed(proposal),
             Err(failure) => WishAnswer::Failed(failure),
         }
@@ -249,7 +251,11 @@ fn clip_ms(wish: &HearWish) -> u64 {
 /// a little past the clip's end are brought back to it), else without them, so that times a
 /// recogniser counted differently never cost the text.
 fn heard_answer(timed: HeardTimed, clip_ms: u64) -> WishAnswer {
-    let HeardTimed { heard, times } = timed;
+    let HeardTimed {
+        heard,
+        times,
+        provisional,
+    } = timed;
     let last = u32::try_from(clip_ms).unwrap_or(u32::MAX);
     let times: Vec<WordTime> = times
         .into_iter()
@@ -270,11 +276,13 @@ fn heard_answer(timed: HeardTimed, clip_ms: u64) -> WishAnswer {
             text: heard.text,
             confidence: heard.confidence,
             times,
+            provisional,
         }
     } else {
         WishAnswer::Heard {
             text: heard.text,
             confidence: heard.confidence,
+            provisional,
         }
     }
 }
@@ -305,6 +313,7 @@ mod tests {
                 .iter()
                 .map(|&(start_ms, end_ms)| WordTime { start_ms, end_ms })
                 .collect(),
+            provisional: false,
         }
     }
 

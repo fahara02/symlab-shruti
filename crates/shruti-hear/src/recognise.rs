@@ -54,6 +54,9 @@ pub struct HeardTimed {
     /// say. The driver passes them on only when they fit the text: one per word (words parted by
     /// spaces), never running backwards, inside the clip.
     pub times: Vec<WordTime>,
+    /// The recogniser says its text is provisional (its own lower-quality answer, for
+    /// instance): the core shows its words "to confirm", as a fallback's.
+    pub provisional: bool,
 }
 
 /// Why a clip was not heard. The names say where it went wrong, never what was said.
@@ -155,6 +158,7 @@ pub trait Recognise {
         self.hear(request).map(|heard| HeardTimed {
             heard,
             times: Vec::new(),
+            provisional: false,
         })
     }
 }

@@ -78,6 +78,16 @@ impl RawDictation {
         self.engine.board()
     }
 
+    /// The check before signing as JSON text.
+    pub fn readiness(&self) -> String {
+        self.engine.readiness()
+    }
+
+    /// The history of the dictation as JSON text.
+    pub fn history(&self) -> String {
+        self.engine.history()
+    }
+
     /// The events numbered after `after_seq` as JSON text.
     pub fn events(&self, after_seq: u64) -> String {
         self.engine.events(after_seq)

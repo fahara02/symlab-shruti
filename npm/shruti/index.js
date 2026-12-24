@@ -118,6 +118,16 @@ export class Dictation {
     return JSON.parse(this.#live().board());
   }
 
+  /** What still stands between the dictation and its signature. Changes nothing. */
+  readiness() {
+    return JSON.parse(this.#live().readiness());
+  }
+
+  /** The events read as a history a person can follow. */
+  history() {
+    return JSON.parse(this.#live().history());
+  }
+
   /** The events numbered after `afterSeq` (0 or nothing: all of them). */
   events(afterSeq = 0) {
     return JSON.parse(this.#live().events(whole(afterSeq, "afterSeq")));

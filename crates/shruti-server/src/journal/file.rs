@@ -4,8 +4,10 @@
 //! file is readable by its owner only.
 //!
 //! A crash during a write leaves a last record cut short: it is dropped when the journal is read,
-//! as the events in it were never shown to a client. A whole record whose checksum does not match
-//! is damage, and the journal is refused.
+//! as the events in it were never shown to a client, and [`Journal::trim`] cuts it off the file
+//! when a new hub starts, so the next record follows a whole one. A whole record whose checksum
+//! does not match is damage, and the journal is refused. On Unix the folder is its owner's only
+//! (mode 0700).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -38,7 +40,7 @@ impl FileJournal {
     ///
     /// When the folder cannot be created.
     pub fn open(folder: &Path) -> Result<FileJournal, JournalError> {
-        fs::create_dir_all(folder).map_err(io_error)?;
+        create_private_folder(folder).map_err(io_error)?;
         Ok(FileJournal {
             folder: folder.to_path_buf(),
         })
@@ -100,6 +102,46 @@ impl Journal for FileJournal {
         found.sort();
         Ok(found)
     }
+
+    fn trim(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
+        let path = self.path(dictation);
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(io_error(error)),
+        };
+        let whole = whole_length(&bytes)?;
+        if whole == bytes.len() {
+            return Ok(());
+        }
+        let length = u64::try_from(whole).map_err(|_long| JournalError::Damaged)?;
+        let file = OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .map_err(io_error)?;
+        file.set_len(length).map_err(io_error)?;
+        file.sync_all().map_err(io_error)
+    }
+}
+
+/// Creates the journal's folder, private to its owner on Unix; an existing folder is made
+/// private too where its owner may.
+fn create_private_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    let _recursive = builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let _private = builder.mode(0o700);
+        builder.create(folder)?;
+        // Best effort: a folder made by someone else (a mounted volume) keeps its mode.
+        let _owner_only = fs::set_permissions(folder, fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        builder.create(folder)?;
+    }
+    Ok(())
 }
 
 /// Opens a journal file to add to it; a new one is private to its owner on Unix.
@@ -141,6 +183,15 @@ fn frames(bytes: &[u8]) -> Result<Vec<Vec<u8>>, JournalError> {
         rest = after;
     }
     Ok(records)
+}
+
+/// Bytes from the start up to the end of the last whole record.
+fn whole_length(bytes: &[u8]) -> Result<usize, JournalError> {
+    let mut rest = bytes;
+    while let Some((_record, after)) = next_frame(rest)? {
+        rest = after;
+    }
+    Ok(bytes.len().saturating_sub(rest.len()))
 }
 
 /// A record and the bytes after it.
@@ -196,5 +247,51 @@ mod tests {
         let last = damaged.len() - 1;
         damaged[last] ^= 1;
         assert_eq!(frames(&damaged), Err(JournalError::Damaged));
+    }
+
+    /// A folder of its own under the temporary folder.
+    fn folder(name: &str) -> PathBuf {
+        let unique = format!("shruti-journal-{name}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(unique);
+        let _fresh = fs::remove_dir_all(&folder);
+        folder
+    }
+
+    // covers: REQ-SERVER-022
+    #[test]
+    fn trim_cuts_off_a_torn_record_so_the_next_append_reads_back() {
+        let folder = folder("trim");
+        let mut journal = FileJournal::open(&folder).unwrap();
+        let id = DictationId::parse("d-1").unwrap();
+        journal.append(&id, b"first").unwrap();
+        let torn = &frame(b"second")[..9];
+        open_for_append(&journal.path(&id))
+            .unwrap()
+            .write_all(torn)
+            .unwrap();
+        journal.trim(&id).unwrap();
+        journal.append(&id, b"third").unwrap();
+        assert_eq!(
+            journal.records(&id).unwrap(),
+            vec![b"first".to_vec(), b"third".to_vec()]
+        );
+        journal.trim(&id).unwrap();
+        assert_eq!(journal.records(&id).unwrap().len(), 2);
+        journal
+            .trim(&DictationId::parse("d-none").unwrap())
+            .unwrap();
+        let _cleaned = fs::remove_dir_all(&folder);
+    }
+
+    // covers: REQ-SERVER-027
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_is_its_owners_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = folder("mode");
+        let _journal = FileJournal::open(&folder).unwrap();
+        let mode = fs::metadata(&folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let _cleaned = fs::remove_dir_all(&folder);
     }
 }

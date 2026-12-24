@@ -8,10 +8,13 @@ import { forgetPinned } from "./hearing/fetch-pinned.js";
 import { clips } from "./hearing/sources.js";
 import { layouts } from "./layouts.js";
 import { Segmenter } from "./sound/segmenter.js";
+import { Tape, play } from "./sound/tape.js";
+import { wordTimes } from "./hearing/word-times.js";
 import { explain, prepare, startCapture } from "./sound/capture.js";
 import { TYPED_PRESETS, typedEars, typedSound } from "./typed.js";
-import { drawForm, pasteItems, showFocus, wireCorrections, wireFocus } from "./ui/form.js";
+import { drawForm, pasteItems, showFocus, wireCorrections, wireFocus, wirePlayback } from "./ui/form.js";
 import * as record from "./ui/record.js";
+import { showHistory, showReadiness } from "./ui/sign.js";
 
 const byId = (id) => document.getElementById(id);
 const chosen = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
@@ -28,6 +31,10 @@ const desk = {
   clock: 0,
   personText: new Map(),
   typed: new Map(),
+  /** The page's own copy of the sound, for playing back what was said; never sent anywhere. */
+  tape: new Tape(),
+  /** Where each word of each part was said, from the phrases: part -> [{ from, to }] on the clock. */
+  times: new Map(),
   stopping: false,
 };
 
@@ -81,9 +88,11 @@ function recogniserName(index) {
 /** The model's ears: the first recogniser also reads the live words. */
 const modelEars = {
   async hear(name, wish, pcm) {
-    const { text } = await hearing.hear(name, pcm, wish.sampleRate);
+    const heard = await hearing.hear(name, pcm, wish.sampleRate);
     // Zipformer writes in capitals; the case is the only thing changed, never a word.
-    return name.startsWith("zipformer") ? text.toLowerCase() : text;
+    const text = name.startsWith("zipformer") ? heard.text.toLowerCase() : heard.text;
+    const clipMs = Math.floor((pcm.length * 1000) / wish.sampleRate);
+    return { text, times: wordTimes(text, heard.tokens, heard.timestamps, clipMs) };
   },
   async live(wish, pcm) {
     const name = desk.host.settings.recognisers[0].name;
@@ -106,11 +115,16 @@ function onStep(step, cause) {
 function onEvent(event) {
   if (["phrase", "notHeard", "discarded", "missing"].includes(event.kind)) {
     record.addSlip(event, recogniserName, (part) => desk.host?.command({ kind: "undo", part }));
-    if (event.kind === "phrase") record.cutTape(event.phrase.text);
+    if (event.kind === "phrase") {
+      record.cutTape(event.phrase.text);
+      if (event.phrase.times.length > 0) desk.times.set(event.phrase.part, event.phrase.times);
+    }
   }
   if (event.kind === "undone") record.strikeSlip(event.part);
   if (event.kind === "finished") {
     say(`Finished: ${event.phrases} phrases. Every word is in a field, in “not placed”, or taken out by you.`);
+    desk.tape.clear();
+    desk.times.clear();
     setState("idle");
   }
 }
@@ -120,7 +134,26 @@ function redraw() {
   pasteItems(board.items, desk.personText, desk.layout, board.reading);
   showFocus(board.focus);
   record.showQuestions(board.questions, (question, reply) => desk.host.command({ kind: "answer", question, reply }));
+  showReadiness(desk.host.readiness());
+  if (byId("history-box").open) showHistory(desk.host.history());
   document.body.dataset.items = String(board.items.length);
+}
+
+/** The sound an item's words were said in, from the page's tape, or undefined when it is not there. */
+function soundOfItem(item) {
+  let from = Infinity;
+  let to = -Infinity;
+  for (const span of item.spans) {
+    const times = span.source.kind === "part" ? desk.times.get(span.source.part) : undefined;
+    if (!times) return undefined;
+    for (let word = span.words.start; word < span.words.end; word++) {
+      const time = times[word];
+      if (!time) return undefined;
+      from = Math.min(from, time.from);
+      to = Math.max(to, time.to);
+    }
+  }
+  return Number.isFinite(from) ? desk.tape.read(from, to) : undefined;
 }
 
 function readyText() {
@@ -142,6 +175,8 @@ function startDictation() {
     liveWords: source !== "typed",
   });
   record.clearRecord();
+  desk.tape.clear();
+  desk.times.clear();
   desk.personText.clear();
   desk.typed.clear();
   desk.clock = 0;
@@ -183,6 +218,7 @@ async function listen() {
     { source, clip, audible: byId("audible").checked },
     (pcm, offset) => {
       last = base + offset + pcm.length;
+      desk.tape.write(pcm, base + offset);
       desk.segmenter.frame(pcm, base + offset);
     },
     (trouble) => say(`The capture reported ${trouble}; the engine is told where sound is missing.`),
@@ -324,6 +360,9 @@ function setUp() {
   byId("cut").addEventListener("click", () => desk.segmenter?.cut());
   byId("stop").addEventListener("click", () => void stopDictation());
   byId("typed-say").addEventListener("click", hearTyped);
+  byId("history-box").addEventListener("toggle", () => {
+    if (byId("history-box").open && desk.host) showHistory(desk.host.history());
+  });
   byId("forget").addEventListener("click", async () => {
     await forgetPinned();
     say("The downloaded models and clips are forgotten. The next start fetches them again.");
@@ -336,6 +375,7 @@ function setUp() {
       showFocus(desk.pendingFocus);
     }
   });
+  wirePlayback(soundOfItem, (pcm) => void play(pcm));
   wireCorrections((id, text) => {
     desk.personText.set(id, text);
     desk.host?.command({ kind: "edited", items: [id] });

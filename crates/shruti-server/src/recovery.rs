@@ -1,8 +1,9 @@
-//! Rebuilding after a crash. A new hub reads its journal: first every dictation that waited
-//! longer than `resume_seconds` since its last write is deleted, and so is every journal that
-//! cannot be read or rebuilt, as its text can no longer serve anyone. Then every other dictation
-//! is rebuilt with `Dictation::rebuild` and waits for its clients; its speaker is told where to
-//! send sound again from.
+//! Rebuilding after a crash. A new hub reads its journal: first every journal is trimmed after its
+//! last whole record (a crash may have cut the last one short), so what is appended next follows
+//! a whole record. Then every dictation that waited longer than `resume_seconds` since its last
+//! write is deleted, and so is every journal that cannot be read or rebuilt, as its text can no
+//! longer serve anyone. Then every other dictation is rebuilt with `Dictation::rebuild` and
+//! waits for its clients; its speaker is told where to send sound again from.
 
 use std::sync::{Arc, Mutex};
 
@@ -75,7 +76,10 @@ fn read(
     id: &DictationId,
     now: TimeMs,
 ) -> Result<Option<Vec<Event>>, RecoveryFault> {
-    let read = read_back(&mut **lock(&shared.journal), id);
+    let mut journal = lock(&shared.journal);
+    journal.trim(id).map_err(RecoveryFault::Journal)?;
+    let read = read_back(&mut **journal, id);
+    drop(journal);
     let (events, last) = read.map_err(RecoveryFault::Journal)?;
     let expired = now.0.saturating_sub(last.0) >= shared.settings.resume_ms();
     Ok((!expired).then_some(events))
@@ -93,7 +97,7 @@ fn rebuild(
         _ => return Err(RecoveryFault::NoSettings),
     };
     let sound_ms = settings.limits().kept_sound_ms_max;
-    let world = shared.world_for(&settings);
+    let world = shared.world_for(id, &settings);
     let (driver, first) = Driver::rebuild(events, world).map_err(RecoveryFault::Rebuild)?;
     let context = shared.context(now);
     let room = Room::new(id.clone(), driver, first, &context)
@@ -101,6 +105,7 @@ fn rebuild(
     let entry = Entry {
         room: Arc::new(Mutex::new(room)),
         sound_ms,
+        owner: None,
     };
     let _none = lock(&shared.registry).insert(id.clone(), entry);
     Ok(())

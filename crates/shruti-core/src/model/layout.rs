@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
-use crate::model::defaults::{FIELD_DEPTH_MAX, FIELDS_MAX};
-use crate::model::language::name_is_valid;
+use crate::model::defaults::{FIELD_DEPTH_MAX, FIELDS_MAX, WORD_LIST_MAX};
+use crate::model::language::{name_is_valid, normal_phrase};
 use crate::model::problem::SettingsProblem;
 
 /// The id of a field, made by the host, unique in the layout.
@@ -24,6 +24,13 @@ pub struct FieldDraft {
     /// The field takes a decisive word by itself: a side, a number whose unit the form shows,
     /// a yes or no. Only here may a decisive word be placed apart from the word after it.
     pub holds_alone: bool,
+    /// Words recognisers should expect while the cursor stands in this field, added to the
+    /// language's word list. Only the words written in the scripts of the part's language go
+    /// with a hearing, so a field's words never cross into a language they do not belong to.
+    pub words: Vec<String>,
+    /// What the person calls this field, per language: `("en", "comments")`, for the spoken
+    /// command "go to <name>".
+    pub names: Vec<(String, String)>,
 }
 
 impl FieldDraft {
@@ -32,8 +39,8 @@ impl FieldDraft {
     pub fn plain(id: &str) -> FieldDraft {
         FieldDraft {
             id: id.to_owned(),
-            fields: Vec::new(),
             holds_alone: false,
+            ..FieldDraft::default()
         }
     }
 
@@ -42,8 +49,8 @@ impl FieldDraft {
     pub fn alone(id: &str) -> FieldDraft {
         FieldDraft {
             id: id.to_owned(),
-            fields: Vec::new(),
             holds_alone: true,
+            ..FieldDraft::default()
         }
     }
 }
@@ -72,6 +79,8 @@ pub struct Layout {
     fields: BTreeMap<FieldId, FieldShape>,
     alone: BTreeSet<FieldId>,
     order: Vec<FieldId>,
+    words: BTreeMap<FieldId, Vec<String>>,
+    names: BTreeMap<(String, String), FieldId>,
 }
 
 impl Layout {
@@ -128,7 +137,62 @@ impl Layout {
             });
             return;
         }
+        self.admit_words(field, (shape, position), problems);
         self.order.push(id);
+    }
+
+    /// Records a field's words and spoken names, reporting long lists, empty names, names of a
+    /// group and a name given twice in one language.
+    fn admit_words(
+        &mut self,
+        field: &FieldDraft,
+        (shape, position): (FieldShape, u32),
+        problems: &mut Vec<SettingsProblem>,
+    ) {
+        let id = FieldId(field.id.clone());
+        let too_long =
+            |length: usize| u64::try_from(length).unwrap_or(u64::MAX) > WORD_LIST_MAX.default;
+        if too_long(field.words.len()) || too_long(field.names.len()) {
+            let (what, max) = ("words or names of a field", WORD_LIST_MAX.default);
+            problems.push(SettingsProblem::TooMany { what, max });
+        }
+        if !field.words.is_empty() {
+            let _earlier = self.words.insert(id.clone(), field.words.clone());
+        }
+        for (code, name) in &field.names {
+            let name = normal_phrase(name);
+            if name.is_empty() || !name_is_valid(&name) || shape == FieldShape::Group {
+                problems.push(SettingsProblem::BadName {
+                    what: "spoken name of a field",
+                });
+            }
+            if self
+                .names
+                .insert((code.clone(), name), id.clone())
+                .is_some()
+            {
+                let what = "spoken name of a field";
+                problems.push(SettingsProblem::Duplicate { what, position });
+            }
+        }
+    }
+
+    /// The words recognisers should expect in a field; empty for most fields.
+    #[must_use]
+    pub fn words_of(&self, field: &FieldId) -> &[String] {
+        self.words.get(field).map_or(&[], Vec::as_slice)
+    }
+
+    /// The field a language calls by a spoken name, compared in normal form.
+    #[must_use]
+    pub fn field_named(&self, code: &str, name: &str) -> Option<&FieldId> {
+        self.names.get(&(code.to_owned(), normal_phrase(name)))
+    }
+
+    /// The language codes the spoken names of fields are given in.
+    #[must_use]
+    pub fn name_languages(&self) -> BTreeSet<&str> {
+        self.names.keys().map(|(code, _)| code.as_str()).collect()
     }
 
     /// True when the field takes a decisive word by itself.
@@ -192,6 +256,13 @@ impl Encode for Layout {
             };
             out.tag(tag);
             out.bool(self.alone.contains(id));
+            out.list(self.words_of(id));
+            let names = self.names_of(id);
+            out.u64(u64::try_from(names.len()).unwrap_or(u64::MAX));
+            for (code, name) in &names {
+                out.text(code);
+                out.text(name);
+            }
         }
     }
 }
@@ -208,12 +279,28 @@ impl Layout {
                 2 => FieldShape::InRows,
                 _ => return Err(DecodeError::BadTag { at }),
             };
-            Ok((id, shape, input.bool()?))
+            let alone = input.bool()?;
+            let words: Vec<String> = input.list()?;
+            let at = input.position();
+            let names = input.list_with(|input| Ok((input.text()?, input.text()?)))?;
+            if !names
+                .windows(2)
+                .all(|pair| matches!(pair, [one, next] if one < next))
+            {
+                return Err(DecodeError::NotCanonical { at });
+            }
+            Ok((id, shape, alone, (words, names)))
         })?;
         let mut layout = Layout::default();
-        for (id, shape, alone) in entries {
+        for (id, shape, alone, (words, names)) in entries {
             if alone {
                 let _new = layout.alone.insert(id.clone());
+            }
+            if !words.is_empty() {
+                let _earlier = layout.words.insert(id.clone(), words);
+            }
+            for name in names {
+                let _earlier = layout.names.insert(name, id.clone());
             }
             let _earlier = layout.fields.insert(id.clone(), shape);
             layout.order.push(id);
@@ -230,6 +317,12 @@ impl Layout {
         }
     }
 
+    /// The spoken names of a field, as (language code, name) in their order.
+    fn names_of(&self, field: &FieldId) -> Vec<(String, String)> {
+        let named = self.names.iter().filter(|(_, id)| *id == field);
+        named.map(|(key, _)| key.clone()).collect()
+    }
+
     /// The draft this layout was checked from; `None` when a field of a group has no group.
     fn draft(&self) -> Option<LayoutDraft> {
         let mut fields: Vec<FieldDraft> = Vec::new();
@@ -238,6 +331,8 @@ impl Layout {
                 id: id.0.clone(),
                 fields: Vec::new(),
                 holds_alone: self.alone.contains(id),
+                words: self.words_of(id).to_vec(),
+                names: self.names_of(id),
             };
             match self.fields.get(id)? {
                 FieldShape::Plain | FieldShape::Group => fields.push(field),

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The quality bench · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: The quality bench." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#what-it-measures">What it measures</a></li>
+          <li><a href="#the-manifest">The manifest</a></li>
+          <li><a href="#clips">Clips</a></li>
+          <li><a href="#running-it">Running it</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#as-a-library">As a library</a></li>
+          <li><a href="#testing">Testing</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="the-quality-bench"><a class="anchor" href="#the-quality-bench">The quality bench</a></h1>
+<p><code>shruti-bench</code> plays recorded test clips through recognisers and reports how good each is, per
+language, so a host can choose which recogniser comes first in a language's order. It is a library
+and a binary of the same name.</p>
+<p>Not certified, not a medical device, no claim of compliance with any standard. The bench measures
+recognisers on the clips you give it; it says nothing about clips it has not heard.</p>
+<h2 id="what-it-measures"><a class="anchor" href="#what-it-measures">What it measures</a></h2>
+<p>For each recogniser and language:</p>
+<div class="table"><table>
+<thead><tr><th>Column</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td>WER</td><td>Word error rate: substitutions, deletions and insertions of an alignment of the words heard with the words said, per word said. Insertions can take it past 100 %.</td></tr>
+<tr><td>decisive errors</td><td>Edits that touch a decisive word (a side, a negation, a number), per decisive word said. A substitution counts when either word is decisive.</td></tr>
+<tr><td>decisive dropped</td><td>Decisive words said and not heard, per decisive word said. A dropped &quot;not&quot; turns a comment into its opposite, so it is shown on its own.</td></tr>
+<tr><td>ms/s mean, p95</td><td>Milliseconds of hearing per second of sound, the mean and the 95th percentile (nearest rank), over clips that were heard.</td></tr>
+<tr><td>refused, timed out, failed</td><td>Clips the recogniser refused, ran out of budget on, or failed otherwise (unavailable, crashed, broken answer, error).</td></tr>
+</tbody>
+</table></div>
+<p>A hearing that fails counts every word said as deleted, so a recogniser that refuses everything is
+never better than one that hears. Rates are kept in thousandths (<code>wordErrorPermille</code> and so on in
+the JSON); the table shows them as percentages with one decimal.</p>
+<p><strong>Before comparing</strong>, both texts go through the language's own comparison, the same the core uses
+when two hearings disagree: <code>shruti_core::normal_form</code> (lower case, punctuation around a word
+removed) and <code>Language::compared_form</code> (a word of a group of equivalents becomes the group's first
+word, so &quot;18&quot; and &quot;eighteen&quot; match). A word of punctuation alone, such as a dash, is left out.</p>
+<p><strong>Decisive words</strong> are the language's <code>decisive</code> list, and every word holding a digit unless
+<code>digits_are_decisive = false</code>. A word is decisive when its normal form or its compared form is.</p>
+<p><strong>The order.</strong> For each language the report lists the recognisers from best to worst: fewest
+decisive words dropped, then fewest decisive errors, then the lowest word error rate, then the
+fewest failures, then the fastest at the 95th percentile. It is a suggestion for the recognisers of
+<code>SettingsDraft</code>; a host may weigh speed or cost differently.</p>
+<h2 id="the-manifest"><a class="anchor" href="#the-manifest">The manifest</a></h2>
+<p>TOML, or JSON when the file ends in <code>.json</code>. Unknown keys are refused, and every problem is named at
+once by its place (<code>clips[2].sound: not one channel</code>), never with a word of a transcript.</p>
+<pre><code class="language-toml">[bench]
+budget_ms = 30000              # time each hearing has, unless a recogniser says otherwise
+
+[[languages]]
+code = &quot;en&quot;
+words = [&quot;valve&quot;, &quot;inspection&quot;]          # sent to recognisers as the word list
+decisive = [&quot;left&quot;, &quot;right&quot;, &quot;not&quot;, &quot;no&quot;]
+digits_are_decisive = true               # the default
+equivalents = [[&quot;18&quot;, &quot;eighteen&quot;], [&quot;left&quot;, &quot;l&quot;]]
+
+[[clips]]
+name = &quot;valve-1&quot;
+sound = &quot;clips/valve-1.wav&quot;    # from the manifest's folder
+language = &quot;en&quot;
+said = &quot;The valve is not open.&quot;
+
+[recognisers.moonshine]
+kind = &quot;native&quot;
+worker = &quot;/opt/shruti/shruti-native-worker&quot;
+arguments = [&quot;--engine&quot;, &quot;moonshine&quot;, &quot;--languages&quot;, &quot;en&quot;, &quot;--threads&quot;, &quot;4&quot;,
+  &quot;--preprocessor&quot;, &quot;models/preprocess.onnx&quot;, &quot;--encoder&quot;, &quot;models/encode.int8.onnx&quot;,
+  &quot;--uncached-decoder&quot;, &quot;models/uncached_decode.int8.onnx&quot;,
+  &quot;--cached-decoder&quot;, &quot;models/cached_decode.int8.onnx&quot;, &quot;--tokens&quot;, &quot;models/tokens.txt&quot;]
+environment = {}
+start_seconds = 120            # time to load the model; not counted as hearing
+sample_rate_hz = 16000         # the default
+budget_ms = 20000
+languages = [&quot;en&quot;]             # every language unless set
+
+[recognisers.hosted]
+kind = &quot;http&quot;
+url = &quot;https://speech.example&quot;
+model = &quot;small&quot;
+key_env = &quot;BENCH_SPEECH_KEY&quot;   # the variable that holds the key; only the binary reads it
+allow_plain_http = false</code></pre>
+<p>A native recogniser's arguments are those of <code>shruti-native-worker</code> (see <a href="native.html">native.md</a>); an
+HTTP recogniser is <code>shruti-hear</code>'s <code>HttpRecogniser</code> (see <a href="recognisers.html">recognisers.md</a>).</p>
+<h2 id="clips"><a class="anchor" href="#clips">Clips</a></h2>
+<p>Each clip is a 16-bit PCM mono WAV file at 8 to 192 kHz. A clip at another rate than its recogniser
+takes is changed to that rate by straight lines between neighbouring samples, in whole numbers
+only, before the clock starts. There is no low-pass filter: going down, sound above half the new
+rate folds back into the clip. Record test clips at the recogniser's rate, or above it by a whole
+factor, when it matters.</p>
+<p>Good test clips say what your speakers say: the decisive words of your languages in the places they
+fall, numbers as they are spoken, a negation in the middle of a sentence. A clip of silence with
+<code>said = &quot;&quot;</code> checks that a recogniser does not invent words; its insertions count, though the word
+error rate of that clip alone has no words to be divided by.</p>
+<h2 id="running-it"><a class="anchor" href="#running-it">Running it</a></h2>
+<pre><code class="language-sh">shruti-bench bench.toml --json report.json   # table on stdout, JSON in report.json
+shruti-bench bench.toml --check              # checks everything, starts nothing</code></pre>
+<p>Exit codes: 0 done, 2 a problem with the command line or the manifest (named on stderr), 1 the
+report could not be written. Each recogniser hears every clip of its languages, one clip at a time,
+recogniser after recogniser. A table looks like this (the numbers are an example):</p>
+<pre><code class="language-text">language recogniser       clips     WER decisive decisive   ms/s   ms/s refused timed failed
+                                           errors  dropped   mean    p95         out
+en       hosted               2   11.1%    50.0%    50.0%     31     40       0     0      0
+en       moonshine            2    0.0%     0.0%     0.0%     88     95       0     0      0
+
+order for en: moonshine, hosted</code></pre>
+<p>The JSON report holds the same rows (<code>rows</code>), the order per language (<code>order</code>), and every hearing
+(<code>hearings</code>): recogniser, clip, language, outcome, counts, length of the clip, time taken.</p>
+<h2 id="privacy"><a class="anchor" href="#privacy">Privacy</a></h2>
+<p>Neither the table, the JSON report, a problem nor a <code>Debug</code> form holds sound or a word said or
+heard: only counts, times and the names of clips, languages and recognisers. Name clips
+accordingly. Keys come from environment variables and are never shown.</p>
+<h2 id="as-a-library"><a class="anchor" href="#as-a-library">As a library</a></h2>
+<pre><code class="language-rust">use shruti_bench::{Bench, Entrant, Manifest, manifest::Format, run};
+use shruti_hear::SystemClock;
+
+fn measure(text: &amp;str, recogniser: Box&lt;dyn shruti_hear::Recognise&gt;) -&gt; Result&lt;String, Vec&lt;String&gt;&gt; {
+    let manifest = Manifest::parse(text, Format::Toml).map_err(|problem| vec![problem])?;
+    let bench = Bench::check(&amp;manifest, &amp;|path| std::fs::read(path))?;
+    let mut entrants = [Entrant::new(&quot;mine&quot;, 30_000, recogniser)];
+    Ok(run(&amp;bench, &amp;mut entrants, &amp;SystemClock::new()).table())
+}</code></pre>
+<p><code>shruti_bench::entrants::plans</code> makes entrants from a manifest's recognisers; a host or a test may
+bring its own, such as <code>shruti-hear</code>'s <code>ScriptedRecogniser</code>. The clock is injected, so tests time
+hearings on a <code>FakeClock</code>.</p>
+<h2 id="testing"><a class="anchor" href="#testing">Testing</a></h2>
+<pre><code class="language-sh">cargo test -p shruti-bench</code></pre>
+<p>runs the alignment and metric tests, a whole bench with scripted recognisers, and the binary against
+a fake HTTP server on this computer. The real-model test is ignored by default; it runs Moonshine
+(tiny, English) in a <code>shruti-native</code> worker on the test speech that comes with the model, the 8 kHz
+clip changed to 16 kHz by the bench:</p>
+<pre><code class="language-sh">sh crates/shruti-native/scripts/fetch-models.sh target/models
+cargo build -p shruti-native --features sherpa --bin shruti-native-worker
+SHRUTI_MODELS=target/models cargo test -p shruti-bench --test models -- --ignored --nocapture</code></pre>
+<p>The model and its test speech are third-party; see <a href="models.html">models.md</a>.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/bench.md">Read docs/bench.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

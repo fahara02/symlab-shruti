@@ -58,14 +58,16 @@ export class Hearing {
     else if (data.type === "heard" || data.type === "failed") {
       const job = this.jobs.get(data.job);
       this.jobs.delete(data.job);
-      if (data.type === "heard") job?.resolve({ text: data.text, ms: data.ms });
+      if (data.type === "heard") {
+        job?.resolve({ text: data.text, tokens: data.tokens, timestamps: data.timestamps, ms: data.ms });
+      }
       else job?.reject(new Error(data.message));
     }
   }
 
   /**
    * Hears a clip of 16-bit samples with the named recogniser.
-   * @returns {Promise<{text: string, ms: number}>}
+   * @returns {Promise<{text: string, tokens?: string[], timestamps?: number[], ms: number}>}
    */
   async hear(name, pcm, sampleRate) {
     const spec = RECOGNISERS[name];

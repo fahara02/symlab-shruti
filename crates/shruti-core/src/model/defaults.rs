@@ -65,6 +65,15 @@ pub const ANSWER_BUDGET_MS: Bound = Bound {
     max: 120_000,
 };
 
+/// The shortest part a recogniser is sent, when its settings name one; 0 means none. A part
+/// shorter than every recogniser's shortest is not heard by any. Up to 10 s.
+pub const SHORTEST_MS: Bound = Bound {
+    name: "shortest_ms",
+    default: 0,
+    min: 0,
+    max: 10_000,
+};
+
 /// How long missing frames or a missing part are waited for before the gap is reported.
 pub const PART_WAIT_MS: Bound = Bound {
     name: "part_wait_ms",
@@ -229,6 +238,16 @@ pub const WORD_LIST_MAX: Bound = Bound {
     default: 100,
     min: 0,
     max: 1_000,
+};
+
+/// Phrases, counted back from the last, in which "change <a> to <b>" looks for the words `a`.
+/// A person correcting by voice means what they just said; reaching further back would let a
+/// common word be changed in a phrase they no longer see.
+pub const CORRECTION_REACH_PHRASES: Bound = Bound {
+    name: "correction_reach_phrases",
+    default: 5,
+    min: 1,
+    max: 50,
 };
 
 /// Share of letters from scripts the language does not allow, above which an answer is refused.

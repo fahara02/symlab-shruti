@@ -3,8 +3,8 @@
 //! The dictation of `shruti-core` for JavaScript, as WebAssembly. JSON in, JSON out: settings,
 //! commands, steps, events and the board are JSON values whose shapes mirror the core's types
 //! with camelCase keys and a `kind` tag for enums (see `docs/javascript.md`). Sound goes in and
-//! out as `Int16Array`, never inside JSON. Every mapping is written by hand in this crate: the
-//! core has no dependencies, so it derives nothing.
+//! out as `Int16Array`, never inside JSON. The mappings are written by hand in `shruti-json`,
+//! which the server's JSON transports share, and re-exported here.
 //!
 //! This file is the table of contents. The npm package `@fhr-den/symlab-shruti` wraps the
 //! exports of `bindings` in a small JavaScript class.
@@ -19,19 +19,10 @@
 //! ```
 
 mod bindings;
-mod board;
-mod command;
 mod engine;
-mod event;
-mod reader;
-mod settings;
-mod shapes;
-mod step;
 
-pub use board::board_json;
-pub use command::{command_json, read_command, wish_answer_json};
 pub use engine::{Engine, SoundFrame, check_settings};
-pub use event::event_json;
-pub use reader::{JS_INTEGER_MAX, JsonProblem, parse};
-pub use settings::{problems_json, read_settings, settings_json};
-pub use step::step_json;
+pub use shruti_json::{
+    JS_INTEGER_MAX, JsonProblem, board_json, command_json, event_json, parse, problems_json,
+    read_command, read_settings, settings_json, step_json, wish_answer_json,
+};

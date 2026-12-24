@@ -1,13 +1,16 @@
 //! A native recogniser in a supervised worker process. One job at a time; every job has a
 //! deadline. A worker that crashes, aborts, hangs, or answers what is not an answer is killed,
 //! the job is answered with a failure, and a new worker is started at once (within a bounded
-//! number of restarts), so its model loads while the host goes on.
+//! number of restarts), so its model loads while the host goes on. A job the protocol cannot
+//! carry (a body over its limit) is refused before anything is sent. A worker killed because a
+//! job outlasted its budget is replaced without using up the restart budget: a slow part is not
+//! a crash. Crashes, broken answers and starts that never become ready do use it up.
 
 use std::time::{Duration, Instant};
 
 use shruti_hear::{HearFailure, Heard, Recognise, Request, refuse_empty};
 
-use crate::process::{Process, Received, WorkerCommand};
+use crate::process::{Process, Received, WorkerCommand, encoded};
 use crate::protocol::{DetectJob, HearJob, JobFailure, Message, SpeechSpan};
 use crate::restarts::{Restarts, Supervision};
 use crate::wire::WireError;
@@ -21,6 +24,9 @@ pub struct WorkerCounts {
     pub crashes: u32,
     /// Workers killed because a job or a start outlasted its time.
     pub hangs: u32,
+    /// Of those, workers killed because a job outlasted its budget; they are replaced without
+    /// using up the restart budget.
+    pub timeouts: u32,
     /// Workers killed because they answered what is not an answer.
     pub broken: u32,
     /// Starts refused because the restart budget was used up.
@@ -112,8 +118,10 @@ impl NativeRecogniser {
             sample_rate,
             pcm: sound.to_vec(),
         });
+        let samples = u64::try_from(sound.len()).unwrap_or(u64::MAX);
         match self.exchange(job, id, until)? {
-            Message::Speech { spans, .. } => Ok(spans),
+            Message::Speech { spans, .. } if within_clip(&spans, samples) => Ok(spans),
+            Message::Speech { .. } => Err(self.broke()),
             Message::Ready { .. }
             | Message::Hear(_)
             | Message::Heard { .. }
@@ -139,11 +147,13 @@ impl NativeRecogniser {
         self.next_job
     }
 
-    /// Sends a job and waits for its answer, until `until`. A failure of the worker ends it and
-    /// starts the next one.
+    /// Sends a job and waits for its answer, until `until`. A job the protocol cannot carry is
+    /// refused at once; a failure of the worker ends it and starts the next one.
     fn exchange(&mut self, job: Message, id: u64, until: Instant) -> Result<Message, HearFailure> {
+        let bytes = encoded(&job).map_err(|_| HearFailure::Refused)?;
+        drop(job);
         let process = self.ready(until)?;
-        if !process.send(job) {
+        if !process.send(bytes) {
             return Err(self.restart(HearFailure::Crashed));
         }
         match process.receive(until) {
@@ -207,6 +217,11 @@ impl NativeRecogniser {
             self.counts.starts_refused = self.counts.starts_refused.saturating_add(1);
             return false;
         }
+        self.spawn_now()
+    }
+
+    /// Starts a worker, whatever the restart budget; true when one runs.
+    fn spawn_now(&mut self) -> bool {
         match Process::spawn(&self.command) {
             Ok(process) => {
                 self.counts.starts = self.counts.starts.saturating_add(1);
@@ -224,10 +239,18 @@ impl NativeRecogniser {
         HearFailure::Broken
     }
 
-    /// Notes a worker that crashed or hung, and replaces it; returns `failure`.
+    /// Notes a worker that crashed or hung, and replaces it; returns `failure`. A job that
+    /// timed out is replaced outside the restart budget.
     fn restart(&mut self, failure: HearFailure) -> HearFailure {
         match failure {
-            HearFailure::TimedOut | HearFailure::Unavailable => {
+            HearFailure::TimedOut => {
+                self.counts.hangs = self.counts.hangs.saturating_add(1);
+                self.counts.timeouts = self.counts.timeouts.saturating_add(1);
+                self.state = State::Down;
+                let _running = self.spawn_now();
+                return failure;
+            }
+            HearFailure::Unavailable => {
                 self.counts.hangs = self.counts.hangs.saturating_add(1);
             }
             HearFailure::EmptyClip
@@ -291,6 +314,17 @@ const fn answers(message: &Message, id: u64) -> bool {
         | Message::Failed { .. }
         | Message::Stop => false,
     }
+}
+
+/// True when every stretch of speech is within a clip of `samples` samples, does not end before
+/// it starts, and does not start before the one before it ends.
+fn within_clip(spans: &[SpeechSpan], samples: u64) -> bool {
+    let mut previous_end = 0_u64;
+    spans.iter().all(|span| {
+        let fits = previous_end <= span.start && span.start <= span.end && span.end <= samples;
+        previous_end = span.end;
+        fits
+    })
 }
 
 /// The moment `budget` from now; now when it cannot be counted (past the end of time).

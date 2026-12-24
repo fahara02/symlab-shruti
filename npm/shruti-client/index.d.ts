@@ -1,0 +1,136 @@
+// Types of @fhr-den/symlab-shruti-client. The messages have the JSON shapes of docs/protocol.md
+// and docs/javascript.md; they are typed loosely here on purpose, so a newer server's additions
+// do not break a client.
+
+/** How the client talks to the server. */
+export type Transport = "ws" | "sse" | "poll";
+
+/** A role in a dictation. */
+export type Role = "speaker" | "editor" | "viewer";
+
+/**
+ * The first message of a session. `onBehalfOf` names the person a service acts for; only a token
+ * allowed to delegate may send it. The client keeps it when it attaches again after a drop.
+ */
+export type Hello =
+  | { kind: "open"; profile: string; role: Role; onBehalfOf?: string }
+  | { kind: "attach"; dictationId: string; role: Role; receivedSeq?: number; onBehalfOf?: string };
+
+/** A command a client sends (`cut`, `focus`, `answer`, `stop` …), without sound. */
+export interface Command {
+  kind: string;
+  [key: string]: unknown;
+}
+
+/** One frame of sound: mono signed 16-bit samples at the profile's rate. */
+export interface SoundFrame {
+  part: number;
+  partStart: number;
+  offset: number;
+  pcm: Int16Array;
+}
+
+/** A message of the hub: welcome, event, snapshot, live, note, failure, readiness, closed … */
+export interface ServerMessage {
+  kind: string;
+  [key: string]: unknown;
+}
+
+/** A run of parts, both included. */
+export interface PartRun {
+  first: number;
+  last: number;
+}
+
+/**
+ * What stands between the dictation and its signature, as the core works it out
+ * (`Dictation::readiness`). The hub sends it as `{ kind: "readiness", readiness }` when a session
+ * begins and whenever it changes. Show it; never work it out in the page.
+ */
+export interface Readiness {
+  /** Nothing doubtful is left: every list below is empty but `instructions`. */
+  ready: boolean;
+  /** The dictation broke a rule of its own and takes nothing more. */
+  broken: boolean;
+  /** Open questions. */
+  questions: number[];
+  /** The engine's items shown to be confirmed. */
+  toConfirm: number[];
+  /** Live words no item and no question holds, as spans. */
+  notPlaced: { source: { kind: string; [key: string]: unknown }; words: { start: number; end: number } }[];
+  /** The engine's items shown as not placed. */
+  shownNotPlaced: number[];
+  /** Items of words said to steer the dictation; they keep nothing from being ready. */
+  instructions: number[];
+  /** Parts whose sound came and could not be heard (too short, empty answer, all failed …). */
+  notHeard: number[];
+  /** Runs of parts that never arrived. */
+  missing: PartRun[];
+  /** Parts being heard, or heard and waiting for their turn. */
+  beingHeard: number[];
+  /** Parts not written yet that the dictation awaits; `null`: none. */
+  awaited: PartRun | null;
+}
+
+/** The core's answer to a command: `{ kind: "taken" }`, `{ kind: "refused", why }` … */
+export interface Answer {
+  kind: string;
+  [key: string]: unknown;
+}
+
+/** What `connect` needs. */
+export interface ConnectOptions {
+  /** The server's base URL, such as `http://127.0.0.1:7700`. */
+  url: string;
+  /** A bearer token; not needed for a server that lets this computer in. */
+  token?: string;
+  /** `"ws"` (the default), `"sse"` or `"poll"`. */
+  transport?: Transport;
+  /** Open a new dictation or attach to one. */
+  hello: Hello;
+  /** Every message of the hub, events once each and in order, also across reconnections. */
+  onMessage?: (message: ServerMessage) => void;
+  /**
+   * `connecting`, `open` (the server answered: a welcome, or the stream's first response),
+   * `reconnecting`, `closed`.
+   */
+  onState?: (state: "connecting" | "open" | "reconnecting" | "closed") => void;
+  /**
+   * Connect again after a drop (the default) and resume. The pause grows with every attempt and
+   * starts again from the first only once a welcome arrives. An HTTP session the server no longer
+   * knows (404) is replaced by a fresh one that attaches after the last event. A refusal that may
+   * pass (`speakerPresent`, `overLimit`, `noId`, `journalFailed`) is tried again; any other ends
+   * the session with `closed` and gives the refusal to `onMessage`.
+   */
+  reconnect?: boolean;
+}
+
+/** A session with a dictation. */
+export interface Session {
+  /** The dictation's id: keep it like a key. */
+  readonly dictationId: string | null;
+  /** The last event this client has. */
+  readonly lastSeq: number;
+  /** The last readiness the hub sent; `null` before the first. */
+  readonly readiness: Readiness | null;
+  /**
+   * Sends a command and resolves with the core's answer. Rejects when the connection dropped or
+   * the HTTP session is gone; a resend is safe, as the hub counts a command once.
+   */
+  send(command: Command): Promise<Answer>;
+  /** Sends sound and resolves with the core's answer. */
+  sound(frame: SoundFrame): Promise<Answer>;
+  /** Resolves once every message queued before it has arrived. */
+  sync(): Promise<void>;
+  /** Leaves the dictation. */
+  close(): Promise<void>;
+}
+
+/** Opens or attaches; rejects with the hub's refusal (`{ kind: "refusal", refusal }`). */
+export function connect(options: ConnectOptions): Promise<Session>;
+
+/** Samples as `pcm16le` base64. */
+export function pcm16le(samples: Int16Array): string;
+
+/** A binary sound message. */
+export function soundMessage(ask: number, frame: SoundFrame): ArrayBuffer;

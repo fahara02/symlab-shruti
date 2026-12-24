@@ -11,20 +11,49 @@ The first version, 0.1.0.
 ### Added: the parts
 
 - `shruti-core`: a dictation as a pure state machine (below).
-- `shruti-place`: a rule placer (spoken headings, terms, the cursor) and anchoring of a model's values to heard words.
+- `shruti-place`: a rule placer (spoken headings become instructions, terms, the cursor) and strict anchoring of a
+  model's values to heard words: "-5" never matches "5", and a value heard twice is shown to confirm.
 - `shruti-hear`: the `Recognise` interface with a contract suite any recogniser can run, a `Driver` that does a
   dictation's wishes, and `HttpRecogniser` (feature `http`) for Whisper-style transcription services, with word times
   and an idempotency key.
-- `shruti-native`: local models (sherpa-onnx, whisper.cpp, ONNX Runtime) in a supervised worker process; a crash, abort,
-  hang or garbled answer comes back as a result and the worker is restarted.
+- `shruti-hear`: `HttpJsonRecogniser` (feature `http`), set up rather than written for any server that takes a WAV
+  file and answers JSON: raw or multipart body, language, key header, fixed fields per recogniser and per language, a
+  repeated word list, and dot paths into the answer (words joined from pieces, kept only when they are the text's
+  words; confidence from a log-probability without floating point). Config kind `http-json` in the server.
+- Silence and short words: an empty answer ends the part at once and asks nobody else; a recogniser's `shortest_ms`
+  keeps shorter parts from it. When the client's cut says a voice was heard (`voiced`, default true), such a part is
+  not heard (`TooShort`, `EmptyAnswer`) and keeps the dictation from being ready, so a short "no" never vanishes.
+  A recogniser may mark its answer provisional. Encoding version 5.
+- The server sends the core's readiness to every client (`readiness` message); the console shows it instead of
+  working out its own.
+- `shruti-native`: local models (sherpa-onnx, whisper.cpp, ONNX Runtime, and TensorFlow Lite / LiteRT loaded at run
+  time) in a supervised worker process; a crash, abort, hang or garbled answer comes back as a result and the worker
+  is restarted. English-only models serve English only unless told otherwise.
+- `shruti-place-ai`: placers that ask Claude or an OpenAI-compatible model where words go. The model answers with
+  word numbers; a value nobody said is dropped and counted; a fallback hands the words to the rules.
+- `shruti-bench`: measures recognisers on recorded clips, counting wrong and dropped decisive words on their own, and
+  suggests an order per language.
+- `shruti-json`: the JSON forms, shared by the browser package and the server.
 - `shruti-server`: a transport-neutral hub. Several clients per dictation with roles, default deny, resume from any
   event, a journal with expiry and crash rebuild, totals across dictations, a bounded queue per client, and a contract
   suite for transports. The protocol is `proto/shruti/v1/shruti.proto`, with the same messages as JSON.
 - `@fhr-den/symlab-shruti`: the core as WebAssembly for browsers, with a JSON interface.
-- The Tape Room: a lab page where a local model hears you in the browser and the engine fills three forms.
+- The Tape Room: a lab page where a local model hears you in the browser and the engine fills three forms. Press ▶ on
+  a slip to hear what was said (the page's own copy, kept in the tab for a few minutes); see whether the form is
+  ready to sign; read the dictation as a plain history; correct by voice.
 
 ### Added: shruti-core
 
+- Spoken corrections from patterns in the language's settings: "no, <word>" replaces the last decisive word of the
+  phrase before, "change <a> to <b>" the last occurrence of `a` in the recent phrases, both by heard words that keep
+  their place (event `Corrected`); "next row" and "go to <name>" move the cursor (spoken names per field and language).
+- Field words: a hearing's word list adds the words of the field in focus written in the language's scripts.
+- `third_hearing`: a decisive dispute is put to a third recogniser; its question names the option two of three agree on
+  (`Question::recommended`).
+- `switch_language_by_script`: an answer in another language's script has its part heard again in that language.
+- `Dictation::readiness()`: what still stands between a dictation and its signature.
+- `history(events)`: the event record as a readable history.
+- The byte form is version 4.
 - Doubt shown, not hidden: a second hearing by another recogniser; a disagreement on a decisive word (a side, a
   negation, a number) becomes a question; items that touch an open question name it and stay to confirm; answers keep
   the place of the words they replace.

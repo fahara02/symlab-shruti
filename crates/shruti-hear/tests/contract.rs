@@ -68,3 +68,39 @@ fn a_careless_recogniser_is_caught() {
     }
     assert!(clock.now() > TimeMs(0));
 }
+
+/// Hears well, but gives word times that run backwards when keyed.
+struct Backwards;
+
+impl Recognise for Backwards {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        shruti_hear::refuse_empty(request)?;
+        Ok(Heard {
+            text: Spoken::new("no water seen".to_owned()),
+            confidence: None,
+        })
+    }
+
+    fn hear_keyed(
+        &mut self,
+        request: &Request<'_>,
+        _request_key: u64,
+    ) -> Result<shruti_hear::HeardTimed, HearFailure> {
+        let heard = self.hear(request)?;
+        let time = |start_ms, end_ms| shruti_core::WordTime { start_ms, end_ms };
+        Ok(shruti_hear::HeardTimed {
+            heard,
+            times: vec![time(500, 600), time(100, 200), time(700, 800)],
+            provisional: false,
+        })
+    }
+}
+
+// covers: REQ-HEAR-002
+#[test]
+fn the_keyed_hearing_is_checked_too() {
+    let clock = FakeClock::at(TimeMs(0));
+    let breaks = check(&mut Backwards, &clock, &input()).unwrap_err();
+    assert_eq!(breaks.len(), 1, "{breaks:?}");
+    assert_eq!(breaks[0].check, "keyed hearing");
+}

@@ -102,6 +102,7 @@ pub(crate) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
             confidence: None,
         },
         times,
+        provisional: false,
     })
 }
 
@@ -123,7 +124,7 @@ fn word_time(word: &Value) -> Option<WordTime> {
 
 /// Whole milliseconds in a number of seconds written in decimal, such as `1.25` or `3e-6`,
 /// rounded down. `None` for a negative number or one too large.
-fn milliseconds(seconds: &str) -> Option<u32> {
+pub(crate) fn milliseconds(seconds: &str) -> Option<u32> {
     let (mantissa, exponent) = match seconds.split_once(['e', 'E']) {
         Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().ok()?),
         None => (seconds, 0),

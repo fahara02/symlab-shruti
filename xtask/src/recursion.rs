@@ -8,8 +8,8 @@
 //! walked with a list. A reported function may stay only with a `DEV-nnn` deviation tag on its
 //! `fn` line or the line before it.
 
+use crate::breach::Breach;
 use crate::deviations::has_tag_near;
-use crate::comment::Comment;
 use crate::source_files::{
     SourceFile, brace_depth_after, is_identifier_char, leading_identifier, line_number_at,
     production_part, starts_word, without_comment_lines,
@@ -31,12 +31,12 @@ struct Function<'code> {
 }
 
 /// Every function of the library that calls itself and carries no deviation tag.
-pub fn comments(library: &[SourceFile]) -> Vec<Comment> {
+pub fn breaches(library: &[SourceFile]) -> Vec<Breach> {
     library.iter().flat_map(recursive_functions).collect()
 }
 
 /// The functions of one file that call themselves and carry no deviation tag.
-fn recursive_functions(file: &SourceFile) -> Vec<Comment> {
+fn recursive_functions(file: &SourceFile) -> Vec<Breach> {
     let production = production_part(&file.text);
     let lines: Vec<&str> = production.lines().collect();
     let code = without_comment_lines(production);
@@ -47,7 +47,7 @@ fn recursive_functions(file: &SourceFile) -> Vec<Comment> {
         .filter(|(_, line)| !has_tag_near(&lines, line.saturating_sub(1)))
         .map(|(name, line)| {
             let message = format!("`{name}` calls itself; recursion is not allowed");
-            Comment::at_line(&file.shown, line, message)
+            Breach::at_line(&file.shown, line, message)
         })
         .collect()
 }

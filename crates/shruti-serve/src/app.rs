@@ -1,0 +1,260 @@
+//! The server the binary runs from a checked config: the hub with its journal, random ids, wall
+//! clock, access list and recognisers; every listener; the ticker. It stops accepting when told
+//! to stop, gives open connections their grace period, and leaves the journal for the next start.
+
+use std::future::Future;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use shruti_native::NativeRecogniser;
+use shruti_server::{
+    FileJournal, Hub, HubParts, Journal, MemoryJournal, RandomIds, Recovery, SharedClock, WallClock,
+};
+use tokio::net::TcpListener;
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+
+use crate::config::{JournalPlan, ListenerPlan, Plan};
+use crate::listen::{self, ConnectionLimits, Listening, TlsError, tls_acceptor};
+use crate::log;
+use crate::metrics::Metrics;
+use crate::profiles::{PlacerPlan, ProfilePlan, text_leaves};
+use crate::served::{ServeOptions, Served, ServedParts};
+use crate::{router, ticker};
+
+/// Why the server did not start. No path, no secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// The journal's folder could not be opened.
+    Journal,
+    /// Hub settings out of range, by name.
+    Hub(Vec<&'static str>),
+    /// An address could not be bound.
+    Bind(SocketAddr),
+    /// The TLS files of a listener could not be used.
+    Tls(SocketAddr, TlsError),
+}
+
+/// A running server.
+pub struct Started {
+    /// The bound addresses, in the order of the config (a port 0 resolved).
+    pub addresses: Vec<SocketAddr>,
+    stop: watch::Sender<bool>,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+impl Started {
+    /// Stops accepting, ends every stream, and waits for the listeners' grace periods.
+    pub async fn shutdown(self) {
+        let _no_one_listens = self.stop.send(true);
+        for task in self.tasks {
+            let _finished = task.await;
+        }
+    }
+}
+
+/// Runs the server until `stop` completes, then shuts it down.
+///
+/// # Errors
+///
+/// Why it did not start.
+pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), StartError> {
+    let console = plan.console;
+    let started = start(plan).await?;
+    for address in &started.addresses {
+        log::line("listening", &[("address", address)]);
+    }
+    if let (true, Some(address)) = (console, started.addresses.first()) {
+        log::line("console", &[("url", &format!("http://{address}/"))]);
+    }
+    stop.await;
+    log::line("stopping", &[]);
+    started.shutdown().await;
+    log::line("stopped", &[]);
+    Ok(())
+}
+
+/// Starts the server.
+///
+/// # Errors
+///
+/// Why it did not start.
+pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
+    let metrics = Arc::new(Metrics::new());
+    log_placers(&plan.profiles);
+    let worlds = plan.start_recognisers(Arc::clone(&metrics));
+    let ready = wait_until_loaded(worlds.natives());
+    let access = Arc::new(std::mem::take(&mut plan.access));
+    let local_only = access.is_local();
+    let clock: SharedClock = Arc::new(WallClock::new());
+    let settings = std::mem::take(&mut plan.hub);
+    let mut parts = HubParts::new(settings, Box::new(worlds), Box::new(RandomIds));
+    parts.journal = journal(&plan.journal)?;
+    parts.clock = Arc::clone(&clock);
+    parts.authorise = access.clone();
+    parts.observe = metrics.clone();
+    let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
+    log_recovery(&recovery);
+    let (stop, shutdown) = watch::channel(false);
+    let served = Served::new(ServedParts {
+        hub,
+        identify: access,
+        limits: plan.limits,
+        shutdown: shutdown.clone(),
+        ticker: Arc::new(Notify::new()),
+        metrics,
+        options: ServeOptions {
+            console: plan.console,
+            ready,
+            local_only,
+            allowed_origins: plan.allowed_origins.clone(),
+            websocket_ping: plan.websocket_ping,
+        },
+    });
+    let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
+    let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
+    Ok(Started {
+        addresses,
+        stop,
+        tasks,
+    })
+}
+
+/// Binds every listener and serves it; the bound addresses.
+async fn listen_all(
+    plan: &Plan,
+    served: &Arc<Served>,
+    shutdown: &watch::Receiver<bool>,
+    tasks: &mut Vec<JoinHandle<()>>,
+) -> Result<Vec<SocketAddr>, StartError> {
+    let mut addresses = Vec::new();
+    for listener in &plan.listeners {
+        let listening = bind(listener, served, plan.listen, plan.connection).await?;
+        addresses.push(listening.listener.local_addr().unwrap_or(listener.address));
+        tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
+    }
+    if let Some(address) = plan.metrics_address {
+        let listening = bind_metrics(address, served, plan.listen, plan.connection).await?;
+        addresses.push(listening.listener.local_addr().unwrap_or(address));
+        tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
+    }
+    Ok(addresses)
+}
+
+/// Readiness: true once every native worker has loaded its model (each within its start
+/// budget, on the blocking pool); it stays false when one could not.
+fn wait_until_loaded(natives: Vec<Arc<Mutex<NativeRecogniser>>>) -> Arc<AtomicBool> {
+    let ready = Arc::new(AtomicBool::new(natives.is_empty()));
+    if natives.is_empty() {
+        return ready;
+    }
+    let flag = Arc::clone(&ready);
+    drop(tokio::task::spawn_blocking(move || {
+        let loaded = natives.iter().all(|native| {
+            let mut worker = native.lock().unwrap_or_else(PoisonError::into_inner);
+            worker.wait_ready(MODEL_LOAD_MAX).is_ok()
+        });
+        flag.store(loaded, Ordering::Relaxed);
+        let event = if loaded {
+            "recognisers-ready"
+        } else {
+            "recognisers-not-ready"
+        };
+        log::line(event, &[]);
+    }));
+    ready
+}
+
+/// The longest a native worker may take to load its model before the server reports it not
+/// ready; its own start budget usually ends sooner.
+const MODEL_LOAD_MAX: Duration = Duration::from_secs(300);
+
+/// The journal the plan names.
+fn journal(plan: &JournalPlan) -> Result<Box<dyn Journal>, StartError> {
+    Ok(match plan {
+        JournalPlan::Memory => Box::new(MemoryJournal::new()),
+        JournalPlan::Files(folder) => {
+            Box::new(FileJournal::open(folder).map_err(|_unusable| StartError::Journal)?)
+        }
+    })
+}
+
+/// Binds one listener, with its TLS.
+async fn bind(
+    plan: &ListenerPlan,
+    served: &Arc<Served>,
+    settings: listen::ListenSettings,
+    limits: ConnectionLimits,
+) -> Result<Listening, StartError> {
+    let tls = match &plan.tls {
+        Some((certificate, key)) => {
+            Some(tls_acceptor(certificate, key).map_err(|why| StartError::Tls(plan.address, why))?)
+        }
+        None => None,
+    };
+    let listener = TcpListener::bind(plan.address)
+        .await
+        .map_err(|_taken| StartError::Bind(plan.address))?;
+    Ok(Listening {
+        listener,
+        tls,
+        router: router(Arc::clone(served)),
+        settings,
+        limits,
+    })
+}
+
+/// Binds the listener of the monitoring numbers alone.
+async fn bind_metrics(
+    address: SocketAddr,
+    served: &Arc<Served>,
+    settings: listen::ListenSettings,
+    limits: ConnectionLimits,
+) -> Result<Listening, StartError> {
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|_taken| StartError::Bind(address))?;
+    Ok(Listening {
+        listener,
+        tls: None,
+        router: crate::router::metrics_router(Arc::clone(served)),
+        settings,
+        limits,
+    })
+}
+
+/// Each profile's placer, and whether heard words leave this computer. No key, no address.
+fn log_placers(profiles: &[ProfilePlan]) {
+    for profile in profiles {
+        let placer = match &profile.placer {
+            None => "none",
+            Some(PlacerPlan::Rules) => "rules",
+            #[cfg(feature = "ai-placers")]
+            Some(PlacerPlan::Ai(_)) => "ai",
+        };
+        log::line("profile", &[("name", &profile.name), ("placer", &placer)]);
+    }
+    if text_leaves(profiles) {
+        log::line("heard-words-leave-this-computer", &[("for", &"placement")]);
+    } else {
+        log::line("heard-words-stay-on-this-computer", &[]);
+    }
+}
+
+/// What the hub found in its journal, as counts.
+fn log_recovery(recovery: &Recovery) {
+    let rebuilt = recovery.rebuilt.len();
+    let expired = recovery.expired.len();
+    let broken = recovery.broken.len();
+    let fields: [(&str, &dyn std::fmt::Display); 3] = [
+        ("rebuilt", &rebuilt),
+        ("expired", &expired),
+        ("broken", &broken),
+    ];
+    log::line("journal", &fields);
+    if recovery.unlisted.is_some() {
+        log::line("journal-unlisted", &[]);
+    }
+}

@@ -75,15 +75,17 @@ test("an order: rows by item, numbers and units written by the engine's rules", 
   assert.deepEqual(at(board, "hinge-side", 1), ["left"]);
   assert.deepEqual(at(board, "item", 2), ["hinge"]);
   assert.deepEqual(at(board, "quantity", 2), ["12"]);
+  const instructions = board.items.filter((item) => item.place.kind === "instruction").map((item) => item.text);
+  assert.ok(instructions.includes("item") && instructions.includes("quantity"), "spoken headings are instructions");
   const notPlaced = board.items.filter((item) => item.place.kind === "notPlaced").map((item) => item.text);
-  assert.ok(notPlaced.includes("item") && notPlaced.includes("quantity"), "headings wait in not placed");
+  assert.ok(!notPlaced.includes("item") && !notPlaced.includes("quantity"), "headings are not left unplaced");
 });
 
 test("an inspection: headings route, a negation stays with its word", () => {
-  const { board } = dictate("inspection", ["location north stair", "side right", "comments no crack seen", "measurement twelve millimetres"]);
+  const { board } = dictate("inspection", ["location north stair", "side right", "defects no crack seen", "measurement twelve millimetres"]);
   assert.deepEqual(at(board, "location"), ["north stair"]);
   assert.deepEqual(at(board, "side"), ["right"]);
-  assert.deepEqual(at(board, "comments"), ["no crack seen"]);
+  assert.deepEqual(at(board, "defects"), ["no crack seen"]);
   assert.deepEqual(at(board, "measurement"), ["12 mm"]);
 });
 

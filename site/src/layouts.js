@@ -22,6 +22,17 @@ export const english = {
     { word: "centimetres", written: "cm" }, { word: "centimeters", written: "cm" },
     { word: "metres", written: "m" }, { word: "meters", written: "m" },
   ],
+  /** Said on their own, these phrases steer the dictation instead of being written. */
+  commands: [
+    { phrase: "scratch that", command: "undoLast" },
+    { phrase: "next row", command: "nextRow" },
+  ],
+  /** Commands with heard words in them: "no, left", "change twelve to fifteen", "go to notes". */
+  patterns: [
+    { command: "correctLast", prefix: "no" },
+    { command: "change", prefix: "change", middle: "to" },
+    { command: "goTo", prefix: "go to" },
+  ],
   /** Each group holds at most one decisive word: the other spellings compare equal to it. */
   equivalents: [
     ["millimetres", "millimeters", "mm"],
@@ -52,11 +63,11 @@ export const layouts = [
     title: "Site inspection report",
     short: "Inspection",
     serial: "Form IR-7",
-    hint: "Say a heading, then what belongs under it: “location north stair”, “side left”, “comments no crack seen”.",
+    hint: "Say a heading, then what belongs under it: “location north stair”, “side left”, “defects no crack seen”.",
     fields: [
       { id: "location", label: "Location", heading: "location", names: ["place", "area"], terms: ["stair", "stairs", "wall", "floor", "roof", "ceiling", "basement", "corridor", "room"] },
       { id: "side", label: "Side", heading: "side", names: ["which side"], terms: [], alone: true, wide: false },
-      { id: "comments", label: "Comments", heading: "comments", names: ["comment", "observed"], terms: ["crack", "cracks", "damp", "rust", "leak", "stain", "loose", "broken", "damage", "seen"], tall: true },
+      { id: "defects", label: "Defects", heading: "defects", names: ["defect", "observed"], terms: ["crack", "cracks", "damp", "rust", "leak", "stain", "loose", "broken", "damage", "seen"], tall: true },
       { id: "measurement", label: "Measurement", heading: "measurement", names: ["measured", "size"], terms: ["millimetres", "millimeters", "centimetres", "centimeters", "metres", "meters"], alone: true, forms: true },
       { id: "action", label: "Action", heading: "action", names: ["actions", "next step"], terms: ["repair", "replace", "seal", "paint", "monitor", "clean", "fix"], tall: true },
       { id: "remarks", label: "Remarks", heading: "remarks", names: ["remark", "notes", "note"], terms: [] },
@@ -116,6 +127,12 @@ export function engineLayout(layout) {
     id: field.id,
     fields: (field.fields ?? []).map(draft),
     holdsAlone: Boolean(field.alone),
+    // The field's own terms go with every hearing while the cursor stands in it.
+    words: field.fields ? [] : [...new Set(field.terms ?? [])],
+    // What the person calls the field, for "go to <name>".
+    names: field.fields
+      ? []
+      : [...new Set([field.heading, ...(field.names ?? [])].filter(Boolean))].map((name) => ({ language: "en", name })),
   });
   return { fields: layout.fields.map(draft) };
 }

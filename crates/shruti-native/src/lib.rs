@@ -8,15 +8,18 @@
 //!   worker that crashes, aborts, hangs or breaks the protocol, within a restart budget
 //!   ([`Supervision`]).
 //! - The worker binary `shruti-native-worker` hosts the engines, each behind a cargo feature:
-//!   `sherpa` (sherpa-onnx), `whisper` (whisper.cpp), `onnx` (ONNX Runtime directly). Without a
-//!   feature it is built with no engine and refuses to start.
+//!   `sherpa` (sherpa-onnx), `whisper` (whisper.cpp), `onnx` (ONNX Runtime directly), `tflite`
+//!   (LiteRT, the TensorFlow Lite runtime, loaded at run time). Without a feature it is built with
+//!   no engine and refuses to start.
 //! - `shruti-fake-worker` speaks the protocol with no model and misbehaves on purpose, for tests.
 //!
 //! See `docs/native.md` for how it works and `docs/models.md` for the models.
 //!
 //! This file is the table of contents of the public API.
 
-#![forbid(unsafe_code)]
+// Without `tflite` the crate has no `unsafe` at all; with it, only `worker/engines/litert.rs`
+// calls into the LiteRT C library (deviation DEV-004); the workspace denies it elsewhere.
+#![cfg_attr(not(feature = "tflite"), forbid(unsafe_code))]
 
 mod process;
 pub mod protocol;

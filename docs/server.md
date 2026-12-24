@@ -1,0 +1,448 @@
+# The Shruti server
+
+`shruti-server` runs Shruti for many people at once. Browsers, phones and other servers send it sound; it sends back
+the words, the form filling in, and the questions to answer. It speaks gRPC, WebSocket, server-sent events and plain
+HTTP, over HTTP/1.1 and HTTP/2, with or without TLS, all on one port. It lets nobody in until you say who may come.
+
+Not certified, not a medical device, no claim of compliance with any standard.
+
+## Contents
+
+1. [Try it in 60 seconds](#try-it-in-60-seconds)
+2. [How it fits together](#how-it-fits-together)
+3. [Choosing a transport](#choosing-a-transport)
+4. [Hooking it into your own server](#hooking-it-into-your-own-server)
+5. [Security](#security)
+6. [Running behind your own API service](#running-behind-your-own-api-service)
+7. [Running it for real](#running-it-for-real)
+8. [The config file](#the-config-file)
+9. [The transports in detail](#the-transports-in-detail)
+10. [Monitoring, health and limits](#monitoring-health-and-limits)
+11. [Clients](#clients)
+12. [Containers](#containers)
+13. [Building and testing](#building-and-testing)
+
+## Try it in 60 seconds
+
+```sh
+cargo run --release -p shruti-serve --bin shruti-server -- --demo
+# shruti-server: listening address=127.0.0.1:7700
+# shruti-server: console url=http://127.0.0.1:7700/
+```
+
+Open the URL. Press **Try without a microphone**: the demo has no speech model, so a stand-in "recogniser" hears a
+few scripted sentences about a pump inspection, one per part, and the rule placer puts them into the form. Press
+**Start with the microphone** to stream real sound from your browser (the stand-in still answers with its script, but
+you see the whole path: sound in, phrases, the form, questions, the numbers along the bottom).
+
+The demo listens on this computer only, lets every caller there in, keeps everything in memory, and sends nothing
+anywhere. Stop it with Ctrl-C.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph clients[Clients]
+    B[Browser console<br/>or your web app]
+    M[Mobile or desktop app]
+    S[Another server]
+  end
+  subgraph server[shruti-server]
+    L[One listener<br/>HTTP/1.1 + HTTP/2<br/>plain or TLS]
+    T[Transports<br/>gRPC · WebSocket · SSE · long poll]
+    H[Hub<br/>dictations, roles, resume]
+    J[(Journal<br/>memory or files)]
+    W[Recognisers & placer<br/>native worker · HTTP · rules · AI]
+  end
+  B -- WebSocket --> L
+  M -- gRPC --> L
+  S -- SSE / long poll / gRPC --> L
+  L --> T --> H
+  H --> J
+  H --> W
+```
+
+- **The hub** (`crates/shruti-server`) holds the dictations. Each one is the Shruti engine (`shruti-core`) driven
+  with recognisers and a placer. Several clients can attach to one dictation: one **speaker** sends sound, **editors**
+  answer questions and fix fields, **viewers** watch.
+- **The transports** (`crates/shruti-serve`) are thin adapters around one session type, so they all behave alike:
+  the same test suite runs against every one of them through real sockets.
+- **The journal** writes every step's events before anyone sees them. With a file journal, a restarted server
+  rebuilds its dictations and clients pick up where they were.
+- **Recognisers** turn a part of sound into words: a native model in a supervised worker process (a crash comes back
+  as a failed hearing, and the worker restarts), a transcription server over HTTP, or the scripted stand-in.
+- **The placer** decides where heard words go: rules on this computer, or an AI model. Either way it can only point at
+  words that were heard; the engine writes the text.
+
+## Choosing a transport
+
+| You are building | Use | Why |
+|---|---|---|
+| A web page that records from the microphone | **WebSocket** (`/v1/ws`) | One socket both ways, sound as binary messages, works in every browser. The console uses it. |
+| A mobile or desktop app, or a service in Go, Java, C#, Python … | **gRPC** (`shruti.v1.Hub`) | Typed messages from the proto file in your language, HTTP/2 streams, reflection for tools. |
+| A web app that only shows or edits (no microphone) | **Server-sent events** + `POST` | Plain HTTP, works through most proxies, resumes with `Last-Event-ID`. |
+| Something behind a proxy that breaks streams, or a very simple client | **Long polling** + `POST` | Ordinary request and response, nothing held open longer than 30 s. |
+| Your own Rust server | **In process** | No network at all: use the hub and sessions directly (below). |
+
+Every transport carries the same messages (`docs/protocol.md`) and keeps the same promises: every client sees every
+event once and in order, a client that loses its connection resumes after the last event it has, and a slow client
+never holds up the dictation.
+
+## Hooking it into your own server
+
+**Merge the router into your axum app.** `shruti_serve::router(served)` is an `axum::Router` with every transport on
+it:
+
+<!-- sketch -->
+```rust
+use std::sync::Arc;
+use shruti_serve::{Access, Metrics, ServeOptions, Served, ServedParts, TransportLimits, router};
+use shruti_server::{Hub, HubParts, RandomIds};
+
+let metrics = Arc::new(Metrics::new());
+let access = Arc::new(Access::deny_all().allow_local()); // or your own Identify + Authorise
+let mut parts = HubParts::new(settings, Box::new(my_worlds), Box::new(RandomIds));
+parts.authorise = access.clone();
+parts.observe = metrics.clone();
+let (hub, _recovery) = Hub::start(parts)?;
+let (stop, shutdown) = tokio::sync::watch::channel(false);
+let served = Served::new(ServedParts {
+    hub, identify: access, limits: TransportLimits::default(), shutdown,
+    ticker: Arc::new(tokio::sync::Notify::new()), metrics, options: ServeOptions::default(),
+});
+let app = my_router.merge(router(Arc::clone(&served)));
+tokio::spawn(shruti_serve::ticker::run(served, clock)); // ticks deadlines
+```
+
+`Identify` names the caller from your own authentication (a session cookie, a token, a client certificate);
+`shruti_server::Authorise` decides what that caller may do. Run the ticker so deadlines are kept.
+
+**Use the hub in process.** `hub.connect(caller, hello)` gives a `Session`; `session.send(message)` returns the
+engine's answer; `session.on_ready(callback)` tells you when to `pull` the next message. Sending can wait while a
+recogniser hears, so in async code use `shruti_serve::Link`: it runs the hub's calls on the blocking pool and gives
+`link.send(…).await` and `link.ready().await`. Call `hub.tick()` at `hub.next_deadline()`.
+
+**Or talk to it over the wire**, from any language, with any of the transports.
+
+## Security
+
+- **Nobody gets in by default.** Without an `[authorise]` section every hello and `Describe` is refused. With
+  `mode = "tokens"` each bearer token belongs to a principal with roles; with `mode = "allow-local"` (development
+  only) every caller from this computer may do everything.
+- **Roles are checked on every message.** A speaker sends sound and every command, an editor the person's commands
+  (language, focus, undo, answer, edited), a viewer nothing. The hub asks your authorisation hook for every hello and
+  every message, so withdrawing a right ends the session at its next message.
+- **A dictation's id is a key.** It is 128 random bits; an HTTP session id is another 128 bits and works only for the
+  caller that opened it.
+- **What is logged:** one line per event on the error output: addresses, counts, profile names, the kind of placer,
+  whether heard words leave the computer. Never heard text, sound, tokens, principals or file paths.
+- **What leaves the computer:** nothing, unless you configure it. An HTTP recogniser sends sound to its server; an AI
+  placer sends the heard words to its model's provider. The start log says
+  `heard-words-leave-this-computer` or `heard-words-stay-on-this-computer`. Keys are read from environment variables
+  the config names, never written in the file and never logged.
+- **The console page** is one file with its script inside, a strict content security policy, and connections to this
+  server only. It is served only when the config turns it on (by default only with `allow-local`).
+- **TLS** is rustls with ring, offering HTTP/2 and HTTP/1.1 by ALPN. Put certificate and key paths on a listener.
+- **An unknown caller holds nothing.** A WebSocket upgrade without a known token gets 401 before the upgrade, a gRPC
+  session `UNAUTHENTICATED` before its hello, `POST /v1/sessions` 403 before its body is read. The `Bearer` scheme is
+  read in any case.
+- **Browsers.** With `allow-local` every request must name a loopback host (`localhost`, `127.0.0.1`, `[::1]`), so a
+  page elsewhere cannot reach the server through a name that points to this computer, and a WebSocket must come from
+  a page of this server (its `Origin` the same host and port). With tokens, list the web origins whose pages may open
+  a WebSocket (`allowed_origins`); when the list is empty the origin is not checked, as the token decides.
+- **Connections are taken back.** A connection with no request, stream or socket under way for the idle time
+  (60 s) is closed; one peer address holds at most 256 connections; every WebSocket is pinged every 30 s and closed
+  when it sent nothing by the next ping.
+- **An HTTP session** is bound to the principal that opened it and keeps the person it acts for: a resume attaches
+  again as both. A resume the hub refuses ends the session; the client opens a new one. It is dropped after
+  `http_idle_seconds` with no request, poll or message written to its stream, which detaches its client.
+- **Quotas per principal:** `dictations_per_principal_max` (16) and `sessions_per_principal_max` (64) in `[hub]`,
+  counted per authenticated principal (a service that opens dictations for many people needs higher values).
+- **HTTP recognisers** get a hash of the dictation's id in their `Idempotency-Key`, never the id itself.
+
+## Running behind your own API service
+
+Often your own service already knows who its users are, and Shruti should not keep a list of them. Give the service
+one identity and let it act for its users:
+
+```toml
+[authorise]
+mode = "tokens"
+[[authorise.tokens]]
+principal = "api"                       # your service, the only token
+token_env = "SHRUTI_TOKEN_API"
+roles = ["speaker", "editor", "viewer", "delegate"]
+```
+
+- **Delegation.** The service names the person in its hello: `{ "kind": "open", "profile": "inspection",
+  "role": "speaker", "onBehalfOf": "user-4711" }` (gRPC: `Hello.on_behalf_of`). Only a token whose roles include
+  `delegate` may do this; any other is refused as not allowed. Use your own ids for people, not their names: the hub
+  never logs either, but the id is what you will revoke by.
+- **Roles.** The token's roles are the most any of its sessions can have. Your service decides, per person, which role
+  to ask for: the person dictating as `speaker`, a reviewer as `editor`, a screen on the wall as `viewer`.
+- **Revocation.** `hub.revoke(name, dictation)` ends the sessions where either name matches: revoke `user-4711` and
+  only that person's sessions end; revoke `api` and every session of the service ends. In process, your own
+  `Authorise` hook sees both names on every message and can refuse at any time.
+- **On restart.** With `keep = "memory"` (the default) a restart forgets every dictation: clients that attach again are
+  told `gone` and start a new one, and nothing was ever written to disk. With `keep = "files"` the hub rebuilds every
+  dictation that has not expired; the speaker is told where to send sound again from, and other clients resume after
+  the last event they have.
+
+## Running it for real
+
+```sh
+cargo build --release -p shruti-serve                       # target/release/shruti-server
+shruti-server --config shruti.toml --check-config           # every problem at once, then exit
+SHRUTI_TOKEN_DESK=… shruti-server --config shruti.toml
+```
+
+- `--check-config` reads the file and the environment variables it names and checks everything it can without
+  starting anything: exit 0 when good, 2 with every problem otherwise.
+- Ctrl-C or SIGTERM shuts down gracefully: no new connections, every stream ends, open connections get
+  `shutdown_seconds`. Dictations stay in the journal; with a file journal the next start rebuilds them.
+- Exit codes: 0 stopped, 2 config, 3 could not start (an address taken, TLS files unusable, the journal folder).
+
+## The config file
+
+TOML. Unknown keys are refused, so a misspelt key is reported, not ignored.
+
+```toml
+[server]
+listen = [
+  { address = "127.0.0.1:7700" },
+  { address = "0.0.0.0:7443", certificate = "/etc/shruti/certificate.pem", key = "/etc/shruti/key.pem" },
+]
+console = false              # the console page at /; default: on only with allow-local
+metrics_address = "127.0.0.1:9100"  # optional: /metrics, /healthz, /readyz alone, no caller check
+shutdown_seconds = 10        # grace for open connections on shutdown
+hello_seconds = 10           # a client's hello must come within this
+send_seconds = 10            # a client that does not take a message within this is dropped
+message_bytes_max = 1048576  # the largest message a client may send
+channel_messages_max = 64    # messages in flight to one client
+http_sessions_max = 1000     # sessions of server-sent events and long polling at once
+http_idle_seconds = 60       # such a session with no stream and no request is dropped
+connections_max = 10000
+handshake_seconds = 10       # TLS handshake and request headers
+blocking_threads_max = 128   # threads for the hub's calls (a cut waits while it is heard)
+allowed_origins = []         # web origins (scheme://host[:port]) whose pages may open a WebSocket
+idle_seconds = 60            # a connection with nothing under way is closed
+connections_per_peer_max = 256  # connections at once from one address
+websocket_ping_seconds = 30  # a WebSocket silent until the next ping is closed
+
+[hub]                        # every value optional; the hub's defaults otherwise
+dictations_max = 100
+kept_sound_ms_total_max = 6000000
+sessions_max = 8
+queue_messages_max = 1024
+resume_events_max = 512
+speaker_takeover = false
+dictations_per_principal_max = 16
+sessions_per_principal_max = 64
+
+[journal]
+keep = "files"               # or "memory" (the default): a restart loses every dictation
+folder = "/var/lib/shruti/journal"
+expiry_seconds = 120         # a dictation with no client is ended and its journal deleted after this
+
+[authorise]
+mode = "tokens"              # or "allow-local"
+[[authorise.tokens]]
+principal = "desk-1"
+token_env = "SHRUTI_TOKEN_DESK"
+roles = ["speaker", "editor", "viewer"]   # also "delegate" (may act for named people) and "metrics"
+
+[recognisers.local]          # a supervised worker process with its model (docs/native.md)
+kind = "native"
+worker = "/usr/local/bin/shruti-native-worker"
+arguments = ["--engine", "whisper", "--model", "/models/ggml-base.en.bin"]
+start_seconds = 60
+
+[recognisers.remote]         # a server of the Whisper-style transcription interface
+kind = "http"
+url = "https://transcription.example.org"
+model = "whisper-1"
+key_env = "SHRUTI_HTTP_KEY"
+word_times = true
+
+[recognisers.cloud]          # any server that takes a WAV file and answers JSON (docs/recognisers.md)
+kind = "http-json"
+url = "https://speech.example/v1/speech-to-text"
+key_env = "SHRUTI_SPEECH_KEY"
+key_header = "x-api-key"    # default "Authorization", whose prefix defaults to "Bearer "
+key_prefix = ""
+body = "multipart"           # or "raw" (the default): the WAV is the whole body, values in the query
+file_field = "file"          # multipart only; file_name defaults to "audio.wav"
+language = { sent = "form", name = "language_code" }  # left out: the language is not sent
+language_codes = { en = "eng" }                        # else the code without its region
+fields = [{ sent = "form", name = "model_id", value = "model-name" },
+          { sent = "form", name = "temperature", value = "0" }]
+language_fields = { en = [{ sent = "form", name = "numbers_format", value = "digits" }] }
+word_list = { sent = "form", name = "keyterms" }       # one field per word; left out: not sent
+word_list_off = ["bn"]
+word_list_max = 100
+answer = { text = "text", words = "words", word_text = "text", word_type = "type",
+           word_type_word = "word", word_type_spacing = "spacing", word_logprob = "logprob",
+           word_start = "start", word_end = "end" }
+# answer may also name word_confidence (0 to 1), provisional and silence (flags)
+
+[recognisers.stand-in]       # scripted words, part after part: to try the server without a model
+kind = "scripted"
+texts = ["valve two is closed", "pressure reads twelve bar"]
+
+[profiles.inspection.settings]   # the settings of docs/javascript.md, in TOML
+language = "en"
+languages = [{ code = "en", scripts = ["latin"] }]
+recognisers = [{ name = "local" }, { name = "remote", fallback = true }]
+layout = { fields = [{ id = "valves" }, { id = "readings" }, { id = "notes" }] }
+placement = true
+
+[[profiles.inspection.fields]]   # how fields are said, for the placer (optional)
+id = "valves"
+other_names = ["valve section"]
+terms = ["valve"]
+
+[profiles.inspection.placer]     # optional: "rules" is the default when the settings place
+ai = "anthropic"                 # or "openai" (any OpenAI-compatible server: give base_url and model)
+key_env = "SHRUTI_ANTHROPIC_KEY"
+fallback = "rules"               # the rule placer takes over when the model fails
+```
+
+- Every recogniser a profile names must be configured. A native worker starts once and is shared by every dictation,
+  one clip at a time; an HTTP recogniser is made per dictation and sends `Idempotency-Key: <dictation id>-<request
+  key>`, so a repeated request is not transcribed twice.
+- An `http-json` recogniser is made per dictation, from settings checked when the config is read: a setting it cannot
+  send (a form field for a raw body, a bad header name, an answer path with a space) is a problem of the config,
+  named by its key and never showing a secret. A recogniser's `shortestMs` in a profile's settings keeps parts shorter
+  than that from it.
+- One recogniser may set `live = true`: it reads live words for profiles with `liveWords = true`.
+- Without `fields`, the placer describes every field that takes words from the layout: its id as the heading, its
+  `names` as other names, its `words` as terms.
+- An AI placer is used only when a profile names one; the binary is built with the cargo feature `ai-placers` (on by
+  default).
+
+## The transports in detail
+
+The caller is named by `Authorization: Bearer <token>` (on WebSocket from a browser: the protocol `bearer.<token>`),
+or by the peer's address with `allow-local`. The messages are those of `docs/protocol.md`; `docs/openapi.yaml`
+describes the HTTP endpoints.
+
+### gRPC
+
+```sh
+grpcurl -plaintext -H "authorization: Bearer $TOKEN" 127.0.0.1:7700 list           # reflection: no proto needed
+grpcurl -plaintext -H "authorization: Bearer $TOKEN" 127.0.0.1:7700 shruti.v1.Hub/Describe
+grpcurl -plaintext -H "authorization: Bearer $TOKEN" -d @ 127.0.0.1:7700 shruti.v1.Hub/Session <<'EOF'
+{ "hello": { "open": { "profile": "inspection", "role": "ROLE_SPEAKER" } } }
+{ "command": { "ask": 1, "cut": { "part": 0, "partStart": "0", "length": "16000" } } }
+{ "sync": { "ask": "2" } }
+EOF
+```
+
+The first envelope is the hello; a refusal is a `refusal` envelope and the stream ends. A bad envelope ends the stream
+with `INVALID_ARGUMENT`. When the client ends its half it leaves; the stream ends once its session is detached.
+
+### WebSocket
+
+```sh
+websocat -H "Authorization: Bearer $TOKEN" --protocol shruti.v1 ws://127.0.0.1:7700/v1/ws
+{"kind":"open","profile":"inspection","role":"speaker"}
+{"kind":"command","ask":1,"command":{"kind":"sound","part":0,"partStart":0,"offset":0,"pcm16le":"AAABAA=="}}
+{"kind":"command","ask":2,"command":{"kind":"cut","part":0,"partStart":0,"length":2}}
+{"kind":"sync","ask":3}
+```
+
+Sound may also be a binary message: `ask` (8 bytes), `part` (4), `partStart` (8), `offset` (8), then the samples, all
+little-endian. A message that does not fit gets `{ kind: "problem", path, problem }` and the socket closes with 1007.
+Over HTTP/2 the socket is an extended CONNECT stream on the same path.
+
+### Server-sent events and long polling
+
+```sh
+curl -s -d '{"kind":"open","profile":"inspection","role":"speaker"}' http://127.0.0.1:7700/v1/sessions
+# 201 {"session":"6f1c…","welcome":{"kind":"welcome","dictationId":"…","role":"speaker","latestSeq":1}}
+curl -sN http://127.0.0.1:7700/v1/sessions/6f1c…/events                   # a stream of events
+curl -s "http://127.0.0.1:7700/v1/sessions/6f1c…/events?after=1&wait=25"  # or: long polling
+curl -s -d '{"kind":"command","ask":1,"command":{"kind":"cut","part":0,"partStart":0,"length":16000}}' \
+  http://127.0.0.1:7700/v1/sessions/6f1c…/commands
+# 200 {"kind":"answer","ask":1,"answer":{"kind":"taken"}}
+```
+
+| Request | Response |
+|---|---|
+| `POST /v1/sessions` with a hello | `201 { session, welcome }`; a refusal with 403, 404, 409 or 503 |
+| `GET /v1/sessions/{session}/events` | `text/event-stream`, an `event` carrying its `seq` and a `snapshot` its `latestSeq` as the SSE `id`; with `Last-Event-ID: n` the session resumes after event `n`; a refused resume ends the session (403, 404, 409 or 503); one stream at a time, a new one ends the old |
+| `GET …/events?after=<seq>&wait=<s>` | long polling: `{ messages: [...] }`, waiting at most `wait` (30 s at most) for a first one; when `after` is not the last event handed out, the session resumes after it, so a lost response loses nothing |
+| `POST …/commands` with a command | 200 with its `answer` or `notAllowed`; 410 with `closed` when the session ended |
+| `POST …/commands` with `{ kind: "sync", ask }` | 202; `synced` follows in the stream or the next poll |
+| `POST …/sound` with a binary sound message | as a command |
+| `DELETE /v1/sessions/{session}` | 204 once the client is detached |
+
+## Monitoring, health and limits
+
+`GET /metrics` on the main listener gives the numbers in the Prometheus text format to principals with the role
+`metrics` only (`roles = ["metrics"]` on a token; with `allow-local`, every caller on this computer); any other caller
+gets 403. `metrics_address` serves them (with the health checks) on a listener of its own with no caller check, for a
+scraper on a private network.
+
+| Series | What |
+|---|---|
+| `shruti_dictations_open`, `shruti_sessions{role}` | dictations held and sessions attached now |
+| `shruti_steps_total`, `shruti_events_total{kind}` | steps, events by kind |
+| `shruti_phrases_total`, `shruti_parts_not_heard_total{reason}` | phrases written, parts not heard |
+| `shruti_hearings_total{recogniser,outcome}` | every hearing: answered, timedOut, refused, unavailable, crashed, broken, error |
+| `shruti_recogniser_faults_total{recogniser,kind,why}` | what the engine met: hearingFailed, answerRefused (phantom, foreignScript …), timedOut |
+| `shruti_placements_taken_total`, `shruti_placements_refused_total{why}`, `shruti_left_not_placed_total{why}`, `shruti_words_not_placed_total` | placement |
+| `shruti_questions_asked_total`, `shruti_questions_answered_total` | questions |
+| `shruti_sessions_too_slow_total{role}` | clients dropped for not reading fast enough |
+| `shruti_journal_appends_total`, `shruti_journal_failures_total` | journal writes |
+| `shruti_live_updates_total`, `shruti_live_flicker_total` | live words shown, and how often words already shown changed |
+| `shruti_cut_to_phrase_ms`, `shruti_hearing_ms{recogniser}` | latency histograms, 10 ms to 30 s |
+
+No series holds heard text, sound, a token or a principal. In process, `Metrics::snapshot(Some(&hub))` gives the same
+series as a map.
+
+- `GET /healthz`: 200 while the process answers. `GET /readyz`: 200 once native models are loaded and no journal
+  write has failed, 503 otherwise. Neither needs a caller or gives detail.
+- **Everything is bounded:** each session's queue (a full one closes that session as `tooSlow`, the dictation never
+  waits), the channel to each connection, the time a client has to take a message, message sizes, connections, HTTP
+  sessions, blocking threads, and every wait (hello, handshake, headers, poll, shutdown).
+
+## Clients
+
+- **The console** at `/`: record, watch the form fill in, answer questions by clicking, see the numbers.
+- **JavaScript/TypeScript**: `npm/shruti-client` (`@fhr-den/symlab-shruti-client`), no dependencies, WebSocket,
+  server-sent events or long polling with resume and reconnection handled for you.
+- **Python**: `examples/python/dictate.py` (standard library and `websockets`).
+- **Anything with gRPC**: generate a client from `proto/shruti/v1/shruti.proto`, or explore with reflection.
+
+## Containers
+
+```sh
+docker build -f crates/shruti-serve/docker/Dockerfile -t shruti-server .
+docker build -f crates/shruti-serve/docker/Dockerfile --build-arg WORKER_FEATURES=whisper -t shruti-server .
+```
+
+The image is distroless, runs as a user without rights, and holds no model and no key. The compose example
+(`crates/shruti-serve/docker/docker-compose.example.yml`, with `shruti.example.toml`) mounts the config and a model
+read-only and keeps the journal in a volume. `.github/workflows/server-image.yml` publishes
+`ghcr.io/fahara02/shruti-server` on a version tag. In a container, `--demo` would only let in callers from inside the
+container (`allow-local`); use a config with tokens.
+
+## Building and testing
+
+```sh
+cargo clippy -p shruti-serve --all-targets -- -D warnings
+cargo test -p shruti-serve
+cd npm/shruti-client && node --test test/*.test.js     # against target/debug/shruti-server
+```
+
+The build generates the gRPC code from the crate's copy of the proto file with a `protoc` it brings along;
+`cargo xtask check` keeps that copy the same as `proto/shruti/v1/shruti.proto`.
+
+- `tests/contract.rs` runs `shruti_server::contract` against every transport through real sockets on 127.0.0.1:
+  gRPC (h2c, TLS), WebSocket (HTTP/1.1, HTTP/2, TLS), server-sent events (HTTP/1.1, HTTP/2, TLS), long polling
+  (HTTP/1.1, HTTP/2).
+- `tests/resume.rs` drops connections and resumes on each transport, also while a slow command still runs.
+- `tests/binary.rs` runs the binary: whole dictations, the demo with its console, health and the rule placer,
+  `--check-config`, nobody let in by default, logs without text or tokens, metrics, reflection, a graceful stop.
+- `tests/idempotency.rs` checks the `Idempotency-Key` an HTTP recogniser sends from the server.

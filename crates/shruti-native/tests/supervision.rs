@@ -207,3 +207,72 @@ fn a_missing_program_is_unavailable() {
     let (heard, _) = timed(&mut recogniser, 500);
     assert_eq!(heard, Err(HearFailure::Unavailable));
 }
+
+// covers: REQ-NATIVE-001
+#[test]
+fn a_clip_too_long_for_the_protocol_is_refused_at_once() {
+    let mut recogniser = fake("echo");
+    recogniser.wait_ready(Duration::from_secs(5)).unwrap();
+    let id = recogniser.worker_id();
+    let huge = vec![1_i16; 17 * 1024 * 1024];
+    let started = Instant::now();
+    let heard = recogniser.hear(&Request {
+        sound: &huge,
+        ..request(10_000)
+    });
+    assert_eq!(heard.map(|_| ()), Err(HearFailure::Refused));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "not the whole budget"
+    );
+    assert_eq!(recogniser.worker_id(), id, "the worker stays");
+    let (heard, _) = timed(&mut recogniser, 2_000);
+    assert_eq!(heard.unwrap(), "heard 16000 samples");
+}
+
+// covers: REQ-NATIVE-002
+#[test]
+fn speech_found_past_the_end_of_the_clip_is_a_broken_answer() {
+    let mut recogniser = fake("wide-span");
+    recogniser.wait_ready(Duration::from_secs(5)).unwrap();
+    let found = recogniser.detect(&SECOND, SampleRate(16_000), DurationMs(2_000));
+    assert_eq!(found, Err(HearFailure::Broken));
+    let mut echo = fake("echo");
+    let found = echo.detect(&SECOND, SampleRate(16_000), DurationMs(2_000));
+    assert_eq!(found.unwrap().len(), 1);
+}
+
+// covers: REQ-NATIVE-003
+#[test]
+fn slow_parts_do_not_use_up_the_restart_budget() {
+    let supervision = Supervision {
+        starts_max: 2,
+        ..quick()
+    };
+    let mut recogniser = fake_with(&["hang"], supervision);
+    for _ in 0..4 {
+        recogniser.wait_ready(Duration::from_secs(5)).unwrap();
+        let (heard, took) = timed(&mut recogniser, 200);
+        assert_eq!(heard, Err(HearFailure::TimedOut));
+        assert!(took <= 200 + DEADLINE_SLACK_MS);
+    }
+    let counts = recogniser.counts();
+    assert_eq!((counts.timeouts, counts.starts_refused), (4, 0));
+    assert_eq!(counts.starts, 5);
+}
+
+// covers: REQ-NATIVE-003
+#[test]
+fn crashes_still_use_up_the_restart_budget() {
+    let supervision = Supervision {
+        starts_max: 2,
+        ..quick()
+    };
+    let mut recogniser = fake_with(&["crash"], supervision);
+    for _ in 0..3 {
+        let _failed = timed(&mut recogniser, 1_000);
+    }
+    let counts = recogniser.counts();
+    assert_eq!(counts.starts, 2);
+    assert!(counts.starts_refused >= 1);
+}

@@ -1,0 +1,21 @@
+[package]
+name = "shruti-json"
+description = "The JSON forms of shruti-core's settings, commands, steps, events and board, written by hand: shared by the WebAssembly package and the server's JSON transports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[dependencies]
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+# JSON values in and out; written by hand per type, no derives on the core's types. MIT OR Apache-2.0.
+serde_json = "=1.0.157"
+
+[lints]
+workspace = true

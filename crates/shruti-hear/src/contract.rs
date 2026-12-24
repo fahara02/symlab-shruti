@@ -19,7 +19,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use shruti_core::{DurationMs, SampleRate};
 
 use crate::clock::Clock;
-use crate::recognise::{HearFailure, Heard, Recognise, Request};
+use crate::recognise::{HearFailure, Heard, HeardTimed, Recognise, Request};
 
 /// Time a recogniser may take beyond its budget to end its work: stopping a worker process and
 /// collecting its exit takes some tens of milliseconds on an ordinary computer.
@@ -99,6 +99,7 @@ pub fn check<R: Recognise + ?Sized>(
     run.unknown_language();
     run.anything("tiny budget", &input.speech, DurationMs(TINY_BUDGET_MS));
     run.speech("keeps working after the odd calls");
+    run.keyed();
     if run.breaks.is_empty() {
         Ok(())
     } else {
@@ -156,6 +157,33 @@ impl<R: Recognise + ?Sized> Run<'_, R> {
         let _answer = self.attempt("unknown language", &request);
     }
 
+    /// A keyed hearing (a wish's request key) hears the speech as well, in time, and the word
+    /// times it gives, if any, fit the text: one per word, never backwards, inside the clip.
+    fn keyed(&mut self) {
+        let check = "keyed hearing";
+        let input = self.input;
+        let request = request_for(input, &input.speech, input.budget);
+        let started = self.clock.now();
+        let recogniser = &mut *self.recogniser;
+        let answer = catch_unwind(AssertUnwindSafe(|| {
+            recogniser.hear_keyed(&request, CONTRACT_REQUEST_KEY)
+        }));
+        let took = self.clock.now().0.saturating_sub(started.0);
+        if took > input.budget.0.saturating_add(DEADLINE_SLACK_MS) {
+            self.broke(check, format!("took {took} ms of {} ms", input.budget.0));
+        }
+        match answer {
+            Ok(Ok(timed)) => {
+                self.expected(check, &timed.heard);
+                if let Some(problem) = times_problem(&timed, clip_ms(input)) {
+                    self.broke(check, problem);
+                }
+            }
+            Ok(Err(failure)) => self.broke(check, format!("failed: {failure}")),
+            Err(_panicked) => self.broke(check, "panicked".to_owned()),
+        }
+    }
+
     /// Any answer will do, as long as it is an answer in time.
     fn anything(&mut self, check: &'static str, sound: &[i16], budget: DurationMs) {
         let request = request_for(self.input, sound, budget);
@@ -203,6 +231,41 @@ impl<R: Recognise + ?Sized> Run<'_, R> {
     fn broke(&mut self, check: &'static str, detail: String) {
         self.breaks.push(ContractBreak { check, detail });
     }
+}
+
+/// The request key of the keyed check: any number a wish could carry.
+const CONTRACT_REQUEST_KEY: u64 = 0x5348_5255_5449_0001;
+
+/// The length of the input's speech in milliseconds.
+fn clip_ms(input: &ContractInput) -> u64 {
+    let samples = u64::try_from(input.speech.len()).unwrap_or(u64::MAX);
+    samples
+        .saturating_mul(1000)
+        .checked_div(u64::from(input.sample_rate.0))
+        .unwrap_or(0)
+}
+
+/// What is wrong with the word times of a keyed answer, if anything.
+fn times_problem(timed: &HeardTimed, clip_ms: u64) -> Option<String> {
+    if timed.times.is_empty() {
+        return None;
+    }
+    let words = timed.heard.text.as_str().split_whitespace().count();
+    if timed.times.len() != words {
+        return Some(format!(
+            "{} word times for {words} words",
+            timed.times.len()
+        ));
+    }
+    let mut last_end = 0_u32;
+    for time in &timed.times {
+        let inside = u64::from(time.end_ms) <= clip_ms.saturating_add(DEADLINE_SLACK_MS);
+        if time.start_ms > time.end_ms || time.start_ms < last_end || !inside {
+            return Some("word times run backwards or outside the clip".to_owned());
+        }
+        last_end = time.end_ms;
+    }
+    None
 }
 
 /// A request with the input's language and words.

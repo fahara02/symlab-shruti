@@ -78,19 +78,22 @@ pub use base::units::{
     SampleOffset, SampleRate, Samples, Seq, TimeMs, WishId,
 };
 pub use dictation::durable::Durable;
+pub use dictation::history::{Happened, HistoryEntry, history};
 pub use dictation::machine::Dictation;
+pub use dictation::readiness::Readiness;
 pub use encoding::reader::{Decode, DecodeError, Decoder};
 pub use encoding::writer::{ENCODING_VERSION, Encode, Encoder, fnv1a};
 pub use model::answer::{Proposal, ProposedItem, WishAnswer, WishFailed, WordTime};
 pub use model::command::{Command, Focus, Frame};
 pub use model::defaults;
 pub use model::event::{Event, EventKind, decode_events};
-pub use model::form::{Form, ProposedForm, Rule, VoiceCommand};
+pub use model::form::{CommandPattern, Form, ProposedForm, Rule, VoiceCommand};
 pub use model::item::{Certainty, Change, Item, Owner, Place, Placement};
 pub use model::language::{Language, LanguageDraft, normal_form};
 pub use model::layout::{FieldDraft, FieldId, FieldShape, Layout, LayoutDraft};
 pub use model::limits::LimitsDraft;
 pub use model::outcome::{Answer, AnswerFault, Failure, Ignored, PlacementFault, Refused};
+pub use model::pattern::Matched;
 pub use model::phrase::{Doubt, Gap, Missing, NotHeard, NotHeardReason, Phrase, Stretch};
 pub use model::problem::SettingsProblem;
 pub use model::question::{Question, QuestionKind, Reply};

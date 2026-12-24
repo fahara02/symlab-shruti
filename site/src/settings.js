@@ -18,6 +18,8 @@ export function settingsFor({ layout, recognisers, secondHearing, liveWords }) {
         numberWords: english.numberWords,
         numberJoiners: english.numberJoiners,
         units: english.units,
+        commands: english.commands,
+        patterns: english.patterns,
       },
     ],
     recognisers: recognisers.map((name) => ({ name, answerBudgetMs: 45_000 })),

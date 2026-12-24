@@ -1,10 +1,16 @@
 //! Anchoring a model's answer to the heard words. A placement model is asked to copy values word
 //! for word; this finds each value in the words a placer may place, whole words, in spoken order,
-//! first unused occurrence first, and turns it into spans. A value that cannot be found is
-//! dropped and counted, never written: the model can choose words, not make them (guarantee 8).
-//! Words no value took are shown as not placed.
+//! and turns it into spans. A value that cannot be found is dropped and counted, never written:
+//! the model can choose words, not make them (guarantee 8). Words no value took are shown as not
+//! placed.
+//!
+//! Matching is strict: a heard word matches a value's word only when the two are equal apart
+//! from case and the punctuation that ends a sentence or a clause (`. , ; : ! ?`) at their end.
+//! So "-5" never matches "5", nor "5%", "$5" or "5°": a sign or a unit is part of the value. When
+//! more than one free run of words could be the value, the first is taken and shown to confirm;
+//! the anchor never picks one silently.
 
-use shruti_core::{Board, Certainty, FieldId, Place, Proposal, ProposedItem, normal_form};
+use shruti_core::{Board, Certainty, FieldId, Place, Proposal, ProposedItem, Source};
 
 use crate::assemble::spans_of;
 use crate::words::{Word, free_words};
@@ -35,16 +41,21 @@ pub struct Anchored {
 #[must_use]
 pub fn anchor(board: &Board, values: &[Value]) -> Anchored {
     let words = free_words(board);
+    let keys: Vec<String> = words
+        .iter()
+        .map(|word| strict_form(heard_text(board, word.source, word.index)))
+        .collect();
     let mut used = vec![false; words.len()];
     let mut items = Vec::new();
     let mut dropped = Vec::new();
     for (position, value) in values.iter().enumerate() {
-        match find(&words, &used, value) {
-            Some((start, end)) => {
+        match find(&keys, &used, value) {
+            Some(Found { start, end, more }) => {
                 used.get_mut(start..end)
                     .into_iter()
                     .for_each(|taken| taken.fill(true));
-                items.push(item_for(value, words.get(start..end).unwrap_or(&[])));
+                let found = words.get(start..end).unwrap_or(&[]);
+                items.push(item_for(value, found, more));
             }
             None => dropped.push(position),
         }
@@ -60,35 +71,59 @@ pub fn anchor(board: &Board, values: &[Value]) -> Anchored {
     }
 }
 
-/// The first unused run of words that is the value, word for word in normal form.
-fn find(words: &[Word], used: &[bool], value: &Value) -> Option<(usize, usize)> {
+/// Where a value was found, and whether another free run could have been it.
+struct Found {
+    start: usize,
+    end: usize,
+    more: bool,
+}
+
+/// Characters that may end a word without changing what it says: the end of a sentence or a
+/// clause. Anything else at either end (a sign, a unit, a currency) is part of the word.
+const CLOSING: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+
+/// A word as anchoring compares it: in lower case, without closing punctuation at its end.
+fn strict_form(word: &str) -> String {
+    word.trim_end_matches(CLOSING).to_lowercase()
+}
+
+/// The text of a heard word, as the recogniser wrote it.
+fn heard_text(board: &Board, source: Source, index: u32) -> &str {
+    let text = board.sources.get(source);
+    let word = text.and_then(|text| text.words.get(usize::try_from(index).ok()?));
+    word.map_or("", |word| word.as_str())
+}
+
+/// The first unused run of words that is the value, word for word in strict form, and whether a
+/// second free run is the value too.
+fn find(keys: &[String], used: &[bool], value: &Value) -> Option<Found> {
     let wanted: Vec<String> = value
         .text
         .split_whitespace()
-        .map(normal_form)
-        .filter(|w| !w.is_empty())
+        .map(strict_form)
+        .filter(|word| !word.is_empty())
         .collect();
     if wanted.is_empty() {
         return None;
     }
-    let last_start = words.len().checked_sub(wanted.len())?;
-    (0..=last_start)
+    let last_start = keys.len().checked_sub(wanted.len())?;
+    let mut matches = (0..=last_start)
         .map(|start| (start, start.saturating_add(wanted.len())))
-        .find(|(start, end)| {
-            let window = words.get(*start..*end).unwrap_or(&[]);
+        .filter(|(start, end)| {
             let free = used
                 .get(*start..*end)
                 .is_some_and(|taken| taken.iter().all(|t| !t));
-            free && window
-                .iter()
-                .map(|word| word.normal.as_str())
-                .eq(wanted.iter().map(String::as_str))
-        })
+            free && keys.get(*start..*end) == Some(wanted.as_slice())
+        });
+    let (start, end) = matches.next()?;
+    let more = matches.next().is_some();
+    Some(Found { start, end, more })
 }
 
-/// The item for a found value.
-fn item_for(value: &Value, words: &[Word]) -> ProposedItem {
-    let certainty = if value.unsure {
+/// The item for a found value; to confirm when the model was unsure or the value stood in more
+/// than one place.
+fn item_for(value: &Value, words: &[Word], ambiguous: bool) -> ProposedItem {
+    let certainty = if value.unsure || ambiguous {
         Certainty::ToConfirm
     } else {
         Certainty::Certain

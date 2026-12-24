@@ -70,6 +70,14 @@ impl SoundStore {
         self.parts.iter().find(|slot| slot.part == Some(part))
     }
 
+    /// Records whether the host heard a voice in a part it holds.
+    pub fn set_voiced(&mut self, part: PartNo, voiced: bool) {
+        let slot = self.parts.iter_mut().find(|slot| slot.part == Some(part));
+        if let Some(slot) = slot {
+            slot.voiced = voiced;
+        }
+    }
+
     /// The number of slots: the most parts held at once.
     #[must_use]
     pub fn slot_count(&self) -> usize {

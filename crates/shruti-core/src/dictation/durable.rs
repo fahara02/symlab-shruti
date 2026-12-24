@@ -11,8 +11,9 @@ use crate::model::event::{Event, EventKind};
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::Reply;
 use crate::model::settings::Settings;
-use crate::model::words::Source;
+use crate::model::words::{Source, Span};
 use crate::placement::board::Board;
+use crate::placement::sources::WordState;
 
 /// The state rebuilt from events.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,7 +105,8 @@ impl Durable {
             | EventKind::Stopping { .. }
             | EventKind::Finished { .. }
             | EventKind::LeftNotPlaced { .. }
-            | EventKind::Spoken { .. } => self.apply_person(&event.kind)?,
+            | EventKind::Spoken { .. }
+            | EventKind::Corrected { .. } => self.apply_person(&event.kind)?,
         }
         Ok(())
     }
@@ -134,6 +136,7 @@ impl Durable {
             EventKind::Answered { question, reply } => self.apply_answer(*question, reply)?,
             EventKind::LeftNotPlaced { why } => self.left_not_placed = Some(*why),
             EventKind::Spoken { .. } => {}
+            EventKind::Corrected { target, with } => self.apply_correction(*target, *with)?,
             EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
             EventKind::Finished { .. } => self.finished = true,
             EventKind::Started(_) | EventKind::Rebuilt { .. } | EventKind::Phrase(_) => {}
@@ -153,7 +156,44 @@ impl Durable {
         let part = self.board.questions.get(&question).map(|open| open.part);
         let amendment = self.board.answer(question, reply);
         if let (Some(source), Some(part)) = (amendment, part) {
-            let code = self.language_of(part).to_owned();
+            let code = self.language_heard(part);
+            self.mark_decisive(source, &code);
+        }
+        self.owner_revision = self.owner_revision.next();
+        Ok(())
+    }
+
+    /// The language a phrase was heard in: its own, which may differ from the language set for
+    /// its part when the part was heard again in another language.
+    fn language_heard(&self, part: PartNo) -> String {
+        let source = self.board.sources.get(Source::Part(part));
+        match source.map(|text| text.language.as_str()) {
+            Some(code) if !code.is_empty() => code.to_owned(),
+            Some(_) | None => self.language_of(part).to_owned(),
+        }
+    }
+
+    /// Applies a spoken correction: the words of `target` are replaced by an amendment made of
+    /// the heard words `with`, which keeps their place.
+    fn apply_correction(&mut self, target: Span, with: Span) -> Result<(), InternalFault> {
+        let live = self.board.sources.get(target.source).is_some_and(|text| {
+            !text.persons
+                && !target.words.is_empty()
+                && (target.words.start..target.words.end)
+                    .all(|word| text.state(word) == Some(WordState::Live))
+        });
+        ensure(live, "correct-live-words")?;
+        ensure(
+            matches!(with.source, Source::Part(_)),
+            "correct-with-heard-words",
+        )?;
+        let amendment = self.board.correct(target, with);
+        let source = amendment.ok_or(InternalFault {
+            rule: "correct-with-heard-words",
+        })?;
+        let part = self.board.sources.get(source).and_then(|text| text.answers);
+        if let Some(part) = part {
+            let code = self.language_heard(part);
             self.mark_decisive(source, &code);
         }
         self.owner_revision = self.owner_revision.next();

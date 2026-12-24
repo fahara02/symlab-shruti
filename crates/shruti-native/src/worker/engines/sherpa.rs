@@ -41,6 +41,12 @@ const VAD_BUFFER_SECONDS: f32 = 120.0;
 /// The most stretches of speech read from one clip.
 const SPANS_MAX: usize = 4096;
 
+/// The languages a recogniser of `kind` serves when `--languages` is not given: Moonshine hears
+/// English only; a transducer may be any language, so it serves all unless told.
+fn languages_default(kind: &str) -> &'static [&'static str] {
+    if kind == "moonshine" { &["en"] } else { &[] }
+}
+
 /// An offline recogniser of sherpa-onnx.
 pub struct SherpaRecogniser {
     kind: String,
@@ -75,7 +81,7 @@ impl SherpaRecogniser {
             kind: kind.to_owned(),
             recogniser,
             detector,
-            languages: Languages::of(arguments),
+            languages: Languages::or(arguments, languages_default(kind)),
         })
     }
 }
@@ -237,4 +243,17 @@ fn transducer(arguments: &Arguments) -> Result<OfflineTransducerModelConfig, Loa
 fn threads_i32(arguments: &Arguments) -> Result<i32, LoadError> {
     let count = threads(arguments)?;
     i32::try_from(count).map_err(|_| LoadError::Refused("thread count"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: REQ-NATIVE-004
+    #[test]
+    fn moonshine_serves_english_and_a_transducer_every_language_by_default() {
+        assert_eq!(languages_default("moonshine"), &["en"]);
+        assert!(languages_default("transducer").is_empty());
+        assert!(languages_default("nemo-transducer").is_empty());
+    }
 }

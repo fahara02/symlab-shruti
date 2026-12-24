@@ -88,6 +88,7 @@ fn time_per_sound_cut_and_tick_command() {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(32_000),
+            voiced: true,
         };
         let began = Instant::now();
         let step = dictation.step(TimeMs(at), &cut);

@@ -76,6 +76,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(LENGTH as u64),
+            voiced: true,
         }));
         hear_wishes(&steps)
     }
@@ -84,6 +85,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: None,
+            provisional: false,
         };
         self.step(&Command::Result { wish, answer })
     }
@@ -185,6 +187,13 @@ fn heard_words(dictation: &Dictation) -> BTreeMap<Source, Vec<String>> {
                     words.insert(source, split(text.as_str()));
                     amendments += 1;
                 }
+            }
+            EventKind::Corrected { with, .. } => {
+                // A spoken correction copies heard words of its own phrase, never others.
+                let heard = &words[&with.source];
+                let copied = heard[with.words.start as usize..with.words.end as usize].to_vec();
+                words.insert(Source::Amendment(AmendmentNo(amendments)), copied);
+                amendments += 1;
             }
             EventKind::Started(_)
             | EventKind::Rebuilt { .. }

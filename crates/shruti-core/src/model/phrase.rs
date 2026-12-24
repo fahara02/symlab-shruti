@@ -90,6 +90,11 @@ pub enum NotHeardReason {
     AllFailed,
     /// More sound was missing than a part may lack.
     TooManyGaps,
+    /// A voice was heard, but the part was shorter than every recogniser of its language takes:
+    /// something was said here that nobody heard. A short word ("no") can decide a meaning.
+    TooShort,
+    /// A voice was heard, but the recogniser answered with empty text: not understood.
+    EmptyAnswer,
 }
 
 /// A part that was cut and could not be heard.
@@ -210,6 +215,8 @@ impl Encode for NotHeardReason {
             NotHeardReason::NoRecogniser => 1,
             NotHeardReason::AllFailed => 2,
             NotHeardReason::TooManyGaps => 4,
+            NotHeardReason::TooShort => 5,
+            NotHeardReason::EmptyAnswer => 6,
         });
     }
 }
@@ -221,6 +228,8 @@ impl Decode for NotHeardReason {
             1 => Ok(NotHeardReason::NoRecogniser),
             2 => Ok(NotHeardReason::AllFailed),
             4 => Ok(NotHeardReason::TooManyGaps),
+            5 => Ok(NotHeardReason::TooShort),
+            6 => Ok(NotHeardReason::EmptyAnswer),
             _ => Err(DecodeError::BadTag { at }),
         }
     }

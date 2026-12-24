@@ -12,7 +12,9 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core" }
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+# The JSON forms, shared with the server.
+shruti-json = { path = "../shruti-json", version = "0.1.0" }
 # The bridge to JavaScript: exports, strings, typed arrays and thrown errors.
 wasm-bindgen = "=0.2.130"
 # JSON values in and out; written by hand per type, no derives on the core's types.

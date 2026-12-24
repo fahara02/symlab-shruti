@@ -111,17 +111,17 @@ test("typed hearings that differ in a side become a question; the answer settles
     await question.waitFor();
     assert.match(await question.innerText(), /left/);
     assert.match(await question.innerText(), /right/);
-    await hear("comments no crack seen", "comments no crack seen");
-    await slipsIn(page, "comments").first().waitFor();
+    await hear("defects no crack seen", "defects no crack seen");
+    await slipsIn(page, "defects").first().waitFor();
     await shot(page, "typed-question");
     await question.getByRole("button", { name: "right", exact: true }).click();
     await page.locator(".question").waitFor({ state: "detached" });
     await page.waitForFunction(() =>
       document.querySelector('.field[data-field="side"] .slip')?.textContent.includes("right"),
     );
-    assert.match(await slipsIn(page, "comments").first().innerText(), /no crack seen/);
-    // The headings are commands: their words wait in "not placed", none dropped.
-    assert.match(await page.locator("#unplaced").innerText(), /location/);
+    assert.match(await slipsIn(page, "defects").first().innerText(), /no crack seen/);
+    // The headings are instructions: shown as such and counted, never written in a field, none dropped.
+    assert.match(await page.locator("#unplaced .instructions").innerText(), /location/);
     // A phrase models invent over silence is refused from both hearings; the part is reported, not lost.
     await page.fill("#typed-first", "thank you");
     await page.fill("#typed-second", "thank you");
@@ -213,6 +213,31 @@ test("a second hearing by Moonshine: each part is heard twice and compared", { t
     assertNoSoundLeaves(lab.requests, server.origin);
   } catch (error) {
     await diagnose(lab, "moonshine", error);
+  } finally {
+    await lab.close();
+  }
+});
+
+test("a spoken correction fixes the side, and the form says when it is ready to sign", { timeout: 120_000 }, async () => {
+  const lab = await openLab(server.origin);
+  const { page } = lab;
+  try {
+    await choose(page, "layout", "inspection");
+    await choose(page, "source", "typed");
+    const hear = async (text) => {
+      await page.fill("#typed-first", text);
+      await page.fill("#typed-second", text);
+      await page.locator("#typed-say").click();
+    };
+    await hear("side left");
+    await page.waitForFunction(() => document.querySelector('.field[data-field="side"] .slip')?.textContent.includes("left"));
+    await hear("no right");
+    await page.waitForFunction(() => document.querySelector('.field[data-field="side"] .slip')?.textContent.includes("right"));
+    assert.doesNotMatch(await page.locator('.field[data-field="side"]').innerText(), /\bleft\b/);
+    await page.locator("#history-box summary").click();
+    await page.locator("#history li", { hasText: "You corrected “left” to “right”" }).waitFor();
+    await page.locator("#sign-state[data-ready]").waitFor();
+    await shot(page, "spoken-correction");
   } finally {
     await lab.close();
   }

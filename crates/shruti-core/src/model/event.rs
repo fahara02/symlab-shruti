@@ -11,6 +11,7 @@ use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::{Question, Reply};
 use crate::model::settings::Settings;
+use crate::model::words::Span;
 
 /// One numbered event.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +99,15 @@ pub enum EventKind {
         /// The command.
         command: VoiceCommand,
     },
+    /// A spoken correction: the heard words `with`, said in the command's own phrase, stand in
+    /// for the words `target`, which are replaced. The new words keep the place of the old ones,
+    /// as an amendment; the command's phrase is taken out in the same step.
+    Corrected {
+        /// The words replaced: one source, live until now.
+        target: Span,
+        /// The heard words that replace them, in the command's phrase.
+        with: Span,
+    },
     /// Nothing more follows.
     Finished {
         /// Phrases written.
@@ -160,6 +170,10 @@ impl Encode for EventKind {
             EventKind::Finished { phrases, revision } => {
                 out.u64(u64::from(*phrases));
                 revision.encode(out);
+            }
+            EventKind::Corrected { target, with } => {
+                target.encode(out);
+                with.encode(out);
             }
         }
     }
@@ -241,6 +255,10 @@ fn last_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, Dec
             part: PartNo::decode(input)?,
             command: VoiceCommand::decode(input)?,
         },
+        20 => EventKind::Corrected {
+            target: Span::decode(input)?,
+            with: Span::decode(input)?,
+        },
         _ => return Err(DecodeError::BadTag { at }),
     })
 }
@@ -297,6 +315,7 @@ impl EventKind {
             EventKind::Finished { .. } => 17,
             EventKind::LeftNotPlaced { .. } => 18,
             EventKind::Spoken { .. } => 19,
+            EventKind::Corrected { .. } => 20,
         }
     }
 }

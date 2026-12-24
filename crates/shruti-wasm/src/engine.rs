@@ -9,12 +9,10 @@ use shruti_core::{
     TimeMs, Wish, WishId,
 };
 
-use crate::board::board_json;
-use crate::command::read_command;
-use crate::event::event_json;
-use crate::reader::{JsonProblem, parse};
-use crate::settings::{problems_json, read_settings};
-use crate::step::step_json;
+use shruti_json::{
+    JsonProblem, board_json, event_json, parse, problems_json, read_command, read_settings,
+    step_json,
+};
 
 /// The problems of a settings draft given as JSON text, as a JSON array; empty when valid.
 pub fn check_settings(settings: &str) -> Result<String, JsonProblem> {
@@ -98,6 +96,20 @@ impl Engine {
     pub fn board(&self) -> String {
         let focus = &self.dictation.durable().focus;
         board_json(self.dictation.board(), focus).to_string()
+    }
+
+    /// The check before signing as JSON: what still stands between the dictation and its
+    /// signature.
+    #[must_use]
+    pub fn readiness(&self) -> String {
+        shruti_json::readiness_json(&self.dictation.readiness()).to_string()
+    }
+
+    /// The history of the dictation, read from its events, as a JSON array.
+    #[must_use]
+    pub fn history(&self) -> String {
+        let entries = shruti_core::history(self.dictation.events());
+        shruti_json::history_json(&entries).to_string()
     }
 
     /// The JSON array of the events numbered after `after_seq`; 0 gives them all.
@@ -229,7 +241,7 @@ mod tests {
     }
 
     fn read_wish_id(value: &Value) -> WishId {
-        crate::shapes::read_wish_id(value, "id").unwrap()
+        shruti_json::shapes::read_wish_id(value, "id").unwrap()
     }
 
     #[test]

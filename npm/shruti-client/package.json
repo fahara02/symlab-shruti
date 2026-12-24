@@ -1,0 +1,30 @@
+{
+  "name": "@fhr-den/symlab-shruti-client",
+  "version": "0.1.0",
+  "description": "A client of a Symlab Shruti server over WebSocket, server-sent events or long polling, with resume and reconnection handled for you. No dependencies. Not certified, not a medical device.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti-client"
+  },
+  "homepage": "https://github.com/fahara02/symlab-shruti/blob/main/docs/server.md",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": ["index.js", "index.d.ts", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": ["dictation", "speech", "websocket", "server-sent-events", "client"],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

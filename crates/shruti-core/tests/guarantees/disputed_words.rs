@@ -99,6 +99,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(LENGTH as u64),
+            voiced: true,
         }));
         hear_wishes(&steps)
     }
@@ -107,6 +108,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: confidence.map(|value| Permille::new(value).unwrap()),
+            provisional: false,
         };
         self.step(&Command::Result { wish, answer })
     }

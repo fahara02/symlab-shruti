@@ -16,11 +16,47 @@ pub enum Rule {
     Unit,
 }
 
-/// A command spoken as a phrase of its own, by the language's command phrases.
+/// A command spoken as a phrase of its own, by the language's command phrases and patterns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VoiceCommand {
     /// Take out the phrase before, and the command itself, as if neither had been said.
     UndoLast,
+    /// "no, <word>": the last decisive word of the phrase before is replaced by the heard word,
+    /// itself decisive. A pattern (`CommandPattern`), never a fixed phrase.
+    CorrectLast,
+    /// "change <a> to <b>": the last occurrence of the heard words `a` in the recent phrases is
+    /// replaced by the heard words `b`. A pattern with a middle word.
+    Change,
+    /// "next row": the cursor moves to the next row of its group. A fixed phrase.
+    NextRow,
+    /// "go to <name>": the cursor moves to the field the language names so. A pattern.
+    GoTo,
+}
+
+impl VoiceCommand {
+    /// True when the command takes heard words after it and is written as a pattern; false when
+    /// it is a fixed phrase.
+    #[must_use]
+    pub const fn takes_words(self) -> bool {
+        match self {
+            VoiceCommand::CorrectLast | VoiceCommand::Change | VoiceCommand::GoTo => true,
+            VoiceCommand::UndoLast | VoiceCommand::NextRow => false,
+        }
+    }
+}
+
+/// A spoken command with heard words in it, as the host writes it: the phrase starts with
+/// `prefix`, and for `VoiceCommand::Change` holds `middle` between its two runs of words, such as
+/// `("change", "to")` for "change left to right". A phrase is a command only when the whole of it
+/// fits the pattern, with at least one word in every run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandPattern {
+    /// The command.
+    pub command: VoiceCommand,
+    /// The words the phrase starts with, such as "go to".
+    pub prefix: String,
+    /// The words between the two runs of a change, such as "to"; empty for other commands.
+    pub middle: String,
 }
 
 /// A form a placer asks for: a rule for a span of one of its items.
@@ -69,6 +105,10 @@ impl Encode for VoiceCommand {
     fn encode(&self, out: &mut Encoder) {
         out.tag(match self {
             VoiceCommand::UndoLast => 1,
+            VoiceCommand::CorrectLast => 2,
+            VoiceCommand::Change => 3,
+            VoiceCommand::NextRow => 4,
+            VoiceCommand::GoTo => 5,
         });
     }
 }
@@ -78,8 +118,33 @@ impl Decode for VoiceCommand {
         let at = input.position();
         match input.tag()? {
             1 => Ok(VoiceCommand::UndoLast),
+            2 => Ok(VoiceCommand::CorrectLast),
+            3 => Ok(VoiceCommand::Change),
+            4 => Ok(VoiceCommand::NextRow),
+            5 => Ok(VoiceCommand::GoTo),
             _ => Err(DecodeError::BadTag { at }),
         }
+    }
+}
+
+impl Encode for CommandPattern {
+    fn encode(&self, out: &mut Encoder) {
+        self.command.encode(out);
+        out.text(&self.prefix);
+        out.text(&self.middle);
+    }
+}
+
+impl Decode for CommandPattern {
+    fn decode(input: &mut Decoder<'_>) -> Result<CommandPattern, DecodeError> {
+        let command = VoiceCommand::decode(input)?;
+        let prefix = input.text()?;
+        let middle = input.text()?;
+        Ok(CommandPattern {
+            command,
+            prefix,
+            middle,
+        })
     }
 }
 

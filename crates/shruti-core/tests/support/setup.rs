@@ -25,7 +25,7 @@ pub fn draft() -> SettingsDraft {
         FieldDraft {
             id: "rows".to_owned(),
             fields: vec![FieldDraft::plain("name"), FieldDraft::plain("amount")],
-            holds_alone: false,
+            ..FieldDraft::default()
         },
         FieldDraft::alone("side"),
     ];
@@ -87,6 +87,7 @@ pub fn speak(
         part: PartNo(part),
         part_start: SampleOffset(start),
         length: Samples(length as u64),
+        voiced: true,
     };
     steps.push(dictation.step(TimeMs(at), &cut));
     steps
@@ -121,6 +122,7 @@ pub fn heard(dictation: &mut Dictation, at: u64, wish: WishId, text: &str) -> St
     let answer = WishAnswer::Heard {
         text: Spoken::new(text.to_owned()),
         confidence: None,
+        provisional: false,
     };
     dictation.step(TimeMs(at), &Command::Result { wish, answer })
 }

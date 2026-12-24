@@ -30,11 +30,19 @@ function placerBoard(board) {
 
 const wishKey = (id) => `${id.epoch}:${id.number}`;
 
+/** The answer to a hear or live wish: with word times when the hearing gave them. */
+function answerOf(wish, heard) {
+  const { text, times } = typeof heard === "string" ? { text: heard } : heard;
+  if (wish.kind !== "hear") return { kind: "live", text };
+  return times ? { kind: "heardTimed", text, times } : { kind: "heard", text };
+}
+
 export class Host {
   /**
    * @param {object} settings from `settingsFor`
    * @param {object} layout the layout, for the placer
-   * @param {{hear(name, wish, pcm): Promise<string>, live(wish, pcm): Promise<string>}} ears
+   * @param {{hear(name, wish, pcm): Promise<string | {text: string, times?: object[]}>, live(wish, pcm): Promise<string>}} ears
+   *   a hearing may give word times, `[{ startMs, endMs }]` one per word, from the start of the part
    * @param {(step: object, cause: string) => void} onStep every step, with what caused it
    */
   constructor(settings, layout, ears, onStep) {
@@ -84,6 +92,16 @@ export class Host {
     return this.dictation.board();
   }
 
+  /** What still stands between the dictation and a signature. */
+  readiness() {
+    return this.dictation.readiness();
+  }
+
+  /** The events read as a history a person can follow. */
+  history() {
+    return this.dictation.history();
+  }
+
   #take(step, cause) {
     if (step.events.some((event) => event.kind === "finished")) this.finished = true;
     this.onStep(step, cause);
@@ -123,7 +141,7 @@ export class Host {
     const name = this.settings.recognisers[wish.recogniser ?? 0]?.name;
     const asked = wish.kind === "hear" ? this.ears.hear(name, wish, pcm) : this.ears.live(wish, pcm);
     asked.then(
-      (text) => this.#answer(wish, wish.kind === "hear" ? { kind: "heard", text } : { kind: "live", text }),
+      (heard) => this.#answer(wish, answerOf(wish, heard)),
       () => this.#answer(wish, { kind: "failed", why: "error" }),
     );
   }

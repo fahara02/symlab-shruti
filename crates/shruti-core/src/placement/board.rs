@@ -7,7 +7,7 @@ use crate::base::spoken::Spoken;
 use crate::base::units::{ItemId, PartNo, QuestionId};
 use crate::model::item::{Change, Owner};
 use crate::model::question::{Question, Reply};
-use crate::model::words::{Source, WordRange};
+use crate::model::words::{Source, Span, WordRange};
 use crate::placement::items::Items;
 use crate::placement::sources::{SourceText, Sources, WordState};
 
@@ -107,6 +107,26 @@ impl Board {
         if let Some(text) = self.sources.get_mut(Source::Part(question.part)) {
             text.set_state(question.words, WordState::Replaced);
         }
+        Some(self.sources.amend(replacement))
+    }
+
+    /// Replaces the words of `target` by the heard words of `with`, as an amendment that keeps
+    /// their place: in their phrase, or where the amendment they belong to stands. Returns the
+    /// amendment; `None` when either span points at nothing.
+    pub fn correct(&mut self, target: Span, with: Span) -> Option<Source> {
+        let text = self.sources.text_of(&[with])?;
+        let doubtful = self.sources.get(with.source)?.doubtful;
+        let (part, at) = match target.source {
+            Source::Part(part) => (part, target.words),
+            Source::Amendment(_) => {
+                let amendment = self.sources.get(target.source)?;
+                (amendment.answers?, amendment.replaces?)
+            }
+        };
+        let replacement = SourceText::new(&Spoken::new(text), doubtful, false).answering(part, at);
+        self.sources
+            .get_mut(target.source)?
+            .set_state(target.words, WordState::Replaced);
         Some(self.sources.amend(replacement))
     }
 

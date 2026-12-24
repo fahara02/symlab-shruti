@@ -302,4 +302,59 @@ mod file {
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         std::fs::remove_dir_all(&folder).unwrap();
     }
+
+    // covers: REQ-SERVER-022
+    #[test]
+    fn a_record_torn_by_a_crash_is_cut_off_and_later_records_survive_the_next_crash() {
+        use std::io::Write as _;
+        let folder = folder("torn");
+        let clock = shruti_hear::FakeClock::at(shruti_core::TimeMs(1_000));
+        let start = |clock: &shruti_hear::FakeClock| {
+            let journal = Box::new(FileJournal::open(&folder).unwrap());
+            let fixture =
+                Fixture::with_journal(hub_settings(), journal, clock.clone(), MemoryJournal::new())
+                    .unwrap();
+            allow_all(&fixture);
+            fixture
+        };
+        let first = start(&clock);
+        let speaker = open(&first);
+        let id = speaker.dictation().clone();
+        say(&speaker, 0).unwrap();
+        let had = last_seq(&speaker.pull_all());
+        std::mem::forget(speaker);
+        drop(first);
+        // The crash cut the next record short: its length and part of its checksum.
+        let file = folder.join(format!("{}.journal", id.as_str()));
+        let mut torn = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        torn.write_all(&[200, 0, 0, 0, 1, 2, 3]).unwrap();
+        drop(torn);
+        let second = start(&clock);
+        assert_eq!(second.recovery.rebuilt, vec![id.clone()]);
+        let speaker = attach(&second, &id, Role::Speaker, had).unwrap();
+        assert_eq!(say(&speaker, 1), Ok((Answer::Taken, Answer::Taken)));
+        let latest = last_seq(&speaker.pull_all());
+        assert!(latest > had);
+        std::mem::forget(speaker);
+        drop(second);
+        let third = start(&clock);
+        assert_eq!(third.recovery.rebuilt, vec![id.clone()], "nothing deleted");
+        assert!(third.recovery.broken.is_empty());
+        let viewer = attach(&third, &id, Role::Viewer, 0).unwrap();
+        let messages = viewer.pull_all();
+        let snapshot_latest = messages.iter().find_map(|message| match message {
+            ServerMessage::Snapshot { latest, .. } => Some(latest.0),
+            _ => None,
+        });
+        assert!(
+            last_seq(&messages).max(snapshot_latest.unwrap_or(0)) >= latest,
+            "nothing lost"
+        );
+        drop(viewer);
+        drop(third);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

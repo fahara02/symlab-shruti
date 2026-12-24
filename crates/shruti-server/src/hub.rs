@@ -5,10 +5,12 @@
 //! its journal still holds. Everything outside is injected through [`HubParts`].
 //!
 //! Locks: the registry of dictations may be held while a dictation's own lock is taken, never
-//! the other way round; the journal's lock is taken last and alone.
+//! the other way round; the journal's lock is taken last and alone. The registry is never held
+//! while a journal is written (a dictation starts outside it), and the ticker never waits for a
+//! dictation that is busy hearing: it skips it, and the next round catches it up.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use shruti_core::{Seq, Settings, TimeMs};
 use shruti_hear::{Driver, World};
@@ -17,6 +19,7 @@ use crate::clock::{DriverClock, SharedClock, WallClock};
 use crate::id::{DictationId, IdSource};
 use crate::journal::{Journal, MemoryJournal};
 use crate::message::{CloseReason, Hello, Refusal};
+use crate::observe::{Observe, Unobserved};
 use crate::recovery::{Recovery, recover};
 use crate::role::{Ask, Authorise, Caller, DenyAll, Role};
 use crate::room::{self, Attached, Context, Joining, Room};
@@ -31,6 +34,14 @@ use crate::settings::{Description, HubSettings};
 pub trait Worlds: Send + Sync {
     /// The world for a dictation with these settings.
     fn make(&self, settings: &Settings) -> World;
+
+    /// The world for this dictation, when it opens or is rebuilt: a host whose recognisers send
+    /// the dictation's id (an HTTP recogniser's `Idempotency-Key`) gives it to them here. The
+    /// default is [`Worlds::make`].
+    fn make_for(&self, dictation: &DictationId, settings: &Settings) -> World {
+        let _same_for_every_dictation = dictation;
+        self.make(settings)
+    }
 }
 
 /// Everything a hub is made of.
@@ -47,12 +58,14 @@ pub struct HubParts {
     pub clock: SharedClock,
     /// Who may do what.
     pub authorise: Arc<dyn Authorise>,
+    /// Who watches, for monitoring.
+    pub observe: Arc<dyn Observe>,
 }
 
 impl HubParts {
-    /// Parts with a journal in memory, the wall clock and [`DenyAll`]: nobody may attach until
-    /// the host sets `authorise`, and nothing is written to disk unless the host chooses a file
-    /// journal.
+    /// Parts with a journal in memory, the wall clock, no watcher and [`DenyAll`]: nobody may
+    /// attach until the host sets `authorise`, and nothing is written to disk unless the host
+    /// chooses a file journal.
     #[must_use]
     pub fn new(settings: HubSettings, worlds: Box<dyn Worlds>, ids: Box<dyn IdSource>) -> Self {
         HubParts {
@@ -62,6 +75,7 @@ impl HubParts {
             journal: Box::new(MemoryJournal::new()),
             clock: Arc::new(WallClock::new()),
             authorise: Arc::new(DenyAll),
+            observe: Arc::new(Unobserved),
         }
     }
 }
@@ -72,6 +86,8 @@ pub(crate) struct Entry {
     pub(crate) room: Arc<Mutex<Room>>,
     /// Its `kept_sound_ms_max`.
     pub(crate) sound_ms: u64,
+    /// The principal that opened it; `None` for one rebuilt from the journal.
+    pub(crate) owner: Option<String>,
 }
 
 /// What every session and the hub share. Recognisers, placer and clock are `Send`, so the hub
@@ -81,10 +97,56 @@ pub(crate) struct Shared {
     pub(crate) journal: Mutex<Box<dyn Journal>>,
     pub(crate) clock: SharedClock,
     pub(crate) authorise: Arc<dyn Authorise>,
+    pub(crate) observe: Arc<dyn Observe>,
     pub(crate) worlds: Box<dyn Worlds>,
     pub(crate) ids: Mutex<Box<dyn IdSource>>,
     pub(crate) settings: HubSettings,
+    /// Live sessions of each principal.
+    pub(crate) sessions_by_principal: Mutex<BTreeMap<String, u64>>,
 }
+
+/// One session counted against its principal's `sessions_per_principal_max`; dropping it gives
+/// the slot back.
+pub(crate) struct SessionSlot {
+    /// The hub.
+    pub(crate) shared: Arc<Shared>,
+    principal: String,
+}
+
+impl SessionSlot {
+    /// Takes a slot for the principal, or refuses when it has all its sessions already.
+    fn take(shared: &Arc<Shared>, principal: &str) -> Result<SessionSlot, Refusal> {
+        let mut counts = lock(&shared.sessions_by_principal);
+        let count = counts.entry(principal.to_owned()).or_insert(0);
+        if *count >= shared.settings.sessions_per_principal_max {
+            return Err(Refusal::OverLimit {
+                limit: "sessions_per_principal_max",
+            });
+        }
+        *count = count.saturating_add(1);
+        Ok(SessionSlot {
+            shared: Arc::clone(shared),
+            principal: principal.to_owned(),
+        })
+    }
+}
+
+impl Drop for SessionSlot {
+    fn drop(&mut self) {
+        let mut counts = lock(&self.shared.sessions_by_principal);
+        let left = counts
+            .get(&self.principal)
+            .map_or(0, |count| count.saturating_sub(1));
+        if left == 0 {
+            let _gone = counts.remove(&self.principal);
+        } else {
+            let _old = counts.insert(self.principal.clone(), left);
+        }
+    }
+}
+
+/// How soon a dictation that was busy when the ticker looked is looked at again, in ms.
+pub const BUSY_RETRY_MS: u64 = 50;
 
 /// How many new ids are tried before opening is refused: a collision of random ids is not
 /// expected even once.
@@ -113,9 +175,11 @@ impl Hub {
             journal: Mutex::new(parts.journal),
             clock: parts.clock,
             authorise: parts.authorise,
+            observe: parts.observe,
             worlds: parts.worlds,
             ids: Mutex::new(parts.ids),
             settings: parts.settings,
+            sessions_by_principal: Mutex::new(BTreeMap::new()),
         });
         let recovery = recover(&shared);
         Ok((Hub { shared }, recovery))
@@ -151,36 +215,61 @@ impl Hub {
     /// Not allowed, an unknown profile, a limit reached, no id, or a journal that failed.
     pub fn open(&self, caller: &Caller, profile: &str, role: Role) -> Result<Session, Refusal> {
         let shared = &self.shared;
-        if !shared
-            .authorise
-            .allows(caller, &Ask::Open { profile, role })
+        if !self.may_delegate(caller)
+            || !shared
+                .authorise
+                .allows(caller, &Ask::Open { profile, role })
         {
             return Err(Refusal::NotAllowed);
         }
         let found = shared.settings.profiles.get(profile);
         let settings = found.ok_or(Refusal::UnknownProfile)?.settings().clone();
         let sound_ms = settings.limits().kept_sound_ms_max;
-        let mut registry = lock(&shared.registry);
-        check_totals(&registry, sound_ms, &shared.settings)?;
-        let id = self.new_id(&registry)?;
+        let slot = SessionSlot::take(shared, &caller.principal)?;
+        let id = {
+            let registry = lock(&shared.registry);
+            check_totals(&registry, sound_ms, &shared.settings, &caller.principal)?;
+            self.new_id(&registry)?
+        };
         let joining = Joining {
             caller,
             role,
             received: Seq(0),
         };
+        // Started outside the registry: its first records are synced to the journal.
         let (room, attached) = self.start_room(&id, settings, joining)?;
         let room = Arc::new(Mutex::new(room));
         let entry = Entry {
             room: Arc::clone(&room),
             sound_ms,
+            owner: Some(caller.principal.clone()),
         };
+        self.register(&id, entry)?;
+        Ok(Session::new(slot, room, attached, (caller, role, id)))
+    }
+
+    /// Puts a started dictation into the registry, checking the totals again (another may have
+    /// opened meanwhile); a refusal ends it and deletes its journal.
+    fn register(&self, id: &DictationId, entry: Entry) -> Result<(), Refusal> {
+        let shared = &self.shared;
+        let mut registry = lock(&shared.registry);
+        let owner = entry.owner.as_deref().unwrap_or_default();
+        let fits =
+            check_totals(&registry, entry.sound_ms, &shared.settings, owner).and_then(|()| {
+                if registry.contains_key(id) {
+                    Err(Refusal::NoId)
+                } else {
+                    Ok(())
+                }
+            });
+        if let Err(refusal) = fits {
+            drop(registry);
+            room::lock(&entry.room).end(CloseReason::Left);
+            shared.forget_journal(id);
+            return Err(refusal);
+        }
         let _none = registry.insert(id.clone(), entry);
-        Ok(Session::new(
-            Arc::clone(shared),
-            room,
-            attached,
-            (caller, role, id),
-        ))
+        Ok(())
     }
 
     /// Starts a dictation and attaches its first client; a failure deletes what was journalled.
@@ -192,7 +281,7 @@ impl Hub {
     ) -> Result<(Room, Attached), Refusal> {
         let shared = &self.shared;
         let context = shared.context(shared.clock.now());
-        let world = shared.world_for(&settings);
+        let world = shared.world_for(id, &settings);
         let (driver, first) = Driver::start(settings, world);
         let started = Room::new(id.clone(), driver, first, &context).and_then(|mut room| {
             let attached = room.attach(joining, &context)?;
@@ -205,12 +294,14 @@ impl Hub {
     fn attach(&self, dictation: &DictationId, joining: Joining<'_>) -> Result<Session, Refusal> {
         let shared = &self.shared;
         let role = joining.role;
-        if !shared
-            .authorise
-            .allows(joining.caller, &Ask::Attach { dictation, role })
+        if !self.may_delegate(joining.caller)
+            || !shared
+                .authorise
+                .allows(joining.caller, &Ask::Attach { dictation, role })
         {
             return Err(Refusal::NotAllowed);
         }
+        let slot = SessionSlot::take(shared, &joining.caller.principal)?;
         let room = lock(&shared.registry)
             .get(dictation)
             .map(|entry| Arc::clone(&entry.room))
@@ -218,19 +309,23 @@ impl Hub {
         let context = shared.context(shared.clock.now());
         let attached = room::lock(&room).attach(joining, &context)?;
         let parts = (joining.caller, role, dictation.clone());
-        Ok(Session::new(Arc::clone(shared), room, attached, parts))
+        Ok(Session::new(slot, room, attached, parts))
     }
 
     /// Sends due ticks to every dictation, and ends those that had no client for too long or
-    /// whose journal failed; their journals are deleted.
+    /// whose journal failed; their journals are deleted. A dictation busy now (a recogniser
+    /// hears one of its parts) is skipped, so it never holds up the others: the next tick
+    /// catches it up.
     pub fn tick(&self) {
         let shared = &self.shared;
         let now = shared.clock.now();
         let context = shared.context(now);
         let resume_ms = shared.settings.resume_ms();
         let mut gone = Vec::new();
-        for (id, room) in self.rooms() {
-            let mut room = room::lock(&room);
+        for (id, entry) in self.rooms() {
+            let Some(mut room) = try_lock(&entry) else {
+                continue;
+            };
             room.tick(&context);
             let expired = room
                 .expires_at(resume_ms)
@@ -249,14 +344,19 @@ impl Hub {
         }
     }
 
-    /// The next moment [`Hub::tick`] has work: a dictation's deadline or an expiry.
+    /// The next moment [`Hub::tick`] has work: a dictation's deadline or an expiry. A dictation
+    /// busy now counts as due [`BUSY_RETRY_MS`] from now, so it is looked at again soon without
+    /// waiting for it here.
     #[must_use]
     pub fn next_deadline(&self) -> Option<TimeMs> {
         let resume_ms = self.shared.settings.resume_ms();
+        let soon = TimeMs(self.shared.clock.now().0.saturating_add(BUSY_RETRY_MS));
         self.rooms()
             .iter()
-            .filter_map(|(_id, room)| {
-                let room = room::lock(room);
+            .filter_map(|(_id, entry)| {
+                let Some(room) = try_lock(entry) else {
+                    return Some(soon);
+                };
                 [room.next_deadline(), room.expires_at(resume_ms)]
                     .into_iter()
                     .flatten()
@@ -265,7 +365,20 @@ impl Hub {
             .min()
     }
 
-    /// Ends every session of this caller in a dictation: the host withdrew the right.
+    /// Whether the caller may act for the person it names; true when it names none.
+    fn may_delegate(&self, caller: &Caller) -> bool {
+        caller.on_behalf_of.as_deref().is_none_or(|person| {
+            self.shared.authorise.allows(
+                caller,
+                &Ask::Delegate {
+                    on_behalf_of: person,
+                },
+            )
+        })
+    }
+
+    /// Ends every session of this caller in a dictation, matched by either name (a service, or
+    /// the person it acts for): the host withdrew the right.
     pub fn revoke(&self, principal: &str, dictation: &DictationId) {
         let room = lock(&self.shared.registry)
             .get(dictation)
@@ -325,12 +438,13 @@ impl Shared {
             journal: &self.journal,
             now,
             settings: &self.settings,
+            observe: &self.observe,
         }
     }
 
     /// The host's world for a dictation, on the hub's clock.
-    pub(crate) fn world_for(&self, settings: &Settings) -> World {
-        let mut world = self.worlds.make(settings);
+    pub(crate) fn world_for(&self, dictation: &DictationId, settings: &Settings) -> World {
+        let mut world = self.worlds.make_for(dictation, settings);
         world.clock = Box::new(DriverClock(Arc::clone(&self.clock)));
         world
     }
@@ -343,16 +457,26 @@ impl Shared {
     }
 }
 
-/// Refuses a dictation over the hub's totals.
+/// Refuses a dictation over the hub's totals or over its opener's own.
 fn check_totals(
     registry: &BTreeMap<DictationId, Entry>,
     sound_ms: u64,
     settings: &HubSettings,
+    owner: &str,
 ) -> Result<(), Refusal> {
     let count = u64::try_from(registry.len()).unwrap_or(u64::MAX);
     if count >= settings.dictations_max {
         return Err(Refusal::OverLimit {
             limit: "dictations_max",
+        });
+    }
+    let owned = registry
+        .values()
+        .filter(|entry| entry.owner.as_deref() == Some(owner))
+        .count();
+    if u64::try_from(owned).unwrap_or(u64::MAX) >= settings.dictations_per_principal_max {
+        return Err(Refusal::OverLimit {
+            limit: "dictations_per_principal_max",
         });
     }
     let reserved = registry
@@ -364,6 +488,16 @@ fn check_totals(
         });
     }
     Ok(())
+}
+
+/// A dictation's lock if it is free now; `None` while a call holds it. A poisoned lock is taken
+/// as it is, as [`room::lock`] does.
+fn try_lock(room: &Mutex<Room>) -> Option<MutexGuard<'_, Room>> {
+    match room.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
 }
 
 /// Locks shared state. Every change under these locks is one call on a map or a journal, so a

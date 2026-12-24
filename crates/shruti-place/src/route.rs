@@ -1,7 +1,7 @@
 //! The rules that send each sentence to a field, without a model. In order:
 //! 1. A cursor set to "only here" takes everything.
 //! 2. A sentence that is nothing but a field's heading, as titled or by another name, makes that
-//!    field the current one; its own words are shown as not placed, since a heading is a command.
+//!    field the current one; its own words are shown as an instruction, never written in a field.
 //! 3. While a heading is current, sentences go to its field.
 //! 4. Otherwise a sentence goes to the field whose terms it holds most often; a tie goes to the
 //!    field that stands first on the page.
@@ -48,7 +48,7 @@ pub fn route<'a>(sentences: &[&'a [Word]], context: RouteContext<'_>) -> Vec<Rou
             current = Some(field);
             routed.push(Routed {
                 words: sentence,
-                place: Place::NotPlaced,
+                place: Place::Instruction,
                 certainty: Certainty::Certain,
             });
             continue;

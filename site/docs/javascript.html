@@ -15,6 +15,7 @@
         <a href="tutorial.html">Tutorial</a>
         <a href="guide.html">Guide</a>
         <a href="javascript.html" aria-current="page">JavaScript</a>
+        <a href="native.html">Local models</a>
         <a href="faq.html">FAQ</a>
         <a href="index.html">All documents</a>
         <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
@@ -35,6 +36,8 @@
           <li><a href="#steps">Steps</a></li>
           <li><a href="#events">Events</a></li>
           <li><a href="#the-board">The board</a></li>
+          <li><a href="#ready-to-sign">Ready to sign</a></li>
+          <li><a href="#history">History</a></li>
           <li><a href="#a-whole-dictation">A whole dictation</a></li>
           <li><a href="#building-and-testing">Building and testing</a></li>
         </ol>
@@ -85,7 +88,8 @@ A bundler must copy <code>pkg/shruti_wasm_bg.wasm</code> next to the code, as it
 never collide with <code>kind</code>, <code>seq</code> or <code>at</code>. Wishes and commands carry their fields beside <code>kind</code>.</li>
 <li><strong>Numbers</strong> are whole numbers from 0 to <code>Number.MAX_SAFE_INTEGER</code> (2^53 − 1). A larger or negative one, or a
 fraction, is refused on the way in. Units are as in Rust: moments and durations in milliseconds, sound in samples,
-confidence and shares in thousandths (0 to 1000).</li>
+confidence and shares in thousandths (0 to 1000). The one exception is a <code>hear</code> wish's <code>requestKey</code>, a 64-bit
+number that comes as decimal text.</li>
 <li><strong>Absent values</strong> are <code>null</code> on the way out. On the way in a key that may be absent may be left out or be <code>null</code>.</li>
 <li><strong>Unknown keys are refused</strong> on the way in, so a misspelt key is reported, not ignored.</li>
 <li><strong>Sound</strong> is never inside JSON on the way out. A <code>hear</code> or <code>readLive</code> wish says how many <code>samples</code> it has; its sound
@@ -104,8 +108,10 @@ alphabetical order.</li>
 <tr><td><code>dictation.step(nowMs, command)</code></td><td><code>Step</code></td><td>Takes one command.</td></tr>
 <tr><td><code>dictation.sound(nowMs, part, partStart, offset, pcm)</code></td><td><code>Step</code></td><td>The same as a <code>sound</code> command, without JSON: <code>pcm</code> is an <code>Int16Array</code>.</td></tr>
 <tr><td><code>dictation.wishSound(id)</code></td><td><code>Int16Array | undefined</code></td><td>The sound of an awaited <code>hear</code> or <code>readLive</code> wish. It is kept until the wish is answered (answer <code>taken</code> or <code>alreadyHad</code>), forgotten (a <code>forget</code> wish) or the dictation is finished; then <code>undefined</code>.</td></tr>
-<tr><td><code>dictation.board()</code></td><td><code>Board</code></td><td>Items, open questions, every live word in spoken order, and the focus.</td></tr>
+<tr><td><code>dictation.board()</code></td><td><code>Board</code></td><td>Items, open questions, every live word in spoken order, the words left out, and the focus.</td></tr>
 <tr><td><code>dictation.events(afterSeq = 0)</code></td><td><code>Event[]</code></td><td>The events numbered after <code>afterSeq</code>, to send again after a lost connection.</td></tr>
+<tr><td><code>dictation.readiness()</code></td><td><code>Readiness</code></td><td>What still stands between the dictation and its signature (see <a href="#ready-to-sign">Ready to sign</a>). Changes nothing.</td></tr>
+<tr><td><code>dictation.history()</code></td><td><code>HistoryEntry[]</code></td><td>The events read as a history a person can follow (see <a href="#history">History</a>).</td></tr>
 <tr><td><code>dictation.free()</code></td><td></td><td>Gives the memory back. A later call throws; a second <code>free()</code> does nothing.</td></tr>
 </tbody>
 </table></div>
@@ -138,16 +144,30 @@ recogniser is in <code>step.failures</code>. Nothing the core says is thrown.</l
 <tr><td><code>liveWords</code></td><td>boolean</td><td>true</td><td>Live words are read while a part is spoken.</td></tr>
 <tr><td><code>placement</code></td><td>boolean</td><td>true</td><td>Placements are asked for after phrases and changes.</td></tr>
 <tr><td><code>lowConfidencePermille</code></td><td>number</td><td>core default</td><td>Confidence below which a phrase is low.</td></tr>
+<tr><td><code>thirdHearing</code></td><td>boolean</td><td>false</td><td>Two hearings that differ in a decisive word are put to a third recogniser of the language, within the part's budget, before the person is asked; the question then names the option two of three agree on.</td></tr>
+<tr><td><code>switchLanguageByScript</code></td><td>boolean</td><td>false</td><td>An answer refused for its script whose letters fit another language has the part heard again in that language, once per part.</td></tr>
 </tbody>
 </table></div>
 <p><code>LanguageDraft</code>: <code>{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, equivalents? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
 <code>&quot;greek&quot;</code>, <code>&quot;han&quot;</code>, <code>&quot;other&quot;</code>. <code>digitsAreDecisive</code> is <code>true</code> and <code>foreignSharePermille</code> the core's default when left
 out. <code>phantoms</code> are phrases recognisers write over silence; <code>numberWords</code> (<code>[{ word: &quot;eighteen&quot;, value: 18 }]</code>),
 <code>numberJoiners</code> (<code>[&quot;and&quot;]</code>) and <code>units</code> (<code>[{ word: &quot;millimetres&quot;, written: &quot;mm&quot; }]</code>) serve the <code>number</code> and <code>unit</code>
-rules; <code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>).</p>
-<p><code>RecogniserDraft</code>: <code>{ name, languages?, answerBudgetMs?, fallback? }</code>. <code>languages</code> empty or left out: all.</p>
-<p><code>FieldDraft</code>: <code>{ id, fields?, holdsAlone? }</code>. A field with <code>fields</code> is a group whose fields repeat in rows.</p>
+rules, with <code>decimalPoints</code> (<code>[&quot;point&quot;]</code>) starting the decimal part of a number; <code>commands</code>
+(<code>[{ phrase: &quot;scratch that&quot;, command: &quot;undoLast&quot; }, { phrase: &quot;next row&quot;, command: &quot;nextRow&quot; }]</code>) are phrases that
+are commands when said on their own; <code>patterns</code> are commands with heard words in them, <code>{ command, prefix, middle? }</code>:
+<code>{ command: &quot;correctLast&quot;, prefix: &quot;no&quot; }</code> (&quot;no, left&quot;: the last decisive word of the phrase before becomes the heard
+decisive word), <code>{ command: &quot;change&quot;, prefix: &quot;change&quot;, middle: &quot;to&quot; }</code> (&quot;change left to right&quot;: the last
+occurrence of the heard words in the recent phrases) and <code>{ command: &quot;goTo&quot;, prefix: &quot;go to&quot; }</code> (&quot;go to comments&quot;:
+the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
+<code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>).</p>
+<p><code>RecogniserDraft</code>: <code>{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }</code>. <code>languages</code> empty or left out: all.
+<code>shortestMs</code> (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
+next recogniser that takes it, and when none does, it is not heard (see <code>cut</code> and <code>notHeard</code>).</p>
+<p><code>FieldDraft</code>: <code>{ id, fields?, holdsAlone?, words?, names? }</code>. A field with <code>fields</code> is a group whose fields repeat in
+rows. <code>words</code> go with every hearing while the cursor stands in the field (those written in the part's language's
+scripts, within the word list's limit); <code>names</code> (<code>[{ language: &quot;en&quot;, name: &quot;comments&quot; }]</code>) are what the person calls
+the field, for &quot;go to &lt;name&gt;&quot;.</p>
 <p><code>LimitsDraft</code> keys (all numbers): <code>keptSoundMsMax</code>, <code>partMsMax</code>, <code>partBudgetMs</code>, <code>partWaitMs</code>, <code>liveFirstMs</code>,
 <code>liveEveryMs</code>, <code>liveBudgetMs</code>, <code>placeBudgetMs</code>, <code>openPartsMax</code>, <code>parallelHearingsMax</code>, <code>partsMax</code>, <code>answerCharsMax</code>,
 <code>wordsPerSecondMax</code>, <code>wordsExtraMax</code>, <code>partWordsMax</code>, <code>repeatsMax</code>, <code>itemsMax</code>, <code>itemSpansMax</code>, <code>questionsMax</code>,
@@ -177,7 +197,7 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <tr><td><code>Source</code></td><td><code>{ kind: &quot;part&quot;, part }</code> or <code>{ kind: &quot;amendment&quot;, amendment }</code></td></tr>
 <tr><td><code>WordRange</code></td><td><code>{ start, end }</code>: words from <code>start</code> up to, not including, <code>end</code></td></tr>
 <tr><td><code>Span</code></td><td><code>{ source, words }</code></td></tr>
-<tr><td><code>Place</code></td><td><code>{ kind: &quot;field&quot;, field, row }</code> or <code>{ kind: &quot;notPlaced&quot; }</code>. <code>row</code> is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0).</td></tr>
+<tr><td><code>Place</code></td><td><code>{ kind: &quot;field&quot;, field, row }</code>, <code>{ kind: &quot;notPlaced&quot; }</code>, or <code>{ kind: &quot;instruction&quot; }</code> for words said to steer the dictation, such as a spoken heading. <code>row</code> is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0).</td></tr>
 <tr><td><code>Certainty</code></td><td><code>&quot;certain&quot;</code> or <code>&quot;toConfirm&quot;</code></td></tr>
 <tr><td><code>Rule</code></td><td><code>&quot;number&quot;</code> (spoken numbers as digits) or <code>&quot;unit&quot;</code> (a unit word as the language writes it)</td></tr>
 <tr><td><code>Reply</code></td><td><code>{ kind: &quot;choose&quot;, option }</code>, <code>{ kind: &quot;typed&quot;, text }</code> or <code>{ kind: &quot;dismiss&quot; }</code>. Option 0 keeps the words as first heard.</td></tr>
@@ -189,7 +209,7 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <thead><tr><th><code>kind</code></th><th>Other keys</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>sound</code></td><td><code>part</code>, <code>partStart</code>, <code>offset</code>, <code>pcm</code> (array of samples −32768 to 32767)</td><td>Sound of a part. Prefer <code>dictation.sound</code>.</td></tr>
-<tr><td><code>cut</code></td><td><code>part</code>, <code>partStart</code>, <code>length</code></td><td>The part is complete with <code>length</code> samples.</td></tr>
+<tr><td><code>cut</code></td><td><code>part</code>, <code>partStart</code>, <code>length</code>, <code>voiced?</code></td><td>The part is complete with <code>length</code> samples. <code>voiced</code> (default <code>true</code>, the safe side) says whether the host's speech detector heard a voice in it: a part too short for every recogniser, or answered with empty text, is then not heard (<code>tooShort</code>, <code>emptyAnswer</code>) and must be looked at; with <code>voiced: false</code> it is silence and ends quietly. A short &quot;no&quot; can decide a meaning, so leave <code>voiced</code> out when unsure. Written back only when <code>false</code>.</td></tr>
 <tr><td><code>discard</code></td><td><code>part</code></td><td>The part was no speech.</td></tr>
 <tr><td><code>pause</code></td><td></td><td>Sound is refused until <code>unpause</code>.</td></tr>
 <tr><td><code>unpause</code></td><td></td><td></td></tr>
@@ -207,7 +227,8 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <div class="table"><table>
 <thead><tr><th><code>kind</code></th><th>Other keys</th><th>Answers</th></tr></thead>
 <tbody>
-<tr><td><code>heard</code></td><td><code>text</code>, <code>confidence?</code> (0 to 1000 or <code>null</code>)</td><td><code>hear</code></td></tr>
+<tr><td><code>heard</code></td><td><code>text</code>, <code>confidence?</code> (0 to 1000 or <code>null</code>), <code>provisional?</code> (default <code>false</code>)</td><td><code>hear</code>. Empty text (or only spaces) means the recogniser heard nothing: the part ends at once and no other recogniser is asked. <code>provisional: true</code> shows the words &quot;to confirm&quot;, as a fallback's are; written back only when <code>true</code>.</td></tr>
+<tr><td><code>heardTimed</code></td><td><code>text</code>, <code>confidence?</code>, <code>times</code>: <code>[{ startMs, endMs }]</code>, one per word, from the start of the part's sound, <code>provisional?</code></td><td><code>hear</code></td></tr>
 <tr><td><code>live</code></td><td><code>text</code></td><td><code>readLive</code></td></tr>
 <tr><td><code>placed</code></td><td><code>items</code>: <code>[{ keep?, place, certainty?, spans }]</code>, <code>forms?</code>: <code>[{ item, rule, span }]</code></td><td><code>place</code>. <code>keep</code> is an engine's item id to keep, or left out for a new one; <code>certainty</code> defaults to <code>&quot;certain&quot;</code>. Spans, never text: the core builds the text. A form asks for a rule over <code>span</code>, inside the item at position <code>item</code> of <code>items</code>; the core computes what it writes.</td></tr>
 <tr><td><code>failed</code></td><td><code>why</code>: <code>&quot;error&quot;</code>, <code>&quot;refused&quot;</code> or <code>&quot;unavailable&quot;</code></td><td>any</td></tr>
@@ -232,14 +253,16 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <div class="table"><table>
 <thead><tr><th><code>kind</code></th><th>Keys</th></tr></thead>
 <tbody>
-<tr><td><code>hear</code></td><td><code>id</code>, <code>part</code>, <code>recogniser</code> (its position in the settings), <code>language</code>, <code>words</code> (the language's word list), <code>sampleRate</code>, <code>samples</code>, <code>until</code>, <code>second</code></td></tr>
+<tr><td><code>hear</code></td><td><code>id</code>, <code>part</code>, <code>recogniser</code> (its position in the settings), <code>language</code>, <code>words</code> (the language's word list), <code>sampleRate</code>, <code>samples</code>, <code>until</code>, <code>second</code>, <code>requestKey</code></td></tr>
 <tr><td><code>readLive</code></td><td><code>id</code>, <code>part</code>, <code>language</code>, <code>sampleRate</code>, <code>samples</code>, <code>until</code></td></tr>
 <tr><td><code>place</code></td><td><code>id</code>, <code>ownerRevision</code>, <code>until</code>, <code>refused</code> (why the last placement was refused, or <code>null</code>)</td></tr>
 <tr><td><code>forget</code></td><td><code>id</code>: the core no longer waits for this wish</td></tr>
 </tbody>
 </table></div>
 <p><code>until</code> is the moment after which the answer is no longer waited for. The sound of <code>hear</code> and <code>readLive</code> is
-<code>dictation.wishSound(id)</code>. A <code>place</code> wish is answered from <code>dictation.board()</code>.</p>
+<code>dictation.wishSound(id)</code>. A <code>place</code> wish is answered from <code>dictation.board()</code>. <code>requestKey</code> is the same for the
+same part, recogniser, language and sound, also after a rebuild, for providers that take a key for repeated requests;
+it is a 64-bit number and so comes as decimal text, the one number that is not a JSON number.</p>
 <h3 id="live-notes-failures"><a class="anchor" href="#live-notes-failures"><code>live</code>, <code>notes</code>, <code>failures</code></a></h3>
 <ul>
 <li><code>live</code>: <code>[{ part, settled, moving }]</code>: live words of an open part.</li>
@@ -250,7 +273,7 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <thead><tr><th><code>kind</code></th><th>Keys</th></tr></thead>
 <tbody>
 <tr><td><code>hearingFailed</code></td><td><code>part</code>, <code>recogniser</code>, <code>why</code> (as in a <code>failed</code> answer)</td></tr>
-<tr><td><code>answerRefused</code></td><td><code>part</code>, <code>recogniser</code>, <code>why</code>: <code>&quot;tooLong&quot;</code>, <code>&quot;tooManyWords&quot;</code>, <code>&quot;foreignScript&quot;</code>, <code>&quot;controlCharacters&quot;</code>, <code>&quot;phantom&quot;</code> or <code>&quot;repeats&quot;</code></td></tr>
+<tr><td><code>answerRefused</code></td><td><code>part</code>, <code>recogniser</code>, <code>why</code>: <code>&quot;tooLong&quot;</code>, <code>&quot;tooManyWords&quot;</code>, <code>&quot;foreignScript&quot;</code>, <code>&quot;controlCharacters&quot;</code>, <code>&quot;badTimes&quot;</code>, <code>&quot;phantom&quot;</code> or <code>&quot;repeats&quot;</code></td></tr>
 <tr><td><code>hearingTimedOut</code></td><td><code>part</code>, <code>recogniser</code></td></tr>
 <tr><td><code>liveFailed</code></td><td><code>part</code></td></tr>
 <tr><td><code>placementRefused</code></td><td><code>why</code>: a placement fault</td></tr>
@@ -266,12 +289,12 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <div class="table"><table>
 <thead><tr><th><code>kind</code></th><th>Other keys</th></tr></thead>
 <tbody>
-<tr><td><code>started</code></td><td><code>settings</code>: <code>{ sampleRateHz, keepsSound, language, recognisers: [{ name, languages, answerBudgetMs, fallback }], fieldCount, limits, secondHearing, liveWords, placement, lowConfidencePermille }</code></td></tr>
+<tr><td><code>started</code></td><td><code>settings</code>: <code>{ sampleRateHz, keepsSound, language, recognisers: [{ name, languages, answerBudgetMs, fallback, shortestMs }], fieldCount, limits, secondHearing, liveWords, placement, lowConfidencePermille, thirdHearing, switchLanguageByScript }</code></td></tr>
 <tr><td><code>rebuilt</code></td><td><code>epoch</code></td></tr>
-<tr><td><code>phrase</code></td><td><code>phrase</code>: <code>{ part, start, length, text, language, recogniser, confidence, doubt, gaps }</code></td></tr>
-<tr><td><code>notHeard</code></td><td><code>notHeard</code>: <code>{ part, start, length, reason, gaps }</code>; <code>reason</code> is <code>&quot;noRecogniser&quot;</code>, <code>&quot;allFailed&quot;</code> or <code>&quot;tooManyGaps&quot;</code></td></tr>
+<tr><td><code>phrase</code></td><td><code>phrase</code>: <code>{ part, start, length, text, language, recogniser, confidence, doubt, gaps, times }</code></td></tr>
+<tr><td><code>notHeard</code></td><td><code>notHeard</code>: <code>{ part, start, length, reason, gaps }</code>; <code>reason</code> is <code>&quot;noRecogniser&quot;</code>, <code>&quot;allFailed&quot;</code>, <code>&quot;tooManyGaps&quot;</code>, <code>&quot;tooShort&quot;</code> (a voice was heard but the part was shorter than every recogniser takes) or <code>&quot;emptyAnswer&quot;</code> (a voice was heard but the recogniser answered with no text); the last two mean something was said here that nobody understood, and the part is listed in <code>readiness().notHeard</code></td></tr>
 <tr><td><code>discarded</code></td><td><code>part</code></td></tr>
-<tr><td><code>missing</code></td><td><code>missing</code>: <code>{ part, from, to }</code>; <code>to</code> is <code>null</code> when the end is not known</td></tr>
+<tr><td><code>missing</code></td><td><code>missing</code>: <code>{ part, last, from, to }</code>: parts <code>part</code> to <code>last</code> never arrived; <code>to</code> is <code>null</code> when the end is not known</td></tr>
 <tr><td><code>languageSet</code></td><td><code>from</code> (a part), <code>code</code></td></tr>
 <tr><td><code>focusSet</code></td><td><code>focus</code></td></tr>
 <tr><td><code>paused</code></td><td></td></tr>
@@ -283,23 +306,27 @@ rules; <code>equivalents</code> are groups of words that mean the same (<code>[[
 <tr><td><code>answered</code></td><td><code>question</code> (its id), <code>reply</code></td></tr>
 <tr><td><code>stopping</code></td><td><code>nextPart</code></td></tr>
 <tr><td><code>leftNotPlaced</code></td><td><code>why</code>: a placement fault</td></tr>
+<tr><td><code>spoken</code></td><td><code>part</code>, <code>command</code>: a phrase was a spoken command (<code>&quot;undoLast&quot;</code>, <code>&quot;correctLast&quot;</code>, <code>&quot;change&quot;</code>, <code>&quot;nextRow&quot;</code>, <code>&quot;goTo&quot;</code>); what it does follows in the same step, and the command's own phrase is taken out (<code>undone</code>)</td></tr>
+<tr><td><code>corrected</code></td><td><code>target</code>, <code>with</code> (spans): the heard words <code>with</code>, said in the command's phrase, stand in for the words <code>target</code>, which are replaced</td></tr>
 <tr><td><code>finished</code></td><td><code>phrases</code>, <code>revision</code></td></tr>
 </tbody>
 </table></div>
 <ul>
 <li><code>doubt</code>: <code>{ provisional, lowConfidence, unchecked, disputed, unasked }</code>, all booleans.</li>
-<li><code>gaps</code>: <code>[{ from, to }]</code> on the dictation's sound clock.</li>
+<li><code>gaps</code>: <code>[{ from, to }]</code> on the dictation's sound clock. <code>times</code>: where each word was said, <code>[{ from, to }]</code> on
+the same clock, one per word; empty when the recogniser gave no word times.</li>
 <li>A change: <code>{ kind: &quot;added&quot;, item }</code>, <code>{ kind: &quot;replaced&quot;, item }</code> or <code>{ kind: &quot;removed&quot;, id }</code>.</li>
 <li>An item: <code>{ id, owner, place, certainty, spans, text, disputes, forms }</code>; <code>owner</code> is <code>&quot;engine&quot;</code> or <code>&quot;person&quot;</code>,
 <code>disputes</code> the ids of the questions about its words, <code>forms</code> the words written by a rule:
 <code>[{ rule, span, written }]</code>, with <code>text</code> holding what the rule wrote.</li>
-<li>A question: <code>{ id, kind, part, words, options }</code>; <code>kind</code> is <code>&quot;heardDifferently&quot;</code> or <code>&quot;heardOnce&quot;</code>, <code>options</code> the
-texts to choose from.</li>
+<li>A question: <code>{ id, kind, part, words, options, recommended }</code>; <code>kind</code> is <code>&quot;heardDifferently&quot;</code> or <code>&quot;heardOnce&quot;</code>,
+<code>options</code> the texts to choose from, <code>recommended</code> the option two of three hearings agree on (a third hearing was
+asked and agreed with one of them), or <code>null</code>. It is a hint: nothing is settled without the person's reply.</li>
 </ul>
 <p>The <code>started</code> event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to <code>Dictation.start</code>.</p>
 <h2 id="the-board"><a class="anchor" href="#the-board">The board</a></h2>
-<pre><code class="language-ts">{ items: Item[], questions: Question[], reading: [{ source, word, text }], focus: Focus }</code></pre>
+<pre><code class="language-ts">{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus }</code></pre>
 <ul>
 <li><code>items</code>: every item, by id.</li>
 <li><code>questions</code>: the open questions, by id.</li>
@@ -307,8 +334,26 @@ from them, so they are what was given to <code>Dictation.start</code>.</p>
 where the words they replaced stood. Each word has its source and position, so a placer answers a <code>place</code> wish with
 spans of them: <code>{ source: word.source, words: { start: word.word, end: word.word + 1 } }</code>, joined into longer spans
 where they follow each other.</li>
+<li><code>leftOut</code>: the &quot;not placed&quot; items the core makes for every run of words that no item or question holds, with ids
+from the next free one: what a placement would leave out. They are not on the board until a placement is taken.</li>
 <li><code>focus</code>: the person's cursor.</li>
 </ul>
+<h2 id="ready-to-sign"><a class="anchor" href="#ready-to-sign">Ready to sign</a></h2>
+<p><code>dictation.readiness()</code>:</p>
+<pre><code class="language-ts">{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }</code></pre>
+<p><code>questions</code> are open question ids; <code>toConfirm</code>, <code>shownNotPlaced</code> and <code>instructions</code> item ids; <code>notPlaced</code> runs of live
+words no item or question holds, as spans; <code>notHeard</code> and <code>beingHeard</code> part numbers; <code>missing</code> runs of parts that
+never arrived, <code>[{ first, last }]</code>; <code>awaited</code> the parts not written yet that the dictation still waits for,
+<code>{ first, last }</code> or <code>null</code>. <code>ready</code> is true when every list is empty but <code>instructions</code> (spoken headings keep nothing
+from being ready) and the dictation is not <code>broken</code>. The check changes nothing and makes no event.</p>
+<h2 id="history"><a class="anchor" href="#history">History</a></h2>
+<p><code>dictation.history()</code> reads the events as a history: one <code>{ seq, at, kind, … }</code> per line, in event order, a placement
+giving one line per item. Kinds: <code>started</code> (<code>language</code>), <code>rebuilt</code>, <code>heard</code> (<code>part</code>, <code>language</code>, <code>recogniser</code>, <code>text</code>,
+<code>doubt</code>), <code>notHeard</code> (<code>part</code>, <code>reason</code>), <code>discarded</code>, <code>missing</code> (<code>first</code>, <code>last</code>), <code>languageSet</code>, <code>focusSet</code>,
+<code>paused</code>, <code>unpaused</code>, <code>placed</code> (<code>item</code>, <code>place</code>, <code>text</code>, <code>certainty</code>, <code>new</code>), <code>removed</code> (<code>item</code>), <code>undone</code>, <code>edited</code>,
+<code>asked</code> (<code>question</code>, <code>questionKind</code>, <code>part</code>, <code>options</code>, <code>recommended</code>), <code>answered</code> (<code>question</code>, <code>reply</code>), <code>spoken</code>,
+<code>corrected</code> (<code>target</code>, <code>replaced</code>, <code>with</code>: both texts), <code>leftNotPlaced</code>, <code>stopping</code>, <code>finished</code>. It holds the words:
+it is the host's record.</p>
 <h2 id="a-whole-dictation"><a class="anchor" href="#a-whole-dictation">A whole dictation</a></h2>
 <pre><code class="language-js">import { Dictation } from &quot;@fhr-den/symlab-shruti&quot;;
 

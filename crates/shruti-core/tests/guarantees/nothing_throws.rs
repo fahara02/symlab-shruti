@@ -275,6 +275,7 @@ impl Fuzz {
             part: PartNo(part),
             part_start: SampleOffset(part_start),
             length: Samples(length),
+            voiced: true,
         }
     }
 
@@ -406,6 +407,7 @@ impl Fuzz {
                 } else {
                     None
                 },
+                provisional: false,
             },
             1 => WishAnswer::Live {
                 text: Spoken::new(random_text(&mut self.rng, chars)),
@@ -565,6 +567,7 @@ impl Fuzz {
                 WishAnswer::Heard {
                     text: Spoken::new(words(&mut self.rng)),
                     confidence: None,
+                    provisional: false,
                 },
             ),
             Wish::ReadLive(live) => (
@@ -769,6 +772,7 @@ fn the_edges_of_every_number_are_typed_answers() {
                 part: PartNo(0),
                 part_start: SampleOffset(0),
                 length: Samples(u64::MAX),
+                voiced: true,
             },
             "an endless cut",
         ),
@@ -781,6 +785,7 @@ fn the_edges_of_every_number_are_typed_answers() {
                 part: PartNo(0),
                 part_start: SampleOffset(u64::MAX),
                 length: Samples(1_600),
+                voiced: true,
             },
             "cut at the end of the clock",
         ),
@@ -848,6 +853,7 @@ fn the_edges_of_every_number_are_typed_answers() {
         part: PartNo(0),
         part_start: SampleOffset(u64::MAX),
         length: Samples(1_600),
+        voiced: true,
     };
     let step = dictation.step(TimeMs(u64::MAX), &cut);
     observer.see(&dictation, &step, true);
@@ -872,6 +878,7 @@ fn a_part_at_the_end_of_the_sound_clock_is_heard_without_a_fault() {
         part: PartNo(0),
         part_start: SampleOffset(start),
         length: Samples(1_600),
+        voiced: true,
     };
     steps.push(dictation.step(TimeMs(10), &cut));
     for step in &steps {
@@ -1199,7 +1206,7 @@ fn layouts_of_any_shape_and_size_are_checked_without_panicking() {
         deep = FieldDraft {
             id: format!("group{level}"),
             fields: vec![deep],
-            holds_alone: false,
+            ..FieldDraft::default()
         };
     }
     let mut deep_draft = draft();
@@ -1246,6 +1253,7 @@ fn awaiting_a_hearing() -> (Dictation, HearWish) {
         part: PartNo(0),
         part_start: SampleOffset(0),
         length: Samples(16_000),
+        voiced: true,
     };
     steps.push(dictation.step(TimeMs(100), &cut));
     let wish = hear_wishes(&steps).remove(0);
@@ -1256,6 +1264,7 @@ fn heard_text(text: String) -> WishAnswer {
     WishAnswer::Heard {
         text: Spoken::new(text),
         confidence: None,
+        provisional: false,
     }
 }
 

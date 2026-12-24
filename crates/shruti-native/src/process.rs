@@ -3,15 +3,15 @@
 //! it kills the process, collects its exit and joins both threads.
 
 use std::ffi::OsString;
-use std::io::{self, BufReader, BufWriter};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::protocol::Message;
-use crate::wire::{WireError, read_message, write_message};
+use crate::protocol::{Message, ProtocolError, encode};
+use crate::wire::{WireError, read_message};
 
 /// Messages read ahead from a worker before the reader thread waits: a worker answers one job at
 /// a time, so more than this is a worker gone wrong, and it is stopped when its time is up.
@@ -58,7 +58,7 @@ pub(crate) enum Received {
 /// A running worker.
 pub(crate) struct Process {
     child: Child,
-    to_worker: Option<SyncSender<Message>>,
+    to_worker: Option<SyncSender<Vec<u8>>>,
     from_worker: Option<Receiver<Result<Message, WireError>>>,
     threads: Vec<JoinHandle<()>>,
     started: Instant,
@@ -112,13 +112,13 @@ impl Process {
         self.child.id()
     }
 
-    /// Hands a message to the writer thread. False when the worker does not take it: the
-    /// writer is still busy with the last one, or gone.
-    pub(crate) fn send(&self, message: Message) -> bool {
+    /// Hands an encoded message ([`encoded`]) to the writer thread. False when the worker does
+    /// not take it: the writer is still busy with the last one, or gone.
+    pub(crate) fn send(&self, bytes: Vec<u8>) -> bool {
         let Some(to_worker) = &self.to_worker else {
             return false;
         };
-        match to_worker.try_send(message) {
+        match to_worker.try_send(bytes) {
             Ok(()) => true,
             Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
         }
@@ -140,7 +140,7 @@ impl Process {
 
     /// Asks the worker to leave, gives it `grace` to do so, then kills it either way.
     pub(crate) fn stop(mut self, grace: Duration) {
-        let _sent = self.send(Message::Stop);
+        let _sent = encoded(&Message::Stop).is_ok_and(|bytes| self.send(bytes));
         self.to_worker = None;
         let until = Instant::now()
             .checked_add(grace)
@@ -152,6 +152,16 @@ impl Process {
             thread::sleep(STOP_POLL);
         }
     }
+}
+
+/// The bytes of a message, encoded by the caller before it is handed over, so that one the
+/// protocol cannot carry (a body over its limit) is known at once, not when the writer fails.
+///
+/// # Errors
+///
+/// Why the protocol cannot carry it.
+pub(crate) fn encoded(message: &Message) -> Result<Vec<u8>, ProtocolError> {
+    encode(message)
 }
 
 /// How often a stopping worker is looked at.
@@ -178,21 +188,21 @@ fn end_child(child: &mut Child) {
 fn start_threads(
     stdin: ChildStdin,
     stdout: ChildStdout,
-    outgoing: Receiver<Message>,
+    outgoing: Receiver<Vec<u8>>,
     incoming: SyncSender<Result<Message, WireError>>,
 ) -> io::Result<Vec<JoinHandle<()>>> {
     Ok(vec![writer(stdin, outgoing)?, reader(stdout, incoming)?])
 }
 
-/// The thread that writes messages to the worker's stdin until the channel closes or the pipe
-/// breaks.
-fn writer(stdin: ChildStdin, outgoing: Receiver<Message>) -> io::Result<JoinHandle<()>> {
+/// The thread that writes encoded messages to the worker's stdin until the channel closes or
+/// the pipe breaks.
+fn writer(stdin: ChildStdin, outgoing: Receiver<Vec<u8>>) -> io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("shruti-worker-writer".to_owned())
         .spawn(move || {
             let mut out = BufWriter::new(stdin);
-            for message in outgoing {
-                if write_message(&mut out, &message).is_err() {
+            for bytes in outgoing {
+                if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
                     return;
                 }
             }

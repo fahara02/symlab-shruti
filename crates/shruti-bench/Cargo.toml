@@ -1,0 +1,31 @@
+[package]
+name = "shruti-bench"
+description = "Measures recognisers on recorded test clips: word error rate, decisive-word error rate and deletions, latency per second of sound, refusals and timeouts, per recogniser and language, so a host can choose which recogniser comes first."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[[bin]]
+name = "shruti-bench"
+path = "src/bin/shruti-bench.rs"
+
+[dependencies]
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+shruti-hear = { path = "../shruti-hear", version = "0.1.0", features = ["http"] }
+shruti-native = { path = "../shruti-native", version = "0.1.0" }
+# The manifest only: TOML or JSON into plain structs, and the JSON report. MIT OR Apache-2.0.
+serde = { version = "=1.0.230", features = ["derive"] }
+# Manifests written in TOML. MIT OR Apache-2.0.
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+# Manifests written in JSON, and the JSON report. MIT OR Apache-2.0.
+serde_json = "=1.0.157"
+
+[lints]
+workspace = true

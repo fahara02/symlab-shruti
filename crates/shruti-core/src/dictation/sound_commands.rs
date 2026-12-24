@@ -84,8 +84,13 @@ impl Stepper<'_> {
         }
     }
 
-    /// The client cut a part.
-    pub fn on_cut(&mut self, part: PartNo, part_start: SampleOffset, length: Samples) {
+    /// The client cut a part, saying whether a voice was heard in it.
+    pub fn on_cut(
+        &mut self,
+        (part, part_start): (PartNo, SampleOffset),
+        length: Samples,
+        voiced: bool,
+    ) {
         if let Err(answer) = self.part_gate(part) {
             return self.answer(answer);
         }
@@ -102,6 +107,7 @@ impl Stepper<'_> {
         let answer = match self.work.sound.cut(part, part_start, (length, self.now)) {
             Admitted::Taken => {
                 self.work.saw(part);
+                self.work.sound.set_voiced(part, voiced);
                 Answer::Taken
             }
             Admitted::AlreadyHad => Answer::AlreadyHad,

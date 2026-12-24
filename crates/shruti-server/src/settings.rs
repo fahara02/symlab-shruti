@@ -68,6 +68,11 @@ pub struct HubSettings {
     pub kept_sound_ms_total_max: u64,
     /// Sessions attached to one dictation at once.
     pub sessions_max: u64,
+    /// Dictations one principal (the caller's own name, not the person it acts for) may have
+    /// opened and still live at once; rebuilt dictations count for nobody.
+    pub dictations_per_principal_max: u64,
+    /// Sessions one principal may have attached at once, over every dictation.
+    pub sessions_per_principal_max: u64,
     /// Messages waiting in one session's queue; past it the session is closed as too slow.
     pub queue_messages_max: u64,
     /// The most events sent one by one to a client that attaches; past it, a snapshot.
@@ -95,6 +100,13 @@ pub const DICTATIONS_MAX_DEFAULT: u64 = 100;
 pub const KEPT_SOUND_MS_TOTAL_MAX_DEFAULT: u64 = 6_000_000;
 /// Default sessions per dictation: a speaker, an editor and a few viewers.
 pub const SESSIONS_MAX_DEFAULT: u64 = 8;
+/// Default dictations per principal: a person dictates one thing at a time, and a few left
+/// waiting for a resume must not use up the hub; a service that opens for many people needs a
+/// higher value.
+pub const DICTATIONS_PER_PRINCIPAL_MAX_DEFAULT: u64 = 16;
+/// Default sessions per principal: a speaker, an editor and viewers on each of a few
+/// dictations, with room for sessions that are being replaced by a resume.
+pub const SESSIONS_PER_PRINCIPAL_MAX_DEFAULT: u64 = 64;
 /// Default queue: about 20 s of live words and events at their usual pace.
 pub const QUEUE_MESSAGES_MAX_DEFAULT: u64 = 1024;
 /// Default resume: a few minutes of dictation; a longer gap is quicker as a snapshot.
@@ -109,6 +121,8 @@ impl Default for HubSettings {
             dictations_max: DICTATIONS_MAX_DEFAULT,
             kept_sound_ms_total_max: KEPT_SOUND_MS_TOTAL_MAX_DEFAULT,
             sessions_max: SESSIONS_MAX_DEFAULT,
+            dictations_per_principal_max: DICTATIONS_PER_PRINCIPAL_MAX_DEFAULT,
+            sessions_per_principal_max: SESSIONS_PER_PRINCIPAL_MAX_DEFAULT,
             queue_messages_max: QUEUE_MESSAGES_MAX_DEFAULT,
             resume_events_max: RESUME_EVENTS_MAX_DEFAULT,
             resume_seconds: RESUME_SECONDS_DEFAULT,
@@ -134,6 +148,14 @@ impl HubSettings {
                 range("kept_sound_ms_total_max", 1, 1_000_000_000_000),
             ),
             (self.sessions_max, range("sessions_max", 1, 1_000)),
+            (
+                self.dictations_per_principal_max,
+                range("dictations_per_principal_max", 1, 100_000),
+            ),
+            (
+                self.sessions_per_principal_max,
+                range("sessions_per_principal_max", 1, 1_000_000),
+            ),
             (
                 self.queue_messages_max,
                 range("queue_messages_max", 16, 1_048_576),

@@ -4,7 +4,7 @@
 use crate::base::units::DurationMs;
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
-use crate::model::defaults::ANSWER_BUDGET_MS;
+use crate::model::defaults::{ANSWER_BUDGET_MS, SHORTEST_MS};
 use crate::model::language::name_is_valid;
 use crate::model::problem::SettingsProblem;
 
@@ -19,6 +19,10 @@ pub struct RecogniserDraft {
     pub answer_budget_ms: Option<u64>,
     /// Its text is a fallback's: shown as provisional.
     pub fallback: bool,
+    /// The shortest part it is sent, in milliseconds; 0 means none. A part shorter than this
+    /// goes to the next recogniser in the order, and when none takes it, it ends unheard: as
+    /// silence when no voice was heard in it, else as not understood (`NotHeardReason::TooShort`).
+    pub shortest_ms: u64,
 }
 
 impl RecogniserDraft {
@@ -39,6 +43,7 @@ pub struct Recogniser {
     languages: Vec<String>,
     answer_budget: DurationMs,
     fallback: bool,
+    shortest: DurationMs,
 }
 
 impl Recogniser {
@@ -59,12 +64,31 @@ impl Recogniser {
                 value: budget,
             });
         }
+        if !SHORTEST_MS.allows(draft.shortest_ms) {
+            problems.push(SettingsProblem::OutOfRange {
+                name: SHORTEST_MS.name,
+                value: draft.shortest_ms,
+            });
+        }
         Recogniser {
             name: draft.name.clone(),
             languages: draft.languages.clone(),
             answer_budget: DurationMs(budget),
             fallback: draft.fallback,
+            shortest: DurationMs(draft.shortest_ms),
         }
+    }
+
+    /// The shortest part it is sent; 0 means none.
+    #[must_use]
+    pub fn shortest(&self) -> DurationMs {
+        self.shortest
+    }
+
+    /// True when a part this long may be sent to it.
+    #[must_use]
+    pub fn takes(&self, part: DurationMs) -> bool {
+        part >= self.shortest
     }
 
     /// The host's name for it.
@@ -104,6 +128,7 @@ impl Encode for Recogniser {
         out.list(&self.languages);
         self.answer_budget.encode(out);
         out.bool(self.fallback);
+        self.shortest.encode(out);
     }
 }
 
@@ -115,6 +140,7 @@ impl Recogniser {
             languages: input.list()?,
             answer_budget: DurationMs::decode(input)?,
             fallback: input.bool()?,
+            shortest: DurationMs::decode(input)?,
         })
     }
 
@@ -125,6 +151,7 @@ impl Recogniser {
             languages: self.languages.clone(),
             answer_budget_ms: Some(self.answer_budget.0),
             fallback: self.fallback,
+            shortest_ms: self.shortest.0,
         };
         let _same = Recogniser::check(&draft, problems);
     }

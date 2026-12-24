@@ -1,0 +1,45 @@
+# A config for the compose example: one native recogniser (whisper.cpp) with a model mounted at
+# /models, tokens for one desk, a journal on disk. See docs/server.md for every key.
+
+[server]
+listen = [{ address = "0.0.0.0:7700" }]
+shutdown_seconds = 10
+# Pages of these origins may open a WebSocket (besides the server's own); empty: not checked.
+allowed_origins = []
+idle_seconds = 60               # a connection with nothing under way is closed
+connections_per_peer_max = 256  # raise it when every client comes through one proxy
+websocket_ping_seconds = 30
+
+[hub]
+dictations_per_principal_max = 16
+sessions_per_principal_max = 64
+
+[journal]
+keep = "files"
+folder = "/var/lib/shruti/journal"
+expiry_seconds = 120
+
+[authorise]
+mode = "tokens"
+[[authorise.tokens]]
+principal = "desk"
+token_env = "SHRUTI_TOKEN_DESK"
+roles = ["speaker", "editor", "viewer"]
+
+[recognisers.local]
+kind = "native"
+worker = "/usr/local/bin/shruti-native-worker"
+arguments = ["--engine", "whisper", "--model", "/models/ggml-base.en.bin", "--languages", "en"]
+start_seconds = 60
+
+[profiles.inspection.settings]
+language = "en"
+languages = [{ code = "en", scripts = ["latin"] }]
+recognisers = [{ name = "local" }]
+layout = { fields = [{ id = "equipment" }, { id = "valves" }, { id = "readings" }, { id = "notes" }] }
+keepsSound = true
+placement = true
+
+[[profiles.inspection.fields]]
+id = "valves"
+terms = ["valve"]

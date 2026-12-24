@@ -265,7 +265,7 @@ fn a_gap_the_hub_does_not_send_one_by_one_is_a_snapshot() {
         let viewer = attach(&fixture, &speaker, Role::Viewer, received);
         let messages = viewer.pull_all();
         assert!(events(&messages).is_empty(), "after {received}");
-        let ServerMessage::Snapshot { board, latest } = &messages[1] else {
+        let ServerMessage::Snapshot { board, latest, .. } = &messages[1] else {
             panic!("no snapshot after {received}");
         };
         assert_eq!(*latest, Seq(21));
@@ -307,7 +307,13 @@ fn a_slow_client_is_closed_and_the_others_go_on() {
     assert_eq!(editor.closed(), None);
     assert!(woken.load(Ordering::SeqCst) >= 30);
     let again = attach(&fixture, &speaker, Role::Viewer, 31);
-    assert!(again.pull_all().len() == 1);
+    let caught_up = again.pull_all();
+    assert_eq!(
+        caught_up.len(),
+        2,
+        "a welcome and the readiness: no event is missing"
+    );
+    assert!(matches!(caught_up[1], ServerMessage::Readiness(_)));
 }
 
 // covers: REQ-SERVER-011
@@ -385,4 +391,174 @@ fn no_heard_word_shows_in_debug_and_no_sound_in_the_journal() {
         "{}",
         fixture.journal.bytes_held()
     );
+}
+
+// covers: REQ-SERVER-017
+#[test]
+fn the_same_speaker_resuming_replaces_its_earlier_session() {
+    let fixture = fixture();
+    let first = open(&fixture);
+    let _messages = first.pull_all();
+    let stranger = Caller::new("someone else");
+    fixture.access.allow("someone else", Role::Speaker);
+    let hello = Hello::Attach {
+        dictation: first.dictation().clone(),
+        role: Role::Speaker,
+        received: Seq(1),
+    };
+    assert_eq!(
+        fixture.hub.connect(&stranger, &hello).unwrap_err(),
+        Refusal::SpeakerPresent
+    );
+    let again = fixture
+        .hub
+        .connect(&as_role(Role::Speaker), &hello)
+        .unwrap();
+    assert_eq!(first.closed(), Some(CloseReason::Replaced));
+    assert_eq!(say(&again, 0), Ok((Answer::Taken, Answer::Taken)));
+}
+
+// covers: REQ-SERVER-018
+#[test]
+fn a_snapshot_carries_the_cursor() {
+    let fixture = fixture();
+    let speaker = open(&fixture);
+    let focus = shruti_server::contract::fixture::focus_on_notes();
+    let _taken = speaker
+        .send(ClientMessage {
+            ask: 1,
+            command: focus,
+        })
+        .unwrap();
+    let viewer = attach(&fixture, &speaker, Role::Viewer, 99);
+    let snapshot = viewer
+        .pull_all()
+        .into_iter()
+        .find_map(|message| match message {
+            ServerMessage::Snapshot { focus, .. } => Some(focus),
+            _ => None,
+        });
+    assert_eq!(snapshot.unwrap().field.unwrap().0, "notes");
+}
+
+// covers: REQ-SERVER-020
+#[test]
+fn a_service_acts_for_people_only_with_the_right_and_revoking_one_ends_only_theirs() {
+    let fixture = fixture();
+    fixture.access.allow("service", Role::Speaker);
+    fixture.access.allow("service", Role::Viewer);
+    let service = Caller::new("service");
+    let for_alice = service.clone().acting_for(Some("alice"));
+    assert_eq!(
+        fixture
+            .hub
+            .open(&for_alice, PROFILE, Role::Speaker)
+            .unwrap_err(),
+        Refusal::NotAllowed,
+        "no delegate right yet"
+    );
+    fixture.access.allow_delegation("service");
+    let alice = fixture
+        .hub
+        .open(&for_alice, PROFILE, Role::Speaker)
+        .unwrap();
+    let hello = Hello::Attach {
+        dictation: alice.dictation().clone(),
+        role: Role::Viewer,
+        received: Seq(0),
+    };
+    let bob = fixture
+        .hub
+        .connect(&service.acting_for(Some("bob")), &hello)
+        .unwrap();
+    fixture.hub.revoke("alice", alice.dictation());
+    assert_eq!(alice.closed(), Some(CloseReason::Revoked));
+    assert_eq!(bob.closed(), None);
+    let shown = format!("{for_alice:?}");
+    assert!(
+        !shown.contains("alice") && !shown.contains("service"),
+        "{shown}"
+    );
+}
+
+// covers: REQ-SERVER-023
+#[test]
+fn a_withdrawn_delegate_right_ends_the_session_at_its_next_message() {
+    let fixture = fixture();
+    fixture.access.allow("service", Role::Speaker);
+    fixture.access.allow_delegation("service");
+    let for_alice = Caller::new("service").acting_for(Some("alice"));
+    let alice = fixture
+        .hub
+        .open(&for_alice, PROFILE, Role::Speaker)
+        .unwrap();
+    assert_eq!(say(&alice, 0), Ok((Answer::Taken, Answer::Taken)));
+    fixture.access.withdraw_delegation("service");
+    let sent = alice.send(ClientMessage {
+        ask: 9,
+        command: frame(1),
+    });
+    assert_eq!(sent, Err(SendError::Closed(CloseReason::Revoked)));
+    assert_eq!(alice.closed(), Some(CloseReason::Revoked));
+}
+
+// covers: REQ-SERVER-024
+#[test]
+fn each_principal_has_its_own_dictations_and_sessions() {
+    let fixture = fixture_with(HubSettings {
+        dictations_per_principal_max: 1,
+        sessions_per_principal_max: 2,
+        ..hub_settings()
+    });
+    fixture.access.allow("other", Role::Speaker);
+    let first = open(&fixture);
+    let over = fixture
+        .hub
+        .open(&as_role(Role::Speaker), PROFILE, Role::Speaker);
+    assert_eq!(
+        over.unwrap_err(),
+        Refusal::OverLimit {
+            limit: "dictations_per_principal_max"
+        }
+    );
+    let other = fixture
+        .hub
+        .open(&Caller::new("other"), PROFILE, Role::Speaker)
+        .unwrap();
+    fixture.access.allow(Role::Speaker.name(), Role::Viewer);
+    let viewer = fixture
+        .hub
+        .connect(
+            &as_role(Role::Speaker),
+            &Hello::Attach {
+                dictation: other.dictation().clone(),
+                role: Role::Viewer,
+                received: Seq(0),
+            },
+        )
+        .unwrap();
+    let third = fixture.hub.connect(
+        &as_role(Role::Speaker),
+        &Hello::Attach {
+            dictation: first.dictation().clone(),
+            role: Role::Viewer,
+            received: Seq(0),
+        },
+    );
+    assert_eq!(
+        third.unwrap_err(),
+        Refusal::OverLimit {
+            limit: "sessions_per_principal_max"
+        }
+    );
+    drop(viewer);
+    let again = fixture.hub.connect(
+        &as_role(Role::Speaker),
+        &Hello::Attach {
+            dictation: first.dictation().clone(),
+            role: Role::Viewer,
+            received: Seq(0),
+        },
+    );
+    assert!(again.is_ok(), "a session that left gives its slot back");
 }

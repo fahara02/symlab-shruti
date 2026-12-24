@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Models and other third-party files · Symlab Shruti</title>
-    <meta name="description" content="Symlab Shruti: Models and other third-party files." />
+    <title>Models · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Models." />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -15,72 +15,140 @@
         <a href="tutorial.html">Tutorial</a>
         <a href="guide.html">Guide</a>
         <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
         <a href="faq.html">FAQ</a>
         <a href="index.html">All documents</a>
         <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
       </nav>
     </header>
     <div class="layout">
-      
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#runtime-library-fetched-for-the-tests">Runtime library fetched for the tests</a></li>
+          <li><a href="#test-speech">Test speech</a></li>
+          <li><a href="#checked-before-use">Checked before use</a></li>
+          <li><a href="#the-lab-page-site">The lab page (<code>site/</code>)</a></li>
+          <li><a href="#the-sherpa-onnx-library-linked-at-build-time">The sherpa-onnx library linked at build time</a></li>
+        </ol>
+      </nav>
       <main id="main">
         <article>
-<h1 id="models-and-other-third-party-files"><a class="anchor" href="#models-and-other-third-party-files">Models and other third-party files</a></h1>
-<p>Models are third-party. None is committed to this repository. Each file that any part of Symlab Shruti loads is
-listed here, with its publisher, its pinned source and its checksum, before any code loads it. Code fetches each
-file from its publisher at the pinned URL and checks the SHA-256 before use.</p>
-<p>Each section belongs to the part of the project that uses the files; add a section, keep the others.</p>
+<h1 id="models"><a class="anchor" href="#models">Models</a></h1>
+<p>The models Shruti's tests and examples load. Every one is third-party: it is fetched from its publisher at
+a pinned URL, its SHA-256 is checked before any code loads it (<code>crates/shruti-native/scripts/fetch-models.sh</code>),
+and it is never committed to this repository. A model is added here before code loads it.</p>
+<p>Not certified, not a medical device, no claim of compliance with any standard. The tests show that the
+bridge to these models works; they say nothing about how well a model hears a given speaker or language.</p>
+<div class="table"><table>
+<thead><tr><th>Model</th><th>Publisher</th><th>Source URL</th><th>Revision</th><th>SHA-256</th><th>Licence</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td>Moonshine tiny, English, int8, for sherpa-onnx (<code>sherpa-onnx-moonshine-tiny-en-int8.tar.bz2</code>, 107.6 MB)</td><td>Useful Sensors (model); k2-fsa (ONNX export and archive)</td><td>https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2</td><td>sherpa-onnx release tag <code>asr-models</code>, archive dated 26 Oct 2024</td><td><code>d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2</code></td><td>MIT (the archive's <code>LICENSE</code>, Copyright 2024 Useful Sensors)</td><td><code>--engine moonshine</code> (feature <code>sherpa</code>)</td></tr>
+<tr><td>Silero VAD (<code>silero_vad.onnx</code>, 2.3 MB)</td><td>Silero Team (snakers4)</td><td>https://github.com/snakers4/silero-vad/raw/v6.2/src/silero_vad/data/silero_vad.onnx</td><td>tag <code>v6.2</code></td><td><code>1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3</code></td><td>MIT</td><td><code>--engine silero-vad</code> (feature <code>sherpa</code>), <code>--engine silero-onnx</code> (feature <code>onnx</code>), <code>--vad</code></td></tr>
+<tr><td>Whisper tiny.en, ggml (<code>ggml-tiny.en.bin</code>, 77.7 MB)</td><td>OpenAI (model); ggerganov / whisper.cpp (ggml conversion)</td><td>https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin</td><td>Hugging Face commit <code>5359861c739e955e79d9a303bcbc70fb988958b1</code></td><td><code>921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f</code></td><td>MIT</td><td><code>--engine whisper</code> (feature <code>whisper</code>)</td></tr>
+<tr><td>Moonshine tiny, English, for LiteRT (<code>moonshine_tiny_5s_i8.tflite</code>, 51,936,896 bytes: float32 encoder, int8 decoder; signatures <code>encode</code> and <code>decode</code>)</td><td>Moonshine AI, formerly Useful Sensors (model); Google's <code>litert-community</code> (LiteRT export and quantisation)</td><td>https://huggingface.co/litert-community/moonshine-tiny/resolve/152d4b5527c532b79cf264a6cf414b7a07978c0b/moonshine_tiny_5s_i8.tflite</td><td>Hugging Face commit <code>152d4b5527c532b79cf264a6cf414b7a07978c0b</code></td><td><code>97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9</code></td><td>MIT (model card: weights and tokenizer inherited from <code>UsefulSensors/moonshine-tiny</code>)</td><td><code>--engine moonshine-tflite</code> (feature <code>tflite</code>), <code>--model</code></td></tr>
+<tr><td>Moonshine tiny vocabulary (<code>tokenizer.json</code> of the base model, saved as <code>moonshine-tiny-tokenizer.json</code>, 1,985,530 bytes, 32,768 tokens, byte-fallback BPE)</td><td>Moonshine AI (Hugging Face <code>moonshine-ai/moonshine-tiny</code>, formerly <code>UsefulSensors/moonshine-tiny</code>)</td><td>https://huggingface.co/moonshine-ai/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json</td><td>Hugging Face commit <code>390624ed33d594443aa4aa221f5b9f283b545b5a</code></td><td><code>6579793438bc4fbafffacf699169ff53e3769c5a0a0f5e71cdee8853e8130deb</code></td><td>MIT</td><td><code>--engine moonshine-tflite</code>, <code>--tokenizer</code> (the LiteRT model card says to take it from the base model)</td></tr>
+</tbody>
+</table></div>
+<h2 id="runtime-library-fetched-for-the-tests"><a class="anchor" href="#runtime-library-fetched-for-the-tests">Runtime library fetched for the tests</a></h2>
+<p>Not a model, but fetched and checked the same way, for the <code>onnx</code> feature (ort loads it at run time):</p>
+<div class="table"><table>
+<thead><tr><th>Library</th><th>Publisher</th><th>Source URL</th><th>Version</th><th>SHA-256</th><th>Licence</th></tr></thead>
+<tbody>
+<tr><td>ONNX Runtime for Linux x64 (<code>onnxruntime-linux-x64-1.31.1.tgz</code>)</td><td>Microsoft</td><td>https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-x64-1.31.1.tgz</td><td>1.31.1</td><td><code>c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9</code></td><td>MIT (third-party notices in the archive)</td></tr>
+<tr><td>LiteRT for Linux x86-64: Google's official Python wheel <code>ai_edge_litert-2.5.0-cp312-cp312-manylinux_2_27_x86_64.whl</code>, of which only <code>ai_edge_litert/libLiteRt.so</code> (9,180,536 bytes, LiteRT's C runtime) and the licence are taken</td><td>Google AI Edge</td><td>https://files.pythonhosted.org/packages/68/ea/3a8ed4e44849d5f5b8364073ed32ded4322b35c22bd1242c846860c53ad1/ai_edge_litert-2.5.0-cp312-cp312-manylinux_2_27_x86_64.whl</td><td>2.5.0 (PyPI <code>ai-edge-litert</code>)</td><td><code>6d3ece7af6b2bb80442740f0c7f65da4947501528ff34bce819abe1ac0f8300c</code> (as PyPI publishes it)</td><td>Apache-2.0 (the wheel's <code>LICENSE</code>)</td></tr>
+</tbody>
+</table></div>
+<h2 id="test-speech"><a class="anchor" href="#test-speech">Test speech</a></h2>
+<p>The tests use no recorded voices of their own. They read the speech files shipped inside the Moonshine
+archive (<code>test_wavs/0.wav</code> and <code>1.wav</code>, 16 kHz mono PCM16, and <code>8k.wav</code> at 8 kHz, with its words in <code>test_wavs/trans.txt</code>), under the archive's
+licence. The words are read from that file at run time and are not copied into this repository. The files
+appear to come from the LibriSpeech corpus (public-domain audiobook readings, corpus under CC BY 4.0); this
+was not confirmed with the archive's publisher.</p>
+<h2 id="checked-before-use"><a class="anchor" href="#checked-before-use">Checked before use</a></h2>
+<ul>
+<li>sherpa-onnx loads the Silero file of tag <code>v6.2</code> (the real-model tests detect speech with it). Tag <code>v6.3</code>
+was not tried.</li>
+<li>The SHA-256 values were taken from the first download on the build machine on 25 Dec 2026; the GitHub
+release and the Hugging Face file publish no checksum of their own, so the values pin what was fetched
+then, not what the publisher signed. Exceptions: the LiteRT <code>.tflite</code> file's value is its Hugging Face
+LFS object id, and the LiteRT wheel's is the one PyPI publishes; both matched the download. The
+<code>tokenizer.json</code> is not an LFS file; its value was computed from the first download.</li>
+<li>LiteRT 2.5.0 (<code>libLiteRt.so</code> from the wheel above) loads <code>moonshine_tiny_5s_i8.tflite</code> on the CPU (XNNPACK)
+and the real-model tests hear with it. The float32 file and the chip-specific NPU files of the same
+repository were not tried. The C functions the engine calls were checked to be exported by that
+library (<code>nm -D</code>); a later LiteRT may change them.</li>
+</ul>
 <h2 id="the-lab-page-site"><a class="anchor" href="#the-lab-page-site">The lab page (<code>site/</code>)</a></h2>
-<p>The demo page runs a speech model in the browser with sherpa-onnx's WebAssembly build. The page fetches every file
-below from its publisher at run time, checks its SHA-256 (<code>site/src/hearing/fetch-pinned.js</code>), and keeps the checked
-bytes in the browser's cache storage. The pinned list in code is <code>site/src/hearing/sources.js</code>; it must match this
-table. Nothing here is copied into the site.</p>
+<p>The demo page runs a speech model in the browser on sherpa-onnx's WebAssembly build. The page fetches every file
+below from its publisher at run time, checks its SHA-256 before use (<code>site/src/hearing/fetch-pinned.js</code>), and keeps
+the checked bytes in the browser's cache storage. The list in code is <code>site/src/hearing/sources.js</code>; it must match
+these tables. Nothing here is copied into the site or the repository. The SHA-256 of a Hugging Face LFS file is the
+file's own object id as Hugging Face publishes it; the others were computed from the first download on 25 Dec 2026.
+The URL of each file is <code>&lt;repository&gt;/resolve/&lt;revision&gt;/&lt;path&gt;</code>.</p>
 <h3 id="runtime"><a class="anchor" href="#runtime">Runtime</a></h3>
-<p>sherpa-onnx (Apache-2.0), WebAssembly build of its voice-activity-detection-and-recognition demo, as published by
-k2-fsa in the Hugging Face space <code>k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-zipformer-ctc</code>, revision
-<code>9d5fc71d88ab1222ed1af2274fb194592af48455</code>. The build carries a data package with a Chinese model; the page never
-fetches it (it answers the runtime's request for the package with an empty one) and loads its own model files instead.</p>
+<p>sherpa-onnx (Apache-2.0), the WebAssembly build of its speech-detection-and-recognition demo as k2-fsa publishes it
+in the Hugging Face space <code>https://huggingface.co/spaces/k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-zipformer-ctc</code>,
+revision <code>9d5fc71d88ab1222ed1af2274fb194592af48455</code>. The build carries a data package with another model; the page
+never fetches it (it answers the runtime's request for the package with an empty one) and writes its own model files
+into the runtime's memory file system instead.</p>
 <div class="table"><table>
-<thead><tr><th>File</th><th>Source URL (under the space at that revision)</th><th>Size</th><th>SHA-256</th><th>Licence</th></tr></thead>
+<thead><tr><th>Path</th><th>Size</th><th>SHA-256</th><th>Licence</th></tr></thead>
 <tbody>
-<tr><td><code>sherpa-onnx-wasm-main-vad-asr.js</code></td><td><code>https://huggingface.co/spaces/k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-zipformer-ctc/resolve/9d5fc71d88ab1222ed1af2274fb194592af48455/sherpa-onnx-wasm-main-vad-asr.js</code></td><td>95,308</td><td><code>8a7f50a3e4e5930749e8aff9ad98f03753b87490e7796c576947611439dae9d0</code></td><td>Apache-2.0</td></tr>
-<tr><td><code>sherpa-onnx-wasm-main-vad-asr.wasm</code></td><td><code>…/sherpa-onnx-wasm-main-vad-asr.wasm</code></td><td>11,722,172</td><td><code>e4dead1d159c531282e635069fa9e028175dee71f3f90908186994655425b3ce</code></td><td>Apache-2.0</td></tr>
-<tr><td><code>sherpa-onnx-asr.js</code></td><td><code>…/sherpa-onnx-asr.js</code></td><td>47,391</td><td><code>6297ed7520e0b4569486cd89be89045146728605418254fec4172194abc36c8d</code></td><td>Apache-2.0</td></tr>
+<tr><td><code>sherpa-onnx-wasm-main-vad-asr.js</code></td><td>95,308</td><td><code>8a7f50a3e4e5930749e8aff9ad98f03753b87490e7796c576947611439dae9d0</code></td><td>Apache-2.0</td></tr>
+<tr><td><code>sherpa-onnx-wasm-main-vad-asr.wasm</code></td><td>11,722,172</td><td><code>e4dead1d159c531282e635069fa9e028175dee71f3f90908186994655425b3ce</code></td><td>Apache-2.0</td></tr>
+<tr><td><code>sherpa-onnx-asr.js</code></td><td>47,391</td><td><code>6297ed7520e0b4569486cd89be89045146728605418254fec4172194abc36c8d</code></td><td>Apache-2.0</td></tr>
 </tbody>
 </table></div>
-<h3 id="models"><a class="anchor" href="#models">Models</a></h3>
+<h3 id="models-1"><a class="anchor" href="#models-1">Models</a></h3>
 <div class="table"><table>
-<thead><tr><th>Model</th><th>Publisher</th><th>Source</th><th>Revision</th><th>Licence</th></tr></thead>
+<thead><tr><th>Model</th><th>Publisher</th><th>Repository</th><th>Revision</th><th>Licence</th><th>Used as</th></tr></thead>
 <tbody>
-<tr><td>Zipformer small, English (LibriSpeech), int8, offline transducer: the first recogniser</td><td>k2-fsa / sherpa-onnx (model from icefall)</td><td><code>https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26</code></td><td><code>e8add5377a6cb7b629b5a0e08d6afe7a73442814</code></td><td>Apache-2.0</td></tr>
-<tr><td>Moonshine tiny, English, int8: an optional second hearing</td><td>Useful Sensors, converted by k2-fsa / sherpa-onnx</td><td><code>https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8</code></td><td><code>bf2b762c076d8ea61e2af0b3851c9564fb77552e</code></td><td>MIT</td></tr>
+<tr><td>Zipformer small, English (LibriSpeech), int8, offline transducer</td><td>k2-fsa (icefall model, sherpa-onnx export)</td><td><code>https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26</code></td><td><code>e8add5377a6cb7b629b5a0e08d6afe7a73442814</code></td><td>Apache-2.0</td><td>first recogniser (greedy search), live words, and the optional second hearing by beam search</td></tr>
+<tr><td>Moonshine tiny, English, int8</td><td>Useful Sensors (model); k2-fsa (sherpa-onnx export)</td><td><code>https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8</code></td><td><code>bf2b762c076d8ea61e2af0b3851c9564fb77552e</code></td><td>MIT</td><td>optional second hearing</td></tr>
 </tbody>
 </table></div>
 <div class="table"><table>
-<thead><tr><th>File (path in the repository at the revision)</th><th>Size</th><th>SHA-256</th></tr></thead>
+<thead><tr><th>File</th><th>Size</th><th>SHA-256</th></tr></thead>
 <tbody>
-<tr><td>zipformer <code>encoder-epoch-99-avg-1.int8.onnx</code></td><td>26,015,366</td><td><code>3a6ac78a31cc2c60ca8c1e2e2f43c878fbbcaf051ada4900e0a42ef8ba53d375</code></td></tr>
-<tr><td>zipformer <code>decoder-epoch-99-avg-1.int8.onnx</code></td><td>1,307,236</td><td><code>f462ab9189ba6f9b2658774e6bf3d651913de54a3833655dc5e093e2f5e4c2b6</code></td></tr>
-<tr><td>zipformer <code>joiner-epoch-99-avg-1.int8.onnx</code></td><td>259,335</td><td><code>6b183b6ec656e4d3ca6b86d0aeca992dac14df80aae6b416d7c068d0ff2bd4d7</code></td></tr>
-<tr><td>zipformer <code>tokens.txt</code></td><td>5,048</td><td><code>49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb</code></td></tr>
-<tr><td>moonshine <code>preprocess.onnx</code></td><td>6,800,738</td><td><code>f33addce61a143460fe753b5ee5b7db255e5140b5b779c065b94f6c83ff0bf4e</code></td></tr>
-<tr><td>moonshine <code>encode.int8.onnx</code></td><td>18,249,187</td><td><code>8774dfba578de027ec6595c2c654a0836434489bc963a0db124a7f181f571acb</code></td></tr>
-<tr><td>moonshine <code>uncached_decode.int8.onnx</code></td><td>53,216,096</td><td><code>216737000dd5881a17aa043f6bbd286add33e4c3b0ae257153e2ec15438bdc41</code></td></tr>
-<tr><td>moonshine <code>cached_decode.int8.onnx</code></td><td>45,264,830</td><td><code>2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6</code></td></tr>
-<tr><td>moonshine <code>tokens.txt</code></td><td>436,688</td><td><code>1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea</code></td></tr>
+<tr><td>Zipformer <code>encoder-epoch-99-avg-1.int8.onnx</code></td><td>26,015,366</td><td><code>3a6ac78a31cc2c60ca8c1e2e2f43c878fbbcaf051ada4900e0a42ef8ba53d375</code></td></tr>
+<tr><td>Zipformer <code>decoder-epoch-99-avg-1.int8.onnx</code></td><td>1,307,236</td><td><code>f462ab9189ba6f9b2658774e6bf3d651913de54a3833655dc5e093e2f5e4c2b6</code></td></tr>
+<tr><td>Zipformer <code>joiner-epoch-99-avg-1.int8.onnx</code></td><td>259,335</td><td><code>6b183b6ec656e4d3ca6b86d0aeca992dac14df80aae6b416d7c068d0ff2bd4d7</code></td></tr>
+<tr><td>Zipformer <code>tokens.txt</code></td><td>5,048</td><td><code>49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb</code></td></tr>
+<tr><td>Moonshine <code>preprocess.onnx</code></td><td>6,800,738</td><td><code>f33addce61a143460fe753b5ee5b7db255e5140b5b779c065b94f6c83ff0bf4e</code></td></tr>
+<tr><td>Moonshine <code>encode.int8.onnx</code></td><td>18,249,187</td><td><code>8774dfba578de027ec6595c2c654a0836434489bc963a0db124a7f181f571acb</code></td></tr>
+<tr><td>Moonshine <code>uncached_decode.int8.onnx</code></td><td>53,216,096</td><td><code>216737000dd5881a17aa043f6bbd286add33e4c3b0ae257153e2ec15438bdc41</code></td></tr>
+<tr><td>Moonshine <code>cached_decode.int8.onnx</code></td><td>45,264,830</td><td><code>2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6</code></td></tr>
+<tr><td>Moonshine <code>tokens.txt</code></td><td>436,688</td><td><code>1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea</code></td></tr>
 </tbody>
 </table></div>
-<p>The URL of a file is <code>&lt;source&gt;/resolve/&lt;revision&gt;/&lt;path&gt;</code>.</p>
 <h3 id="prepared-clips"><a class="anchor" href="#prepared-clips">Prepared clips</a></h3>
-<p>The page without a microphone plays these recordings through the same capture path a microphone takes, and the
-browser tests use them. They are test recordings that sherpa-onnx ships with its models, read from LibriSpeech
-(Panayotov et al., CC BY 4.0). Only the recordings are fetched from the Parakeet repository, not its model.</p>
+<p>The page without a microphone plays these recordings through the capture path a microphone takes, and the browser
+tests use them. They are test recordings that sherpa-onnx ships with its models, LibriSpeech readings (CC BY 4.0).
+Only the recording is fetched from the Parakeet repository, not its model.</p>
 <div class="table"><table>
-<thead><tr><th>Clip</th><th>Source (repository, revision, path)</th><th>Size</th><th>SHA-256</th><th>Licence</th></tr></thead>
+<thead><tr><th>Clip</th><th>Repository, revision, path</th><th>Size</th><th>SHA-256</th><th>Licence</th></tr></thead>
 <tbody>
-<tr><td>“well, I don't wish to see it any more …”</td><td><code>https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8</code>, <code>c71fb9dd741f3f98f5149db796c59affd29341f3</code>, <code>test_wavs/0.wav</code></td><td>237,964</td><td><code>5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150</code></td><td>CC BY 4.0 (recording); repository CC BY 4.0</td></tr>
+<tr><td>“well, I don't wish to see it any more …”</td><td><code>https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8</code>, <code>c71fb9dd741f3f98f5149db796c59affd29341f3</code>, <code>test_wavs/0.wav</code></td><td>237,964</td><td><code>5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150</code></td><td>CC BY 4.0</td></tr>
 <tr><td>“yet these thoughts affected …” (LibriSpeech 1221-135766-0002, 8 kHz)</td><td>the Zipformer repository above, <code>test_wavs/8k.wav</code></td><td>77,244</td><td><code>f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e</code></td><td>CC BY 4.0</td></tr>
 </tbody>
 </table></div>
+<h2 id="the-sherpa-onnx-library-linked-at-build-time"><a class="anchor" href="#the-sherpa-onnx-library-linked-at-build-time">The sherpa-onnx library linked at build time</a></h2>
+<p>With the <code>sherpa</code> feature, the build script of <code>sherpa-onnx-sys</code> 2.0.4 links sherpa-onnx's prebuilt static
+library (Apache-2.0). Left alone, it downloads the archive from the project's GitHub release <strong>without checking a
+checksum</strong>. <code>crates/shruti-native/scripts/fetch-models.sh</code> fetches the archive for this machine, checks it against
+the SHA-256 GitHub publishes for the release asset, and prints the <code>SHERPA_ONNX_ARCHIVE_DIR</code> to build with, so
+nothing unchecked is downloaded at build time.</p>
+<div class="table"><table>
+<thead><tr><th>Archive</th><th>URL</th><th>SHA-256</th><th>Size</th></tr></thead>
+<tbody>
+<tr><td><code>sherpa-onnx-v2.0.4-linux-x64-static-lib.tar.bz2</code></td><td><code>https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/</code> + name</td><td><code>26b2dcc7d07885bf3d0662c656bd6f8bdd24f83dad024fead68b1571aba052ed</code></td><td>25,417,761</td></tr>
+<tr><td><code>sherpa-onnx-v2.0.4-linux-aarch64-static-lib.tar.bz2</code></td><td>same release</td><td><code>c0bf26fb6bee71201992fed8b331d5788041f95c5a38697f10d4926787502916</code></td><td>23,947,180</td></tr>
+</tbody>
+</table></div>
+<p>The x86-64 checksum was also confirmed on a copy downloaded by the build. Other platforms: download the archive named
+in <code>sherpa-onnx-sys</code>'s build script and check it against the release's published digest before setting
+<code>SHERPA_ONNX_ARCHIVE_DIR</code>.</p>
         </article>
         <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/models.md">Read docs/models.md on GitHub</a></p>
       </main>

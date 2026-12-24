@@ -6,7 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
 
 [[test]]
 name = "nothing_throws"
@@ -75,6 +79,22 @@ path = "tests/guarantees/spoken.rs"
 [[test]]
 name = "journal"
 path = "tests/guarantees/journal.rs"
+
+[[test]]
+name = "voice_corrections"
+path = "tests/guarantees/voice_corrections.rs"
+
+[[test]]
+name = "hearing_again"
+path = "tests/guarantees/hearing_again.rs"
+
+[[test]]
+name = "sign_off"
+path = "tests/guarantees/sign_off.rs"
+
+[[test]]
+name = "silence"
+path = "tests/guarantees/silence.rs"
 
 [lints]
 workspace = true

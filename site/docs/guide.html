@@ -15,6 +15,7 @@
         <a href="tutorial.html">Tutorial</a>
         <a href="guide.html" aria-current="page">Guide</a>
         <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
         <a href="faq.html">FAQ</a>
         <a href="index.html">All documents</a>
         <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
@@ -29,10 +30,19 @@
           <li><a href="#the-thirteen-guarantees">The thirteen guarantees</a></li>
           <li><a href="#what-the-guarantees-do-not-check">What the guarantees do not check</a></li>
           <li><a href="#settings">Settings</a></li>
+          <li><a href="#silence-short-words-and-provisional-answers">Silence, short words and provisional answers</a></li>
           <li><a href="#changes-of-form">Changes of form</a></li>
           <li><a href="#drive-a-dictation">Drive a dictation</a></li>
           <li><a href="#rebuild-after-a-crash">Rebuild after a crash</a></li>
           <li><a href="#show-questions-and-doubt">Show questions and doubt</a></li>
+          <li><a href="#corrections-by-voice">Corrections by voice</a></li>
+          <li><a href="#words-per-field">Words per field</a></li>
+          <li><a href="#two-languages-in-one-dictation">Two languages in one dictation</a></li>
+          <li><a href="#a-third-hearing">A third hearing</a></li>
+          <li><a href="#ready-to-sign">Ready to sign</a></li>
+          <li><a href="#the-history">The history</a></li>
+          <li><a href="#how-it-works-inside">How it works inside</a></li>
+          <li><a href="#measured-speed-and-memory">Measured speed and memory</a></li>
         </ol>
       </nav>
       <main id="main">
@@ -176,12 +186,32 @@ refused); <code>number_words</code> (such as <code>(&quot;twelve&quot;, 12)</cod
 <code>units</code> (such as <code>(&quot;millimetres&quot;, &quot;mm&quot;)</code>), for the rules of form; and <code>equivalents</code>, groups of words that mean the same when two hearings are compared, such as <code>[&quot;18&quot;, &quot;eighteen&quot;]</code>. A
 group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal.</p>
 <p><strong>A recogniser</strong> (<code>RecogniserDraft::new(name)</code>): <code>languages</code> it serves (empty: all), its own <code>answer_budget_ms</code>
-(<code>None</code>: the default), and <code>fallback</code>, which marks its text as provisional.</p>
+(<code>None</code>: the default), <code>fallback</code>, which marks its text as provisional, and <code>shortest_ms</code> (0 to 10,000; 0: none),
+the shortest part it is sent. A shorter part goes to the next recogniser in the order that takes it.</p>
+<h2 id="silence-short-words-and-provisional-answers"><a class="anchor" href="#silence-short-words-and-provisional-answers">Silence, short words and provisional answers</a></h2>
+<p>A recogniser that answers with empty text (or only spaces) heard nothing. The part ends at once: no other recogniser
+is asked, neither the next in the order nor a second hearing, and answers still awaited are forgotten. A part shorter
+than every recogniser of its language takes is not sent to any.</p>
+<p>What that means depends on what the host heard. Its speech detector says so in the cut: <code>Command::Cut { voiced, .. }</code>
+(<code>voiced</code> in JSON, <code>true</code> when left out, the safe side).</p>
+<div class="table"><table>
+<thead><tr><th>The cut said</th><th>Empty answer</th><th>Too short for every recogniser</th></tr></thead>
+<tbody>
+<tr><td>no voice (<code>voiced: false</code>)</td><td>silence: a phrase with empty text that places nothing</td><td>silence: the part is discarded</td></tr>
+<tr><td>a voice (<code>voiced: true</code>)</td><td>not heard, reason <code>EmptyAnswer</code></td><td>not heard, reason <code>TooShort</code></td></tr>
+</tbody>
+</table></div>
+<p>A spoken &quot;no&quot; lasts about a fifth of a second and can decide what a sentence means, so a part with a voice in it never
+vanishes unseen: a <code>NotHeard</code> event with its first sample and length says &quot;something was said here that nobody
+understood&quot;, <code>readiness().not_heard</code> lists it (not ready to sign), and the history shows it.</p>
+<p>A recogniser may also call its own answer provisional (<code>WishAnswer::Heard { provisional: true, .. }</code>, or
+<code>HeardTimed</code>): the phrase is then provisional, as a fallback's is, and every item holding its words is shown &quot;to
+confirm&quot;, whatever the placer said.</p>
 <p><strong>A layout</strong> (<code>LayoutDraft { fields }</code>): <code>FieldDraft::plain(id)</code> for a field. A field with fields of its own is a group:
 its fields repeat in rows, from 1. <code>FieldDraft::alone(id)</code> is a field that takes a decisive word by itself, such as a
 side or a yes or no; only there may a decisive word stand apart from the word after it.</p>
 <h3 id="settings-reference"><a class="anchor" href="#settings-reference">Settings reference</a></h3>
-<p>31 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
+<p>33 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
 outside its range is a <code>SettingsProblem::OutOfRange</code> naming the setting. A &quot;fixed&quot; limit is not a setting: the
 default is the limit.</p>
 <div class="table"><table>
@@ -192,6 +222,7 @@ default is the limit.</p>
 <tr><td><code>part_ms_max</code></td><td>30,000 ms</td><td>500 ms to 120,000 ms</td><td><code>limits.part_ms_max</code></td><td>The longest part. Recognisers take up to about 30 s; the client cuts long before.</td></tr>
 <tr><td><code>part_budget_ms</code></td><td>20,000 ms</td><td>500 ms to 120,000 ms</td><td><code>limits.part_budget_ms</code></td><td>Time for all hearings of one part, from the moment it can be heard. 20 s leaves the local fallback room after a cloud recogniser gave up.</td></tr>
 <tr><td><code>answer_budget_ms</code></td><td>6,000 ms</td><td>100 ms to 120,000 ms</td><td><code>RecogniserDraft::answer_budget_ms</code></td><td>Time one recogniser has to answer, when its settings name none.</td></tr>
+<tr><td><code>shortest_ms</code></td><td>0 ms</td><td>0 ms to 10,000 ms</td><td><code>RecogniserDraft::shortest_ms</code></td><td>The shortest part a recogniser is sent, when its settings name one; 0 means none. A part shorter than every recogniser's shortest is not heard by any. Up to 10 s.</td></tr>
 <tr><td><code>part_wait_ms</code></td><td>1,500 ms</td><td>0 ms to 60,000 ms</td><td><code>limits.part_wait_ms</code></td><td>How long missing frames or a missing part are waited for before the gap is reported.</td></tr>
 <tr><td><code>live_first_ms</code></td><td>1,200 ms</td><td>100 ms to 30,000 ms</td><td><code>limits.live_first_ms</code></td><td>Sound before the first live words are read.</td></tr>
 <tr><td><code>live_every_ms</code></td><td>600 ms</td><td>100 ms to 30,000 ms</td><td><code>limits.live_every_ms</code></td><td>New sound between two readings of live words.</td></tr>
@@ -212,6 +243,7 @@ default is the limit.</p>
 <tr><td><code>name_chars_max</code></td><td>128</td><td>not a setting</td><td>fixed: code points in a language code, recogniser name or field id</td><td>Code points in an id or a name given by the host.</td></tr>
 <tr><td><code>events_max</code></td><td>100,000</td><td>16 to 10,000,000</td><td><code>limits.events_max</code></td><td>Events in one dictation. With the parts limit this bounds the journal.</td></tr>
 <tr><td><code>word_list_max</code></td><td>100</td><td>not a setting</td><td>fixed: words in each of a language's <code>words</code>, <code>decisive</code> and <code>equivalents</code></td><td>Words in one language's word list. Some cloud recognisers bill more above 100.</td></tr>
+<tr><td><code>correction_reach_phrases</code></td><td>5</td><td>not a setting</td><td>fixed: phrases a spoken &quot;change … to …&quot; looks back over</td><td>Phrases, counted back from the last, in which &quot;change &lt;a&gt; to &lt;b&gt;&quot; looks for the words <code>a</code>. A person correcting by voice means what they just said; reaching further back would let a common word be changed in a phrase they no longer see.</td></tr>
 <tr><td><code>foreign_share_permille</code></td><td>300 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>LanguageDraft::foreign_share_permille</code></td><td>Share of letters from scripts the language does not allow, above which an answer is refused.</td></tr>
 <tr><td><code>low_confidence_permille</code></td><td>0 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>SettingsDraft::low_confidence_permille</code></td><td>Confidence below which a phrase is shown as low. 0: never.</td></tr>
 <tr><td><code>part_gaps_max</code></td><td>32</td><td>1 to 1,024</td><td><code>limits.part_gaps_max</code></td><td>Gaps remembered in one part; a part with more is not heard.</td></tr>
@@ -643,6 +675,100 @@ notes: the right door is open.</code></pre>
 confirm and names its question. The answer replaces the disputed word with
 the chosen one, keeping its place in the phrase. Its words are still heard words: option 1 is what the second
 recogniser wrote, so guarantee 8 holds.</p>
+<h2 id="corrections-by-voice"><a class="anchor" href="#corrections-by-voice">Corrections by voice</a></h2>
+<p>Two kinds of spoken command live in a language's settings. <strong>Fixed phrases</strong> are commands when said as a phrase of
+their own: <code>commands: vec![(&quot;scratch that&quot;.into(), VoiceCommand::UndoLast), (&quot;next row&quot;.into(),
+VoiceCommand::NextRow)]</code>. <strong>Patterns</strong> take heard words: a <code>CommandPattern { command, prefix, middle }</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Said</th><th>Setting</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td>&quot;scratch that&quot;</td><td>fixed, <code>UndoLast</code></td><td>The phrase before and the command itself are taken out, as if never said.</td></tr>
+<tr><td>&quot;next row&quot;</td><td>fixed, <code>NextRow</code></td><td>The cursor moves to the next row of its group.</td></tr>
+<tr><td>&quot;no, right&quot;</td><td>pattern <code>CorrectLast</code>, prefix &quot;no&quot;</td><td>The last decisive word of the phrase before becomes the heard word, which must itself be decisive.</td></tr>
+<tr><td>&quot;change twelve to fifteen&quot;</td><td>pattern <code>Change</code>, prefix &quot;change&quot;, middle &quot;to&quot;</td><td>The last occurrence of the heard &quot;twelve&quot; in the last five phrases becomes the heard &quot;fifteen&quot;.</td></tr>
+<tr><td>&quot;go to notes&quot;</td><td>pattern <code>GoTo</code>, prefix &quot;go to&quot;</td><td>The cursor moves to the field the language names &quot;notes&quot; (<code>FieldDraft.names</code>).</td></tr>
+</tbody>
+</table></div>
+<p>A phrase is a command only when all of it fits, so &quot;no crack seen&quot; stays words: &quot;no&quot; is followed by more than one
+word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,
+<code>Corrected</code>; the replaced word is marked replaced and still counted. A command that cannot act (nothing to correct,
+the person's own word, a word inside an open question, no such field) stays as words, shown, never dropped. A
+correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
+words end withdrawn, like &quot;scratch that&quot;.</p>
+<h2 id="words-per-field"><a class="anchor" href="#words-per-field">Words per field</a></h2>
+<p>A field may carry words recognisers should expect while the cursor stands in it, <code>FieldDraft.words</code>: &quot;millimetres&quot;
+for a measurement, &quot;left&quot; and &quot;right&quot; for a side. Each hearing's word list is the language's words plus the focused
+field's, within <code>word_list_max</code>. Only words written in the scripts of the part's language go with a hearing, so a
+field's words never cross into another language.</p>
+<h2 id="two-languages-in-one-dictation"><a class="anchor" href="#two-languages-in-one-dictation">Two languages in one dictation</a></h2>
+<p>With <code>switch_language_by_script</code>, an answer refused because its letters belong to another script, when they fit
+another language of the settings, has the part heard again in that language, with that language's recognisers and
+word list, once per part. The phrase records the language it was finally heard in. It is off by default.</p>
+<h2 id="a-third-hearing"><a class="anchor" href="#a-third-hearing">A third hearing</a></h2>
+<p>With <code>third_hearing</code>, when two hearings differ in a decisive word and a third recogniser serves the language, the
+core asks it too, while the part's sound is still held and within the part's budget. The question then carries
+<code>recommended</code>: the option two of the three hearings agree on. Nothing is settled for the person: the question stays
+open and the phrase stays disputed until they answer. Without a third recogniser, or when its answer is late, the
+question is asked as before.</p>
+<h2 id="ready-to-sign"><a class="anchor" href="#ready-to-sign">Ready to sign</a></h2>
+<p><code>Dictation::readiness()</code> lists what still stands between a dictation and a signature: open questions, items to
+confirm, words not placed (held by nobody, or shown as not placed), parts not heard, runs of parts that never
+arrived, parts still being heard or awaited, and whether the dictation broke a rule of its own. <code>ready</code> is true
+when every list is empty; instruction items (spoken headings) are listed for the person to see but keep nothing
+from being ready. It is pure: asking makes no event. The server sends it to every session as a <code>readiness</code> message
+whenever it changes, so a client (the server's console included) shows the core's answer and never works out its own.</p>
+<h2 id="the-history"><a class="anchor" href="#the-history">The history</a></h2>
+<p><code>shruti_core::history(dictation.events())</code> reads the event record as a history a person can follow: what was heard
+and by whom, where each word went and how sure, what the person changed and when, which questions were asked
+(with the recommended option) and how they were answered, which commands were said and what they corrected. Each
+entry has its event number and moment. The entries hold the text, since it is the host's record; their <code>Debug</code>
+form shows text lengths only, so a log never carries words.</p>
+<h2 id="how-it-works-inside"><a class="anchor" href="#how-it-works-inside">How it works inside</a></h2>
+<pre><code> sound ─► door ─► ordered parts ─► recognisers ─► commit ─► placer ─► events
+          offsets  numbered by       budget, order,   atomic    spans     numbered,
+          checked  the client        fallback,                checked   replayable
+                                     second hearing
+            └► live words (only what two readings agree on stands still)</code></pre>
+<ul>
+<li><strong>The door.</strong> Every frame names its part, the part's first sample and its own offset. Frames may come in any
+order; they fill their holes. Sound that never arrived is reported at its exact samples. A client that keeps its
+sound is told the offset to send again from. Room for sound is reserved when a dictation starts and holds a part
+until it is heard; a frame allocates nothing, except the copy of sound a reading of live words takes. The copy each
+recogniser receives is never more than the sound held, so a dictation holds at most twice its sound limit.</li>
+<li><strong>Hearing.</strong> Recognisers are asked in the order of the settings, each with a time budget of its own: a part is given
+up only after each one was asked, so a slow recogniser never uses up the next one's time. The part budget only
+bounds the wait for a better or second answer. An answer is checked before it counts: too long, too many words for its sound, control characters, or letters
+of a script the language does not allow, and the next recogniser is asked. A fallback's text is provisional.</li>
+<li><strong>Second hearing.</strong> When set, each part is heard by two recognisers. Where they differ in a decisive word (sides,
+negations, numbers: a setting per language) the phrase is marked disputed and the person is asked. Words a language
+lists as equivalent (&quot;18&quot; and &quot;eighteen&quot;) raise nothing. An item that holds, stands beside or jumps over disputed
+words names the question and stays &quot;to confirm&quot; until it is answered; the answer keeps its place in the phrase.</li>
+<li><strong>Order.</strong> Phrases are committed in the order spoken, whatever order the answers come in. A part that never arrives
+is reported with the samples around it.</li>
+<li><strong>Placement.</strong> A placer proposes items made of spans of heard words. It cannot give text: the core builds it. A
+proposal that doubles or overlaps a word, points outside what was heard, touches the person's text, or separates a
+decisive word from the word after it (&quot;no&quot; from &quot;crack&quot;, &quot;12&quot; from &quot;mm&quot;) is refused as a whole; words it leaves out are &quot;not placed&quot;, and counted.</li>
+<li><strong>The person's text.</strong> An item the person edited is theirs. Undo takes a phrase out and leaves the person's items
+alone. A placement prepared before the person's last change is refused as stale.</li>
+<li><strong>Crash.</strong> The events alone rebuild the state that matters. They hold no sound. After a rebuild the client sends
+again the sound of every part not committed; wish ids carry the rebuild's number, so an answer to an old wish is
+never taken for a new one.</li>
+</ul>
+<h2 id="measured-speed-and-memory"><a class="anchor" href="#measured-speed-and-memory">Measured speed and memory</a></h2>
+<p>Measured with <code>cargo test --release -p shruti-core --test measure -- --ignored --nocapture</code>, on a server with an AMD
+EPYC (the container limited to 4 CPUs and 3 GB, the machine shared with another build at the time), Rust 1.100.1,
+Linux. One run; the numbers vary with load, the maxima most.</p>
+<div class="table"><table>
+<thead><tr><th>What</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>One sound frame (1600 samples, 100 ms)</td><td>p50 0.30 µs, p99 0.80 µs</td></tr>
+<tr><td>One cut (a part of 2 s; the hearing wish is made)</td><td>p50 4.8 µs, p99 85 µs</td></tr>
+<tr><td>One tick</td><td>p50 0.25 µs, p99 1.3 µs</td></tr>
+<tr><td>Checking a placement</td><td>0.5 to 0.75 ms per 1000 words; 139 ms for the largest dictation (200,000 words)</td></tr>
+<tr><td>Memory of one dictation</td><td>1.98 MB, reserved at start; 3.42 MB with 60 s of sound waiting to be heard</td></tr>
+<tr><td>The simulator</td><td>about 1,300 whole dictations, 134,000 checked steps a second, on one CPU</td></tr>
+</tbody>
+</table></div>
         </article>
         <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/guide.md">Read docs/guide.md on GitHub</a></p>
       </main>

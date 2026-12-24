@@ -2,13 +2,19 @@
 //! start hearing parts that are complete or waited for long enough, ask recognisers within the
 //! limit of parallel hearings, and resolve hearings that are done.
 
-use crate::base::units::{DurationMs, PartNo, SampleOffset, Samples};
+use std::sync::Arc;
+
+use crate::base::units::{DurationMs, PartNo, RecogniserNo, SampleOffset, Samples};
 use crate::dictation::stepper::Stepper;
 use crate::dictation::work::{PartHearing, Resolution};
+use crate::model::defaults::WORD_LIST_MAX;
+use crate::model::language::Language;
 use crate::model::outcome::Failure;
 use crate::model::phrase::{Doubt, Gap, NotHeard, NotHeardReason, Phrase, Stretch};
+use crate::model::script::Script;
+use crate::model::settings::Settings;
 use crate::model::wish::{HearWish, Wish};
-use crate::recognition::compare::disputes;
+use crate::recognition::compare::{Dispute, disputes, recommend};
 use crate::recognition::hearing::{Heard, Hearing};
 
 impl Stepper<'_> {
@@ -70,35 +76,20 @@ impl Stepper<'_> {
     fn begin_hearing(&mut self, part: PartNo, start: SampleOffset, length: Samples) {
         let gaps = self.work.sound.gaps(part, length);
         let clip = self.work.sound.clip(part, length);
-        let arrived = self
-            .work
-            .sound
-            .get(part)
-            .map_or(0, |slot| slot.covered.end());
         let _reading = self.work.readings.remove(&part);
-        let gap_count = u64::try_from(gaps.len()).unwrap_or(u64::MAX);
-        let resolution = if length.0 == 0 {
-            Some(Resolution::Discarded)
-        } else if arrived == 0 || gap_count > self.settings.limits().part_gaps_max {
-            let reason = NotHeardReason::TooManyGaps;
-            let gaps = gaps.clone();
-            Some(Resolution::NotHeard(NotHeard {
-                part,
-                start,
-                length,
-                reason,
-                gaps,
-            }))
-        } else {
-            None
-        };
-        if let Some(resolution) = resolution {
+        if let Some(resolution) = self.nothing_to_hear((part, start, length), &gaps) {
             self.work.sound.release(part);
             let _previous = self.work.done.insert(part, resolution);
             return;
         }
         let language = self.durable.language_of(part).to_owned();
-        let hearing = self.new_hearing(&language);
+        let voiced = self.work.sound.get(part).is_none_or(|slot| slot.voiced);
+        if let Some(resolution) = self.too_short((part, start, length), &language, &gaps) {
+            self.work.sound.release(part);
+            let _previous = self.work.done.insert(part, resolution);
+            return;
+        }
+        let hearing = self.new_hearing(&language, length);
         let work = PartHearing {
             hearing,
             clip,
@@ -106,13 +97,102 @@ impl Stepper<'_> {
             length,
             gaps,
             language,
+            switched: false,
+            voiced,
         };
         let _previous = self.work.hearings.insert(part, work);
     }
 
-    /// A hearing by the recognisers of a language, within the part's budget.
-    fn new_hearing(&self, language: &str) -> Hearing {
-        let candidates = self.settings.recognisers_for(language);
+    /// How a part too short for every recogniser of its language ends: discarded as silence
+    /// when the host heard no voice in it, else not understood (`TooShort`), so that a short
+    /// word such as a "no" never vanishes unseen. `None` when some recogniser takes it, or
+    /// when the language has no recogniser at all (that part ends as `NoRecogniser`).
+    fn too_short(
+        &self,
+        (part, start, length): (PartNo, SampleOffset, Samples),
+        language: &str,
+        gaps: &[Gap],
+    ) -> Option<Resolution> {
+        let serving = self.settings.recognisers_for(language);
+        if serving.is_empty() || !self.candidates(language, length).is_empty() {
+            return None;
+        }
+        if !self.work.sound.get(part).is_none_or(|slot| slot.voiced) {
+            return Some(Resolution::Discarded);
+        }
+        Some(Resolution::NotHeard(NotHeard {
+            part,
+            start,
+            length,
+            reason: NotHeardReason::TooShort,
+            gaps: gaps.to_vec(),
+        }))
+    }
+
+    /// The recognisers of a language, in order, that take a part `length` long.
+    pub(crate) fn candidates(&self, language: &str, length: Samples) -> Vec<RecogniserNo> {
+        let duration = self.settings.sample_rate().duration_of(length);
+        let serving = self.settings.recognisers_for(language).into_iter();
+        let takes = |number: &RecogniserNo| {
+            let recogniser = self.settings.recogniser(*number);
+            recogniser.is_some_and(|recogniser| recogniser.takes(duration))
+        };
+        serving.filter(takes).collect()
+    }
+
+    /// How a part ends without a hearing: discarded when empty, not heard when no sound came or
+    /// too many gaps; `None` when it is to be heard.
+    fn nothing_to_hear(
+        &self,
+        (part, start, length): (PartNo, SampleOffset, Samples),
+        gaps: &[Gap],
+    ) -> Option<Resolution> {
+        let arrived = self
+            .work
+            .sound
+            .get(part)
+            .map_or(0, |slot| slot.covered.end());
+        let gap_count = u64::try_from(gaps.len()).unwrap_or(u64::MAX);
+        if length.0 == 0 {
+            return Some(Resolution::Discarded);
+        }
+        if arrived != 0 && gap_count <= self.settings.limits().part_gaps_max {
+            return None;
+        }
+        let reason = NotHeardReason::TooManyGaps;
+        let gaps = gaps.to_vec();
+        Some(Resolution::NotHeard(NotHeard {
+            part,
+            start,
+            length,
+            reason,
+            gaps,
+        }))
+    }
+
+    /// Asks a third recogniser about every part whose two hearings differ in a decisive word,
+    /// when the settings want it and the part's budget allows. The part's sound is still held.
+    pub fn escalate_disputes(&mut self) {
+        if !self.settings.third_hearing() {
+            return;
+        }
+        let now = self.now;
+        let settings = Arc::clone(&self.settings);
+        let disputed = self
+            .work
+            .hearings
+            .values_mut()
+            .filter(|work| work.hearing.can_escalate(now))
+            .filter(|work| has_dispute(work, &settings));
+        disputed.for_each(|work| {
+            let _escalated = work.hearing.escalate(now);
+        });
+    }
+
+    /// A hearing by the recognisers of a language that take a part `length` long, within the
+    /// part's budget.
+    pub(crate) fn new_hearing(&self, language: &str, length: Samples) -> Hearing {
+        let candidates = self.candidates(language, length);
         let wanted = if self.settings.second_hearing() { 2 } else { 1 };
         let budget = DurationMs(self.settings.limits().part_budget_ms);
         Hearing::new(candidates, wanted, self.now.after(budget))
@@ -122,7 +202,10 @@ impl Stepper<'_> {
     pub fn ask_recognisers(&mut self) {
         let limit = usize::try_from(self.settings.limits().parallel_hearings_max).unwrap_or(1);
         let hearings = self.work.hearings.values();
-        let waiting: usize = hearings.map(|work| work.hearing.waiting_count()).sum();
+        // A hearing that heard nothing is done: its asks still awaited are forgotten when it is
+        // finished, and take no room from the parts after it.
+        let open = hearings.filter(|work| !work.hearing.is_silent());
+        let waiting: usize = open.map(|work| work.hearing.waiting_count()).sum();
         let mut room = limit.saturating_sub(waiting);
         let mut next = self.work.hearings.keys().next().copied();
         while let Some(part) = next {
@@ -143,10 +226,11 @@ impl Stepper<'_> {
         let Some(work) = self.work.hearings.get(&part) else {
             return false;
         };
-        if work.hearing.asks_due(self.now) == 0 {
-            return false;
-        }
-        let Some(recogniser) = work.hearing.peek_next() else {
+        let Some(recogniser) = work
+            .hearing
+            .peek_next()
+            .filter(|_| work.hearing.asks_due(self.now) > 0)
+        else {
             return false;
         };
         let budget = self
@@ -155,6 +239,7 @@ impl Stepper<'_> {
             .map(|r| r.answer_budget());
         let until = self.now.after(budget.unwrap_or_default());
         let second = work.hearing.wants_second() && work.hearing.in_hand() > 0;
+        let words = self.words_for(&work.language);
         let wish = self.wish_id();
         let Some(work) = self.work.hearings.get_mut(&part) else {
             return false;
@@ -162,16 +247,12 @@ impl Stepper<'_> {
         let Some(asked) = work.hearing.ask_next(wish, until) else {
             return false;
         };
-        let words = self
-            .settings
-            .language(&work.language)
-            .map(|language| language.words());
         self.step.wishes.push(Wish::Hear(HearWish {
             id: wish,
             part,
             recogniser: asked,
             language: work.language.clone(),
-            words: words.unwrap_or_default(),
+            words,
             sound: work.clip.clone(),
             sample_rate: self.settings.sample_rate(),
             until,
@@ -179,6 +260,39 @@ impl Stepper<'_> {
             second,
         }));
         true
+    }
+
+    /// The word list of a hearing: the language's, and the words of the field the cursor stands
+    /// in that are written in the language's scripts. Within `word_list_max`, the field's words
+    /// are kept and the language's fill the rest.
+    fn words_for(&self, code: &str) -> Arc<[String]> {
+        let Some(language) = self.settings.language(code) else {
+            return Arc::default();
+        };
+        let own = language.words();
+        let layout = self.settings.layout();
+        let field_words = self
+            .durable
+            .focus
+            .field
+            .as_ref()
+            .map(|f| layout.words_of(f));
+        let mut extra: Vec<&String> = Vec::new();
+        for word in field_words.unwrap_or(&[]) {
+            if fits_scripts(word, language) && !own.contains(word) && !extra.contains(&word) {
+                extra.push(word);
+            }
+        }
+        if extra.is_empty() {
+            return own;
+        }
+        let max = usize::try_from(WORD_LIST_MAX.default).unwrap_or(usize::MAX);
+        let extra_kept = extra.len().min(max);
+        let own_kept = own.iter().take(max.saturating_sub(extra_kept));
+        own_kept
+            .chain(extra.into_iter().take(max))
+            .cloned()
+            .collect()
     }
 
     /// Resolves every hearing that is done and releases its sound.
@@ -195,15 +309,14 @@ impl Stepper<'_> {
                 continue;
             };
             self.work.sound.release(part);
+            let forgotten = work.hearing.waiting_wishes().into_iter();
+            forgotten.for_each(|wish| self.wish(Wish::Forget(wish)));
             let resolution = match work.hearing.outcome() {
+                Ok(heard) if heard.text.as_str().is_empty() && work.voiced => {
+                    not_heard(part, work, NotHeardReason::EmptyAnswer)
+                }
                 Ok(heard) => self.phrase_of(part, &work, heard),
-                Err(reason) => Resolution::NotHeard(NotHeard {
-                    part,
-                    start: work.start,
-                    length: work.length,
-                    reason,
-                    gaps: work.gaps,
-                }),
+                Err(reason) => not_heard(part, work, reason),
             };
             let _previous = self.work.done.insert(part, resolution);
         }
@@ -215,17 +328,17 @@ impl Stepper<'_> {
         let language = self.settings.language(&work.language);
         let found = match (&heard.second, language) {
             (Some(second), Some(language)) => {
-                disputes(heard.text.as_str(), second.as_str(), language)
+                let found = disputes(heard.text.as_str(), second.as_str(), language);
+                with_recommendations(found, &heard, language)
             }
             (Some(_) | None, _) => Vec::new(),
         };
+        let fallback = self.settings.recogniser(heard.recogniser);
+        let silent = heard.text.as_str().is_empty();
         let doubt = Doubt {
-            provisional: self
-                .settings
-                .recogniser(heard.recogniser)
-                .is_some_and(|r| r.is_fallback()),
+            provisional: heard.provisional || fallback.is_some_and(|r| r.is_fallback()),
             low_confidence: heard.confidence.is_some_and(|value| value < low),
-            unchecked: work.hearing.wants_second() && heard.second.is_none(),
+            unchecked: work.hearing.wants_second() && heard.second.is_none() && !silent,
             disputed: !found.is_empty(),
             unasked: false,
         };
@@ -244,6 +357,51 @@ impl Stepper<'_> {
         };
         Resolution::Heard(Box::new(phrase), found)
     }
+}
+
+/// A part whose hearing ended without a phrase.
+fn not_heard(part: PartNo, work: PartHearing, reason: NotHeardReason) -> Resolution {
+    Resolution::NotHeard(NotHeard {
+        part,
+        start: work.start,
+        length: work.length,
+        reason,
+        gaps: work.gaps,
+    })
+}
+
+/// True when the two hearings in hand differ in a decisive word.
+fn has_dispute(work: &PartHearing, settings: &Settings) -> bool {
+    let Ok(heard) = work.hearing.outcome() else {
+        return false;
+    };
+    let language = settings.language(&work.language);
+    match (&heard.second, language) {
+        (Some(second), Some(language)) => {
+            !disputes(heard.text.as_str(), second.as_str(), language).is_empty()
+        }
+        (Some(_) | None, _) => false,
+    }
+}
+
+/// The disputes with the option a third hearing agrees on, when one came.
+fn with_recommendations(found: Vec<Dispute>, heard: &Heard, language: &Language) -> Vec<Dispute> {
+    let Some(third) = &heard.third else {
+        return found;
+    };
+    let first = heard.text.as_str();
+    let recommended = |dispute: Dispute| Dispute {
+        recommended: recommend(first, &dispute, third.as_str(), language),
+        ..dispute
+    };
+    found.into_iter().map(recommended).collect()
+}
+
+/// True when every letter of a word is in a script the language allows.
+fn fits_scripts(word: &str, language: &Language) -> bool {
+    word.chars()
+        .filter_map(Script::of)
+        .all(|script| language.allows(script))
 }
 
 /// The gaps of a part being heard.

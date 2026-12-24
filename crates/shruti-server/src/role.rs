@@ -57,17 +57,36 @@ impl Role {
 /// and compares it on revoke.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Caller {
-    /// The host's name for the caller.
+    /// The host's name for the caller: a person, or a service acting for people.
     pub principal: String,
+    /// The person a service acts for, when it says so in its hello; the hook must allow the
+    /// service to delegate ([`Ask::Delegate`]).
+    pub on_behalf_of: Option<String>,
 }
 
 impl Caller {
-    /// A caller with this name.
+    /// A caller with this name, acting for itself.
     #[must_use]
     pub fn new(principal: &str) -> Caller {
         Caller {
             principal: principal.to_owned(),
+            on_behalf_of: None,
         }
+    }
+
+    /// The same caller acting for a person (or for itself, with `None`).
+    #[must_use]
+    pub fn acting_for(self, person: Option<&str>) -> Caller {
+        Caller {
+            on_behalf_of: person.map(str::to_owned),
+            ..self
+        }
+    }
+
+    /// Whether either name is this one: the service's or the person's.
+    #[must_use]
+    pub fn named(&self, name: &str) -> bool {
+        self.principal == name || self.on_behalf_of.as_deref() == Some(name)
     }
 }
 
@@ -77,6 +96,13 @@ impl fmt::Debug for Caller {
         formatter
             .debug_struct("Caller")
             .field("principal_chars", &self.principal.chars().count())
+            .field(
+                "on_behalf_of_chars",
+                &self
+                    .on_behalf_of
+                    .as_ref()
+                    .map(|person| person.chars().count()),
+            )
             .finish()
     }
 }
@@ -97,6 +123,11 @@ pub enum Ask<'a> {
         dictation: &'a DictationId,
         /// The role.
         role: Role,
+    },
+    /// Act for another person (the caller's `on_behalf_of`): asked before the open or attach.
+    Delegate {
+        /// The person.
+        on_behalf_of: &'a str,
     },
     /// Send one message in a session it already has.
     Send {

@@ -3,30 +3,30 @@
 
 use std::path::Path;
 
-use crate::comment::Comment;
+use crate::breach::Breach;
 use crate::source_files::{SourceFile, is_comment_line, leading_identifier};
 
 /// Names that say nothing about what a module does.
 const BANNED: [&str; 4] = ["utils", "helpers", "common", "manager"];
-/// What every comment of this rule advises.
+/// What every breach of this rule advises.
 const ADVICE: &str = "name the module after what it does";
 /// The title of this rule in reports.
 pub const RULE: &str = "names: no module called utils, helpers, common or manager";
 
 /// Every file and every `mod` declaration with a banned name.
-pub fn comments(files: &[&SourceFile]) -> Vec<Comment> {
-    let mut comments: Vec<Comment> = files.iter().copied().filter_map(banned_file).collect();
-    comments.extend(files.iter().copied().flat_map(banned_declarations));
-    comments
+pub fn breaches(files: &[&SourceFile]) -> Vec<Breach> {
+    let mut breaches: Vec<Breach> = files.iter().copied().filter_map(banned_file).collect();
+    breaches.extend(files.iter().copied().flat_map(banned_declarations));
+    breaches
 }
 
-/// A comment when the module that `file` stands for has a banned name.
-fn banned_file(file: &SourceFile) -> Option<Comment> {
+/// A breach when the module that `file` stands for has a banned name.
+fn banned_file(file: &SourceFile) -> Option<Breach> {
     let name = module_name(&file.relative)?;
     if !is_banned(&name) {
         return None;
     }
-    Some(Comment::in_file(
+    Some(Breach::in_file(
         &file.shown,
         format!("module `{name}`: {ADVICE}"),
     ))
@@ -43,7 +43,7 @@ fn module_name(path: &Path) -> Option<String> {
 }
 
 /// Every `mod` declaration of `file` with a banned name.
-fn banned_declarations(file: &SourceFile) -> Vec<Comment> {
+fn banned_declarations(file: &SourceFile) -> Vec<Breach> {
     file.text
         .lines()
         .enumerate()
@@ -51,7 +51,7 @@ fn banned_declarations(file: &SourceFile) -> Vec<Comment> {
         .filter(|(_, name)| is_banned(name))
         .map(|(index, name)| {
             let message = format!("`mod {name}`: {ADVICE}");
-            Comment::at_line(&file.shown, index.saturating_add(1), message)
+            Breach::at_line(&file.shown, index.saturating_add(1), message)
         })
         .collect()
 }

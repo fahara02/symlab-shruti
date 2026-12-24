@@ -104,7 +104,7 @@ impl Stepper<'_> {
     }
 
     /// Removes the engine's items in one placement.
-    fn remove_items(&mut self, items: Vec<ItemId>) {
+    pub(crate) fn remove_items(&mut self, items: Vec<ItemId>) {
         if items.is_empty() {
             return;
         }

@@ -22,7 +22,11 @@ pub enum AskState {
         confidence: Option<Permille>,
         /// When each word was said; empty when the recogniser gave no times.
         times: Vec<WordTime>,
+        /// The recogniser said its text is provisional.
+        provisional: bool,
     },
+    /// It answered with empty text: it heard nothing. The hearing ends; nobody else is asked.
+    Silent,
     /// It failed, timed out, or its answer was refused.
     Failed,
 }
@@ -51,8 +55,12 @@ pub struct Heard {
     pub confidence: Option<Permille>,
     /// When each of its words was said; empty when unknown.
     pub times: Vec<WordTime>,
+    /// Its recogniser said the text is provisional.
+    pub provisional: bool,
     /// The second hearing's text, when one came.
     pub second: Option<Spoken>,
+    /// The third hearing's text, when one was asked about a dispute and came.
+    pub third: Option<Spoken>,
 }
 
 /// The hearing of one part.
@@ -63,6 +71,7 @@ pub struct Hearing {
     asks: Vec<Ask>,
     until: TimeMs,
     wanted: usize,
+    escalated: bool,
 }
 
 impl Hearing {
@@ -75,13 +84,40 @@ impl Hearing {
             asks: Vec::new(),
             until,
             wanted: wanted.max(1),
+            escalated: false,
         }
+    }
+
+    /// True when a third recogniser could still be asked: two answers are in hand and nothing
+    /// awaited, another recogniser is left in the order, the part's budget has not ended, and
+    /// no third was asked before.
+    #[must_use]
+    pub fn can_escalate(&self, now: TimeMs) -> bool {
+        let heard = self.count(|state| matches!(state, AskState::Heard { .. }));
+        let left = self.next < self.candidates.len();
+        let quiet = self.waiting_count() == 0;
+        !self.escalated
+            && self.wanted == 2
+            && heard == 2
+            && left
+            && quiet
+            && !self.until.has_come(now)
+    }
+
+    /// Wants a third answer from now on, once. False when it may not (see `can_escalate`).
+    pub fn escalate(&mut self, now: TimeMs) -> bool {
+        if !self.can_escalate(now) {
+            return false;
+        }
+        self.escalated = true;
+        self.wanted = 3;
+        true
     }
 
     /// How many more recognisers should be asked now.
     #[must_use]
     pub fn asks_due(&self, now: TimeMs) -> usize {
-        if self.has_answer() && self.until.has_come(now) {
+        if self.is_silent() || (self.has_answer() && self.until.has_come(now)) {
             return 0;
         }
         let in_hand = self.count(|state| !matches!(state, AskState::Failed));
@@ -195,34 +231,60 @@ impl Hearing {
         expired
     }
 
-    /// True when nothing more will come: nobody is awaited and nobody more will be asked.
+    /// True when nothing more will come: nobody is awaited and nobody more will be asked, or a
+    /// recogniser heard nothing (the asks still awaited are then forgotten).
     #[must_use]
     pub fn is_done(&self, now: TimeMs) -> bool {
         let waiting = self.count(|state| *state == AskState::Waiting);
-        waiting == 0 && self.asks_due(now) == 0
+        self.is_silent() || (waiting == 0 && self.asks_due(now) == 0)
+    }
+
+    /// True once a recogniser answered that it heard nothing.
+    #[must_use]
+    pub fn is_silent(&self) -> bool {
+        self.count(|state| *state == AskState::Silent) > 0
     }
 
     /// The outcome, once done: the answer of the first recogniser in the order that heard the
     /// part, and the next one's as the second hearing. Ties cannot happen: the order is total.
+    /// When no recogniser heard words but one heard nothing, the outcome is its empty text.
     pub fn outcome(&self) -> Result<Heard, NotHeardReason> {
         let mut heard = self.asks.iter().filter_map(|ask| match &ask.state {
             AskState::Heard {
                 text,
                 confidence,
                 times,
-            } => Some((ask.recogniser, text, *confidence, times)),
-            AskState::Waiting | AskState::Failed => None,
+                provisional,
+            } => Some((ask.recogniser, text, *confidence, (times, *provisional))),
+            AskState::Waiting | AskState::Silent | AskState::Failed => None,
         });
-        let Some((recogniser, text, confidence, times)) = heard.next() else {
-            return Err(self.reason_for_nothing());
+        let Some((recogniser, text, confidence, (times, provisional))) = heard.next() else {
+            return self.silence().ok_or_else(|| self.reason_for_nothing());
         };
         let second = heard.next().map(|(_, text, _, _)| text.clone());
+        let third = heard.next().map(|(_, text, _, _)| text.clone());
         Ok(Heard {
             recogniser,
             text: text.clone(),
             confidence,
             times: times.clone(),
+            provisional,
             second,
+            third: third.filter(|_| self.escalated),
+        })
+    }
+
+    /// The empty text of the first recogniser that heard nothing, if one did.
+    fn silence(&self) -> Option<Heard> {
+        let silent = self.asks.iter().find(|ask| ask.state == AskState::Silent)?;
+        Some(Heard {
+            recogniser: silent.recogniser,
+            text: Spoken::default(),
+            confidence: None,
+            times: Vec::new(),
+            provisional: false,
+            second: None,
+            third: None,
         })
     }
 
@@ -235,7 +297,8 @@ impl Hearing {
     }
 
     /// True once some recogniser's answer passed the checks.
-    fn has_answer(&self) -> bool {
+    #[must_use]
+    pub fn has_answer(&self) -> bool {
         self.count(|state| matches!(state, AskState::Heard { .. })) > 0
     }
 

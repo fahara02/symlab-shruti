@@ -1,0 +1,28 @@
+[package]
+name = "shruti-place-ai"
+description = "Ready-made placers that ask a language model where heard words belong; the model chooses heard words, never writes them, and the core checks every proposal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[features]
+anthropic = ["dep:ureq", "dep:rustls"]
+openai = ["dep:ureq", "dep:rustls"]
+
+[dependencies]
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+shruti-place = { path = "../shruti-place", version = "0.1.0" }
+shruti-hear = { path = "../shruti-hear", version = "0.1.0" }
+serde_json = "=1.0.157"
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+[lints]
+workspace = true

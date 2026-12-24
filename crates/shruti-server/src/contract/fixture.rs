@@ -34,6 +34,7 @@ pub const RESUME_SECONDS: u64 = 60;
 #[derive(Clone, Debug, Default)]
 pub struct AccessList {
     rights: Arc<Mutex<BTreeSet<(String, Role)>>>,
+    delegates: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl AccessList {
@@ -43,10 +44,33 @@ impl AccessList {
         let _new = rights.insert((principal.to_owned(), role));
     }
 
+    /// Lets a caller act for other people.
+    pub fn allow_delegation(&self, principal: &str) {
+        let mut delegates = self
+            .delegates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let _new = delegates.insert(principal.to_owned());
+    }
+
+    /// Withdraws only a caller's right to act for other people.
+    pub fn withdraw_delegation(&self, principal: &str) {
+        let mut delegates = self
+            .delegates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let _was = delegates.remove(principal);
+    }
+
     /// Withdraws every right of a caller.
     pub fn withdraw(&self, principal: &str) {
         let mut rights = self.rights.lock().unwrap_or_else(PoisonError::into_inner);
         rights.retain(|(name, _role)| name != principal);
+        let mut delegates = self
+            .delegates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let _was = delegates.remove(principal);
     }
 }
 
@@ -54,6 +78,13 @@ impl Authorise for AccessList {
     fn allows(&self, caller: &Caller, ask: &Ask<'_>) -> bool {
         let role = match ask {
             Ask::Open { role, .. } | Ask::Attach { role, .. } | Ask::Send { role, .. } => *role,
+            Ask::Delegate { .. } => {
+                let delegates = self
+                    .delegates
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                return delegates.contains(&caller.principal);
+            }
         };
         let rights = self.rights.lock().unwrap_or_else(PoisonError::into_inner);
         rights.contains(&(caller.principal.clone(), role))
@@ -208,6 +239,7 @@ pub fn cut(part: u32) -> ClientCommand {
         part: PartNo(part),
         part_start: part_start(part),
         length: Samples(PART_SAMPLES),
+        voiced: true,
     }
 }
 

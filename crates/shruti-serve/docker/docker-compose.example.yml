@@ -1,0 +1,35 @@
+# shruti-server with a native model, as an example. Put next to this file:
+#
+#   shruti.toml   the config (shruti.example.toml is a start)
+#   models/       the model files, fetched from their publisher (docs/models.md)
+#
+#   SHRUTI_TOKEN_DESK=$(openssl rand -hex 24) docker compose -f docker-compose.example.yml up
+#
+# The container keeps nothing but the journal volume; the config and models are read-only.
+
+services:
+  shruti:
+    image: ghcr.io/fahara02/shruti-server:latest
+    # Or build it here, with the whisper.cpp engine in the worker:
+    # build:
+    #   context: ../../..
+    #   dockerfile: crates/shruti-serve/docker/Dockerfile
+    #   args:
+    #     WORKER_FEATURES: whisper
+    ports:
+      - "7700:7700"
+    volumes:
+      - ./shruti.toml:/etc/shruti/shruti.toml:ro
+      - ./models:/models:ro
+      - journal:/var/lib/shruti
+    environment:
+      SHRUTI_TOKEN_DESK: ${SHRUTI_TOKEN_DESK:?set a token for the desk}
+    read_only: true
+    stop_grace_period: 15s
+    healthcheck:
+      # distroless has no shell or curl: check from outside, or use the orchestrator's HTTP probe
+      # on /healthz and /readyz.
+      disable: true
+
+volumes:
+  journal: {}

@@ -1,4 +1,4 @@
-//! Comment numbered ids in text: requirements such as `REQ-ABC-001` and deviations such as
+//! Breach numbered ids in text: requirements such as `REQ-ABC-001` and deviations such as
 //! `DEV-001`. Each id is a whole word: no letter, digit or `_` right before or after it.
 
 use crate::source_files::{leading_identifier, starts_word};

@@ -122,6 +122,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(length),
+            voiced: true,
         };
         self.send(at, &cut)
     }
@@ -145,6 +146,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: None,
+            provisional: false,
         };
         self.answer(at, wish, answer)
     }
@@ -357,6 +359,7 @@ fn random_sound_run(seed: u64) {
                 part: PartNo(part),
                 part_start: SampleOffset(start),
                 length: Samples(rng.between(0, part_max + 10)),
+                voiced: true,
             },
             1 => Command::Discard { part: PartNo(part) },
             2 if !pending.is_empty() => {
@@ -1091,6 +1094,7 @@ fn every_wish_ends(seed: u64) {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(length as u64),
+            voiced: true,
         };
         queue.insert((at, order), cut);
     }
@@ -1164,6 +1168,7 @@ fn heard(text: &str) -> WishAnswer {
     WishAnswer::Heard {
         text: Spoken::new(text.to_owned()),
         confidence: None,
+        provisional: false,
     }
 }
 

@@ -10,7 +10,7 @@
  */
 export const TYPED_PRESETS = [
   { first: "side left", second: "side right" },
-  { first: "comments no crack seen", second: "comments crack seen" },
+  { first: "defects no crack seen", second: "defects crack seen" },
   { first: "quantity fifteen", second: "quantity fifty" },
   { first: "measurement twelve millimetres", second: "measurement twelve mm" },
   { first: "action seal the joint", second: "action seal a joint" },

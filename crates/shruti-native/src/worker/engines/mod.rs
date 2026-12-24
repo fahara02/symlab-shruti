@@ -2,12 +2,20 @@
 //! `--engine`. Every model file is checked to exist before a runtime sees its path: some
 //! runtimes end the process on a missing file.
 
+#[cfg(feature = "tflite")]
+mod litert;
 #[cfg(feature = "onnx")]
 mod onnx;
 #[cfg(feature = "sherpa")]
 mod sherpa;
+#[cfg(feature = "tflite")]
+mod tflite;
+#[cfg(feature = "tflite")]
+mod vocabulary;
 #[cfg(feature = "whisper")]
 mod whisper;
+#[cfg(feature = "tflite")]
+mod windows;
 
 use std::fmt;
 use std::path::Path;
@@ -63,6 +71,8 @@ pub fn load(arguments: &Arguments) -> Result<Box<dyn Engine>, Box<dyn std::error
         "silero-vad" => Box::new(sherpa::SherpaDetector::load(arguments)?),
         #[cfg(feature = "whisper")]
         "whisper" => Box::new(whisper::WhisperRecogniser::load(arguments)?),
+        #[cfg(feature = "tflite")]
+        "moonshine-tflite" => Box::new(tflite::MoonshineTflite::load(arguments)?),
         #[cfg(feature = "onnx")]
         "silero-onnx" => Box::new(onnx::SileroDetector::load(arguments)?),
         other => return Err(Box::new(ArgumentError::UnknownEngine(other.to_owned()))),
@@ -71,15 +81,27 @@ pub fn load(arguments: &Arguments) -> Result<Box<dyn Engine>, Box<dyn std::error
 }
 
 /// The languages an engine serves; empty serves all.
-#[cfg(any(feature = "sherpa", feature = "whisper"))]
+#[cfg(any(feature = "sherpa", feature = "whisper", feature = "tflite"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Languages(Vec<String>);
 
-#[cfg(any(feature = "sherpa", feature = "whisper"))]
+#[cfg(any(feature = "sherpa", feature = "whisper", feature = "tflite"))]
 impl Languages {
     /// The languages of `--languages`.
+    #[cfg(feature = "whisper")]
     pub(crate) fn of(arguments: &Arguments) -> Languages {
         Languages(arguments.languages())
+    }
+
+    /// The languages of `--languages`, or `default` when it is not given: an engine whose model
+    /// hears fewer languages than all serves only those unless the host says otherwise.
+    #[cfg(any(feature = "sherpa", feature = "tflite"))]
+    pub(crate) fn or(arguments: &Arguments, default: &[&str]) -> Languages {
+        if arguments.get("languages").is_some() {
+            Languages(arguments.languages())
+        } else {
+            Languages(default.iter().map(|code| (*code).to_owned()).collect())
+        }
     }
 
     /// True when it serves this language.
@@ -112,4 +134,24 @@ pub(crate) fn optional_file(
 /// The number of threads of `--threads`.
 pub(crate) fn threads(arguments: &Arguments) -> Result<u32, LoadError> {
     Ok(arguments.number("threads", THREADS_DEFAULT)?.max(1))
+}
+
+#[cfg(all(test, any(feature = "sherpa", feature = "tflite")))]
+mod tests {
+    use std::ffi::OsString;
+
+    use super::*;
+
+    fn arguments(words: &[&str]) -> Arguments {
+        Arguments::parse(words.iter().map(OsString::from)).unwrap_or_default()
+    }
+
+    // covers: REQ-NATIVE-004
+    #[test]
+    fn a_single_language_engine_serves_its_language_unless_told_otherwise() {
+        let english = Languages::or(&arguments(&[]), &["en"]);
+        assert!(english.serves("en") && !english.serves("bn"));
+        let told = Languages::or(&arguments(&["--languages", "en,bn"]), &["en"]);
+        assert!(told.serves("bn") && !told.serves("de"));
+    }
 }

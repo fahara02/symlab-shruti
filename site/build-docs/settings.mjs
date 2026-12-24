@@ -16,6 +16,7 @@ const SET_ELSEWHERE = {
   low_confidence_permille: { owner: "SettingsDraft", field: "low_confidence_permille" },
   foreign_share_permille: { owner: "LanguageDraft", field: "foreign_share_permille" },
   answer_budget_ms: { owner: "RecogniserDraft", field: "answer_budget_ms" },
+  shortest_ms: { owner: "RecogniserDraft", field: "shortest_ms" },
 };
 
 /** Bounds whose default is the fixed limit: the check compares against `.default`. */
@@ -25,6 +26,7 @@ const FIXED = {
   fields_max: "fields in the layout, groups and their fields included",
   name_chars_max: "code points in a language code, recogniser name or field id",
   word_list_max: "words in each of a language's `words`, `decisive` and `equivalents`",
+  correction_reach_phrases: "phrases a spoken \"change … to …\" looks back over",
 };
 
 const FILES = {

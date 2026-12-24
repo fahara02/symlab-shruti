@@ -1,12 +1,17 @@
 [package]
 name = "shruti-native"
-description = "Native speech runtimes (sherpa-onnx, whisper.cpp, ONNX Runtime) behind shruti-hear's Recognise, in a supervised worker process: a crash, abort or hang comes back as a failure."
+description = "Native speech runtimes (sherpa-onnx, whisper.cpp, ONNX Runtime, LiteRT) behind shruti-hear's Recognise, in a supervised worker process: a crash, abort or hang comes back as a failure."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# libloading (the LiteRT engine) needs 1.88.
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
 
 [features]
 default = []
@@ -18,12 +23,18 @@ whisper = ["dep:whisper-rs"]
 # ONNX Runtime directly through ort, for small models such as Silero VAD. The ONNX Runtime
 # library (1.31 or newer) is loaded when the worker starts: ORT_DYLIB_PATH or the system's library path.
 onnx = ["dep:ort"]
+# LiteRT (TensorFlow Lite) through its C API: the official prebuilt library (libLiteRt.so) is
+# loaded when the worker starts, from `--library`; nothing of it is built. Reads the model's
+# tokenizer.json with serde_json.
+tflite = ["dep:libloading", "dep:serde_json"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core" }
-shruti-hear = { path = "../shruti-hear" }
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+shruti-hear = { path = "../shruti-hear", version = "0.1.0" }
 sherpa-onnx = { version = "=2.0.4", optional = true }
 whisper-rs = { version = "=0.16.0", optional = true }
+libloading = { version = "=0.9.1", optional = true }
+serde_json = { version = "=1.0.157", optional = true }
 ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "api-31"] }
 
 [target.'cfg(unix)'.dependencies]

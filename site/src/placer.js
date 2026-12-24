@@ -94,7 +94,7 @@ function routeWords(words, context) {
       current = heading.field;
       openRow(current, context);
       for (const word of words.slice(at, at + heading.words.length)) {
-        routed.push({ word, place: { kind: "notPlaced" }, certainty: "certain" });
+        routed.push({ word, place: { kind: "instruction" }, certainty: "certain" });
       }
       at += heading.words.length;
       continue;
@@ -115,7 +115,7 @@ function routeWords(words, context) {
 }
 
 const samePlace = (a, b) => a.kind === b.kind && a.field === b.field && a.row === b.row;
-const placeKey = (place) => (place.kind === "field" ? `${place.field}:${place.row}` : "notPlaced");
+const placeKey = (place) => (place.kind === "field" ? `${place.field}:${place.row}` : place.kind);
 const sourceKey = (source) => JSON.stringify(source);
 
 /** Routed words to proposed items: neighbours going to one place become one item, runs of one source one span. */

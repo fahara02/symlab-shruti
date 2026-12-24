@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use shruti_core::Answer;
 
-use crate::hub::Shared;
+use crate::hub::{SessionSlot, Shared};
 use crate::id::DictationId;
 use crate::message::{ClientMessage, CloseReason, SendError, ServerMessage};
 use crate::outbox::{self, Notify, SharedOutbox};
@@ -20,6 +20,8 @@ use crate::room::{self, Attached, Room};
 /// One client in one dictation. Dropping it detaches the client.
 pub struct Session {
     shared: Arc<Shared>,
+    /// Counts this session against its principal's sessions; given back when it drops.
+    _slot: SessionSlot,
     room: Arc<Mutex<Room>>,
     member: u64,
     outbox: SharedOutbox,
@@ -31,13 +33,14 @@ pub struct Session {
 impl Session {
     /// A session for a client just attached.
     pub(crate) fn new(
-        shared: Arc<Shared>,
+        slot: SessionSlot,
         room: Arc<Mutex<Room>>,
         attached: Attached,
         (caller, role, dictation): (&Caller, Role, DictationId),
     ) -> Session {
         Session {
-            shared,
+            shared: Arc::clone(&slot.shared),
+            _slot: slot,
             room,
             member: attached.member,
             outbox: attached.outbox,
@@ -48,7 +51,8 @@ impl Session {
     }
 
     /// Sends one message into the dictation and returns the core's answer, which also goes into
-    /// this session's queue. The host's hook is asked first: a refusal ends the session.
+    /// this session's queue. The host's hook is asked first, for the role and, when the caller
+    /// acts for a person, for the right to delegate: a refusal ends the session.
     ///
     /// # Errors
     ///
@@ -61,7 +65,16 @@ impl Session {
             dictation: &self.dictation,
             role: self.role,
         };
-        let allowed = self.shared.authorise.allows(&self.caller, &ask);
+        let authorise = &self.shared.authorise;
+        let delegates = self.caller.on_behalf_of.as_deref().is_none_or(|person| {
+            authorise.allows(
+                &self.caller,
+                &Ask::Delegate {
+                    on_behalf_of: person,
+                },
+            )
+        });
+        let allowed = delegates && authorise.allows(&self.caller, &ask);
         let mut room = room::lock(&self.room);
         if !allowed {
             room.close_member(self.member, CloseReason::Revoked);

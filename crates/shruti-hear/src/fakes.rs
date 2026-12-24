@@ -165,6 +165,7 @@ impl Place for ScriptedPlace {
         &mut self,
         _dictation: &Dictation,
         _wish: &PlaceWish,
+        _left: DurationMs,
     ) -> Result<Proposal, WishFailed> {
         self.script
             .pop_front()

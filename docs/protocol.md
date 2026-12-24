@@ -74,6 +74,10 @@ Two things differ from the JavaScript package, because the hub sends its own wis
 
 `receivedSeq` is the last event the client has; 0 for none.
 
+A service that opens sessions for people adds `onBehalfOf: "<person>"` to either hello (gRPC: `Hello.on_behalf_of`).
+Only a caller allowed to delegate may send it; the hub checks that right again for every message, and a revoke by
+either name ends the session.
+
 ### Commands
 
 ```js
@@ -83,7 +87,7 @@ Two things differ from the JavaScript package, because the hub sends its own wis
 | `command.kind` | Other keys |
 |---|---|
 | `sound` | `part`, `partStart`, `offset`, `pcm16le` (base64) |
-| `cut` | `part`, `partStart`, `length` |
+| `cut` | `part`, `partStart`, `length`, `voiced?` (default `true`: the client's speech detector heard a voice; `false` lets a part too short for every recogniser, or answered with no text, end as silence instead of "not understood"; gRPC: `Cut.voiced`, unset is `true`) |
 | `discard` | `part` |
 | `pause`, `unpause` | |
 | `language` | `code` |
@@ -93,6 +97,16 @@ Two things differ from the JavaScript package, because the hub sends its own wis
 | `edited` | `items` |
 | `stop` | `nextPart` |
 
+### Sync
+
+```js
+{ kind: "sync", ask: 9 }
+```
+
+Optional. The hub answers `{ kind: "synced", ask: 9 }` once every command sent before the sync has been taken and
+every message queued for this session before it has been sent. A client uses it to know it is up to date, for
+example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync` and `ServerEnvelope.synced`.
+
 ## Hub to client
 
 | `kind` | Other keys | Who gets it |
@@ -100,13 +114,16 @@ Two things differ from the JavaScript package, because the hub sends its own wis
 | `welcome` | `dictationId`, `role`, `latestSeq` | the new session, first |
 | `refusal` | `refusal`: `{ kind, limit? }`, `kind` one of `notAllowed`, `unknownProfile`, `gone`, `speakerPresent`, `overLimit`, `noId`, `journalFailed` | a hello that was refused; the session ends |
 | `event` | `event`: `{ seq, at, kind, … }` as in `docs/javascript.md` | every session, once each, in order of `seq` |
-| `snapshot` | `board` (as `dictation.board()` in `docs/javascript.md`), `latestSeq` | a session that cannot be sent its missing events one by one |
+| `snapshot` | `board` (as `dictation.board()` in `docs/javascript.md`, with the cursor as `focus`), `latestSeq` | a session that cannot be sent its missing events one by one |
 | `answer` | `ask`, `answer` (`taken`, `alreadyHad`, `ignored`, `refused`, `fault`) | the sender only |
 | `notAllowed` | `ask` | the sender only |
 | `live` | `live`: `{ part, settled, moving }` | every session; not numbered, not sent again |
 | `note` | `note`: `cutByEngine` or `sendAgainFrom` | every session; after a rebuild, a speaker that attaches gets `sendAgainFrom` until it sends sound |
 | `failure` | `failure`, as in a step's failures | every session |
+| `readiness` | `readiness`: `{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }`, as `dictation.readiness()` in `docs/javascript.md` | every session: when it begins (after its events or snapshot) and whenever it changes. It is the core's own answer to "may this be signed?": show it, never work it out in the client |
 | `closed` | `reason`: `left`, `tooSlow`, `replaced`, `revoked`, `expired` or `journalFailed` | the session, last |
+| `synced` | `ask` | the session that sent the sync |
+| `problem` | `path`, `problem` | a client whose message did not fit the protocol; the session ends (WebSocket closes with 1007, gRPC ends with `INVALID_ARGUMENT`, HTTP answers 400) |
 
 Within one session messages come in order: the answer to a command before the events it caused, and events in the
 order of their numbers.
@@ -136,14 +153,20 @@ order of their numbers.
 
 ## Transports
 
-The transport agent owns the exact endpoints; these are the mappings every transport keeps.
+`docs/server.md` gives the exact endpoints, with examples; these are the mappings every transport keeps.
 
 | Transport | Session | Client messages | Hub messages |
 |---|---|---|---|
 | gRPC (HTTP/2) | one `Hub.Session` stream | `ClientEnvelope`: `hello` first, then `command` | `ServerEnvelope` |
 | WebSocket | one socket | JSON text messages; sound may be a binary message | JSON text messages |
-| Server-sent events with HTTP | a session id given by the hello call | the hello and each command as an HTTP `POST` with a JSON body; the response holds the `welcome`, `refusal`, `answer` or `notAllowed` | `text/event-stream`, one JSON message per event; an `event` message carries its `seq` as the SSE `id`, so `Last-Event-ID` resumes |
-| HTTP/1.1 or HTTP/2, no stream | as above | as above | long polling: a `GET` returns the messages queued so far, waiting a short time when there are none |
+| Server-sent events with HTTP | a session id given by the hello call | the hello and each command as an HTTP `POST` with a JSON body; the response holds the `welcome`, `refusal`, `answer` or `notAllowed` | `text/event-stream`, one JSON message per event; an `event` message carries its `seq` and a `snapshot` its `latestSeq` as the SSE `id`, so `Last-Event-ID` resumes. One stream per session: a second replaces the first, which ends |
+| HTTP/1.1 or HTTP/2, no stream | as above | as above | long polling: a `GET` returns the messages queued so far, waiting a short time when there are none. (`GET …/events?after=<seq>&wait=<s>`, `docs/server.md`) |
+
+Over HTTP a resume (`Last-Event-ID`, or a poll whose `after` is not the last event handed out) attaches the session
+again. When the hub refuses that attach, the HTTP session is deleted and the response carries the refusal with its
+status (403 `notAllowed`, 404 `gone`, 409 `speakerPresent`, 503 `overLimit` …); every later request on that session
+id gets 404. A client then opens a fresh session with an attach hello after the last event it has, with a growing
+pause, and counts the connection as up only once a welcome arrives.
 
 A binary sound message on WebSocket is, all numbers little-endian: `ask` (8 bytes), `part` (4 bytes), `partStart`
 (8 bytes), `offset` (8 bytes), then the samples as signed 16-bit. It means the same as a `sound` command.

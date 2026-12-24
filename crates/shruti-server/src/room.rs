@@ -5,9 +5,9 @@
 //! too slow; the others and the dictation go on.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use shruti_core::{Answer, InternalFault, Note, Seq, Step, TimeMs};
+use shruti_core::{Answer, InternalFault, Note, Readiness, Seq, Step, TimeMs};
 use shruti_hear::Driver;
 
 use crate::id::DictationId;
@@ -15,6 +15,7 @@ use crate::journal::{Journal, Record};
 use crate::message::{
     ClientCommand, ClientMessage, CloseReason, Refusal, SendError, ServerMessage,
 };
+use crate::observe::{Observe, Observed};
 use crate::outbox::{self, Outbox, Pushed, SharedOutbox};
 use crate::role::{Caller, Role};
 use crate::settings::HubSettings;
@@ -27,6 +28,8 @@ pub(crate) struct Context<'a> {
     pub(crate) now: TimeMs,
     /// The hub's settings.
     pub(crate) settings: &'a HubSettings,
+    /// The host's watcher.
+    pub(crate) observe: &'a Arc<dyn Observe>,
 }
 
 /// A session as the room knows it.
@@ -45,6 +48,8 @@ pub(crate) struct Room {
     alone_since: Option<TimeMs>,
     resend: Option<Note>,
     ended: Option<CloseReason>,
+    observe: Arc<dyn Observe>,
+    readiness: Readiness,
 }
 
 /// A client that asks to attach.
@@ -87,6 +92,8 @@ impl Room {
             alone_since: Some(context.now),
             resend: None,
             ended: None,
+            observe: Arc::clone(context.observe),
+            readiness: Readiness::default(),
         };
         room.resend = first
             .iter()
@@ -116,7 +123,7 @@ impl Room {
         if self.ended.is_some() {
             return Err(Refusal::Gone);
         }
-        self.make_room_for(role, context.settings)?;
+        self.make_room_for(&joining, context.settings)?;
         let capacity = usize::try_from(context.settings.queue_messages_max).unwrap_or(usize::MAX);
         let outbox = Outbox::shared(capacity);
         {
@@ -134,6 +141,7 @@ impl Room {
             outbox: outbox.clone(),
         };
         let _none = self.members.insert(member, entry);
+        self.observe.attached(role);
         self.alone_since = None;
         Ok(Attached { member, outbox })
     }
@@ -192,6 +200,7 @@ impl Room {
     pub(crate) fn detach(&mut self, member: u64, now: TimeMs) {
         if let Some(gone) = self.members.remove(&member) {
             outbox::lock(&gone.outbox).close(CloseReason::Left);
+            self.observe.detached(gone.role);
         }
         self.note_if_alone(now);
     }
@@ -201,7 +210,7 @@ impl Room {
         let gone: Vec<u64> = self
             .members
             .iter()
-            .filter(|(_number, member)| member.caller.principal == principal)
+            .filter(|(_number, member)| member.caller.named(principal))
             .map(|(number, _member)| *number)
             .collect();
         for number in gone {
@@ -213,6 +222,7 @@ impl Room {
     /// Ends one session with a reason.
     pub(crate) fn close_member(&mut self, member: u64, reason: CloseReason) {
         if let Some(gone) = self.members.remove(&member) {
+            self.observe.detached(gone.role);
             let notify = {
                 let mut queue = outbox::lock(&gone.outbox);
                 queue.close(reason);
@@ -244,18 +254,27 @@ impl Room {
         self.ended
     }
 
-    /// Refuses a session over the limit, and a second speaker unless it may take over.
-    fn make_room_for(&mut self, role: Role, settings: &HubSettings) -> Result<(), Refusal> {
+    /// Refuses a session over the limit, and a second speaker unless it may take over: when
+    /// the hub allows takeover, or when the same caller resumes (it has events, so its earlier
+    /// session belongs to a connection that is gone or going).
+    fn make_room_for(
+        &mut self,
+        joining: &Joining<'_>,
+        settings: &HubSettings,
+    ) -> Result<(), Refusal> {
         let speaker = self
             .members
             .iter()
             .find(|(_number, member)| member.role == Role::Speaker)
-            .map(|(number, _member)| *number);
-        let replaced = match (role, speaker) {
-            (Role::Speaker, Some(_)) if !settings.speaker_takeover => {
-                return Err(Refusal::SpeakerPresent);
+            .map(|(number, member)| (*number, member.caller == *joining.caller));
+        let resuming = joining.received > Seq(0);
+        let replaced = match (joining.role, speaker) {
+            (Role::Speaker, Some((speaker, same)))
+                if settings.speaker_takeover || (same && resuming) =>
+            {
+                Some(speaker)
             }
-            (Role::Speaker, Some(speaker)) => Some(speaker),
+            (Role::Speaker, Some(_)) => return Err(Refusal::SpeakerPresent),
             (Role::Speaker | Role::Editor | Role::Viewer, _) => None,
         };
         let staying = self
@@ -287,11 +306,13 @@ impl Room {
         if received > latest || count > settings.resume_events_max {
             messages.push(ServerMessage::Snapshot {
                 board: Box::new(dictation.board().clone()),
+                focus: dictation.durable().focus.clone(),
                 latest,
             });
         } else {
             messages.extend(after.iter().cloned().map(ServerMessage::Event));
         }
+        messages.push(ServerMessage::Readiness(Box::new(self.readiness.clone())));
         if let (Role::Speaker, Some(note)) = (role, self.resend) {
             messages.push(ServerMessage::Note(note));
         }
@@ -314,14 +335,26 @@ impl Room {
         answer: Option<(u64, u64, Answer)>,
         context: &Context<'_>,
     ) {
-        if self.journal_steps(&steps, context).is_err() {
+        let journalled = self.journal_steps(&steps, context).is_ok();
+        self.observe.steps(&Observed {
+            dictation: &self.id,
+            settings: self.driver.dictation().settings(),
+            steps: &steps,
+            journalled,
+        });
+        if !journalled {
             self.end(CloseReason::JournalFailed);
             return;
         }
         if let Some((member, ask, answer)) = answer {
             self.send_to(member, ServerMessage::Answer { ask, answer });
         }
-        let messages = broadcast(steps);
+        let mut messages = broadcast(steps);
+        let readiness = self.driver.dictation().readiness();
+        if readiness != self.readiness {
+            self.readiness = readiness.clone();
+            messages.push(ServerMessage::Readiness(Box::new(readiness)));
+        }
         if !messages.is_empty() {
             self.send_to_all(&messages);
         }
@@ -378,7 +411,12 @@ impl Room {
             notify();
         }
         if pushed != Pushed::Queued {
-            let _gone = self.members.remove(&member);
+            if let Some(gone) = self.members.remove(&member) {
+                self.observe.detached(gone.role);
+                if pushed == Pushed::Full {
+                    self.observe.too_slow(gone.role);
+                }
+            }
         }
     }
 

@@ -59,6 +59,10 @@ pub enum Command {
         part_start: SampleOffset,
         /// Its length.
         length: Samples,
+        /// The host heard a voice in it, by its speech detector. When true (or unknown: say
+        /// true), a part a recogniser answers with empty text, or too short for every
+        /// recogniser, ends as not understood; when false it ends as silence.
+        voiced: bool,
     },
     /// The part was no speech; its sound is dropped.
     Discard {

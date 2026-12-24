@@ -121,6 +121,10 @@
         </div>
 
         <aside class="rail">
+          <section class="tray sign" aria-labelledby="sign-title">
+            <h3 id="sign-title">Ready to sign? <span class="count" id="sign-state">not yet</span></h3>
+            <ul id="sign" class="sign-list"><li class="empty">Start a dictation: what still needs you is listed here.</li></ul>
+          </section>
           <section class="tray" aria-labelledby="questions-title">
             <h3 id="questions-title">Questions <span class="count" id="questions-count">0</span></h3>
             <div id="questions" class="questions"><p class="empty">When two hearings differ in a side, a number or a “no”, you decide here.</p></div>
@@ -131,7 +135,7 @@
           </section>
           <section class="tray spike" aria-labelledby="unplaced-title">
             <h3 id="unplaced-title">Not placed <span class="count" id="unplaced-count">0</span></h3>
-            <div id="unplaced" class="unplaced"><p class="empty">Headings you say, and words with nowhere to go, wait here. None is dropped.</p></div>
+            <div id="unplaced" class="unplaced"><p class="empty">Words with nowhere to go wait here. None is dropped.</p></div>
           </section>
         </aside>
       </section>
@@ -146,6 +150,11 @@
           <label class="tick"><input id="show-wishes" type="checkbox" checked />Show wishes and failures too</label>
         </div>
         <ol class="log" id="log" aria-live="off"></ol>
+        <details class="history" id="history-box">
+          <summary>Read it as a history</summary>
+          <p>The same record, told plainly: what was heard, where each word went, what you changed, what you answered.</p>
+          <ol id="history" class="history-list"></ol>
+        </details>
       </section>
 
       <section class="how" aria-labelledby="how-title">

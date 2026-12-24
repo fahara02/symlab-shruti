@@ -147,6 +147,37 @@ fn body(fields: &Fields<'_>, wav: &[u8], boundary: &str) -> Vec<u8> {
     out
 }
 
+/// A form of text fields, in order (a name may come more than once), and the clip as a file
+/// under `file`, named `file_name`; a boundary is found in none of its parts. `None` in the
+/// rare case that every attempt occurs in the sound.
+pub(crate) fn multipart(texts: &[(&str, &str)], file: (&str, &str), wav: &[u8]) -> Option<Form> {
+    let seed = fnv1a(wav);
+    let clean = |boundary: &String| {
+        let in_texts = texts
+            .iter()
+            .any(|(name, value)| name.contains(boundary) || value.contains(boundary));
+        !occurs(wav, boundary.as_bytes()) && !in_texts
+    };
+    let boundary = (0..BOUNDARY_ATTEMPTS)
+        .map(|attempt| format!("shruti-{:016x}", seed.rotate_left(8) ^ attempt))
+        .find(clean)?;
+    let mut body = Vec::with_capacity(wav.len().saturating_add(1_024));
+    for field in texts {
+        text_part(&mut body, &boundary, *field);
+    }
+    let (field, file_name) = file;
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    let disposition = format!("form-data; name=\"{field}\"; filename=\"{file_name}\"");
+    body.extend_from_slice(format!("Content-Disposition: {disposition}\r\n").as_bytes());
+    body.extend_from_slice(b"Content-Type: audio/wav\r\n\r\n");
+    body.extend_from_slice(wav);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    Some(Form {
+        content_type: format!("multipart/form-data; boundary={boundary}"),
+        body,
+    })
+}
+
 /// One text field.
 fn text_part(out: &mut Vec<u8>, boundary: &str, (name, value): (&str, &str)) {
     out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());

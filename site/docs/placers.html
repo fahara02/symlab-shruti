@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Placers · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Placers." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#heard-text-leaves-the-computer">Heard text leaves the computer</a></li>
+          <li><a href="#how-the-model-is-asked">How the model is asked</a></li>
+          <li><a href="#failures">Failures</a></li>
+          <li><a href="#the-budget">The budget</a></li>
+          <li><a href="#claude-feature-anthropic">Claude (feature <code>anthropic</code>)</a></li>
+          <li><a href="#openai-compatible-servers-feature-openai">OpenAI-compatible servers (feature <code>openai</code>)</a></li>
+          <li><a href="#falling-back-to-rules">Falling back to rules</a></li>
+          <li><a href="#another-provider">Another provider</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="placers"><a class="anchor" href="#placers">Placers</a></h1>
+<p>A placer proposes where the heard words of a dictation belong. It never writes a word: a proposal is
+spans of heard words, and the core checks it as a whole before anything is shown (guarantees 7 to
+9). A placer is anything that implements <code>shruti_hear::Place</code>; the driver asks it whenever the core
+wishes a placement. Shruti ships two kinds:</p>
+<ul>
+<li><strong>By rules, no model</strong>: <code>shruti_place::RulePlacer</code> (behind <code>Place</code> as <code>shruti_hear::RulePlace</code>).
+Spoken headings, the terms of each field and the cursor. Nothing leaves the computer.</li>
+<li><strong>By a language model</strong>: <code>shruti_place_ai::AiPlacer</code>, below. It asks a model where the words go,
+and turns the answer into a proposal the core checks.</li>
+</ul>
+<p>Not certified, not a medical device, no claim of compliance with any standard.</p>
+<h2 id="heard-text-leaves-the-computer"><a class="anchor" href="#heard-text-leaves-the-computer">Heard text leaves the computer</a></h2>
+<p>An AI placer on a provider sends the dictation's words to that provider in every request: that is
+how the model reads them. Use one only where the host's text may go to that provider, under the
+host's own agreement with it (<a href="https://github.com/fahara02/symlab-shruti/blob/main/DESIGN.md">DESIGN.md</a>: what a provider outside keeps is decided by
+that provider and the host's contract with it). A model server on this computer or on the host's
+own network keeps the text there. The library reads no key and no setting from the environment:
+the host passes keys in, and their <code>Debug</code> form is redacted.</p>
+<h2 id="how-the-model-is-asked"><a class="anchor" href="#how-the-model-is-asked">How the model is asked</a></h2>
+<p>The model can only choose words, never write them.</p>
+<ol>
+<li><p>The placer reads the words it may place: <code>shruti_place::free_words</code>, which reads the board in
+spoken order (<code>Board::reading()</code>) and leaves out the person's own words. Nothing to place: nothing
+is asked.</p></li>
+<li><p>It writes a question: the fields in page order with their other names, terms and whether they
+have rows (from the checked <code>shruti_place::Description</code>), the cursor, and the heard words
+numbered one per line, a word held by an open question marked <code>(in question)</code>. When the core
+asks again after refusing a placement, the question says so.</p></li>
+<li><p>It asks for <strong>structured output</strong>: one JSON object, one key for every field, each a list of
+<code>{&quot;from&quot;, &quot;to&quot;, &quot;text&quot;, &quot;row&quot;, &quot;unsure&quot;}</code>. <code>from</code> and <code>to</code> are the numbers of the first and the
+last heard word the value takes, <strong>both included</strong> (<code>from</code> equals <code>to</code> for one word); <code>text</code>
+is those words copied, as a check. The JSON schema lists every field as required and allows no
+other key, and goes to the provider's structured-output feature. (It carries no <code>minimum</code> on
+the numbers, which not every provider takes; they are checked on reading.)</p></li>
+<li><p>It reads the answer strictly. Anything that is not exactly that object (not JSON, a fence around
+it, a missing or unknown key, a wrong type, a negative or fractional number, a row the field
+cannot have, more values than heard words) is a broken answer, and nothing of it is used.</p></li>
+<li><p>The proposal's spans are built <strong>from the numbers alone</strong>: the text is never looked up in the
+heard words (<code>shruti_place::anchor</code> is not used for model answers). <strong>A value is dropped and
+counted</strong> when:</p>
+<ul>
+<li>its numbers are out of range (below 1, above the last word) or backwards;</li>
+<li>it takes a word an earlier value took, or a word an open question holds (the person's own
+words are never numbered);</li>
+<li>its <code>text</code> is not the heard words it names, word for word and each word byte for byte
+apart from case; the spaces between words do not count. A heard <code>-5</code> copied as <code>5</code>, a heard
+<code>No.</code> copied as <code>no</code>, a model that &quot;corrects&quot; <code>left</code> to <code>right</code>: all dropped, never written.</li>
+</ul>
+<p>A value the model was unsure of is proposed to confirm. Words no value took are shown as not
+placed.</p></li>
+<li><p>The proposal goes to the core, which checks it as for any placer.</p></li>
+</ol>
+<p><code>AiPlacer::report()</code> says how many values the model gave, how many were dropped, and why the last
+placement failed; <code>dropped_total()</code> counts the dropped values since the placer was made.</p>
+<h2 id="failures"><a class="anchor" href="#failures">Failures</a></h2>
+<p>Every failure is an <code>AiFailure</code>, which names no word and no key:</p>
+<div class="table"><table>
+<thead><tr><th>Failure</th><th>When</th><th>The core counts it as</th></tr></thead>
+<tbody>
+<tr><td><code>Refused</code></td><td>the provider refused the request (4xx), or the model refused to answer</td><td><code>WishFailed::Refused</code></td></tr>
+<tr><td><code>Unavailable</code></td><td>no connection, a key or address not taken, 429, 529, 5xx</td><td><code>WishFailed::Unavailable</code></td></tr>
+<tr><td><code>TimedOut</code></td><td>the budget ran out before a whole answer</td><td><code>WishFailed::Error</code></td></tr>
+<tr><td><code>Broken</code></td><td>not JSON, not the schema, cut short, or longer than the bounded read</td><td><code>WishFailed::Error</code></td></tr>
+<tr><td><code>Error</code></td><td>anything else</td><td><code>WishFailed::Error</code></td></tr>
+</tbody>
+</table></div>
+<p>The core then asks again or leaves the words not placed. With <code>Fallback</code>, the rules place them at
+once instead.</p>
+<h2 id="the-budget"><a class="anchor" href="#the-budget">The budget</a></h2>
+<p><code>AiPlacer::with_budget</code> sets the time one placement may take, connecting, sending and reading
+included: a hard deadline (default 10 s, <code>AI_BUDGET_DEFAULT_MS</code>). Keep it below the dictation's
+<code>place_budget_ms</code> (default 12 s), so the placer gives up before the core gives up the wish. The
+answer is read up to <code>ModelSettings::with_answer_bytes_max</code> (default 256 KiB); a longer one is
+broken.</p>
+<p>Every setting is checked when it is set: <code>with_connect_timeout</code> (1 ms to
+<code>CONNECT_TIMEOUT_MAX_MS</code>, a minute), <code>with_answer_bytes_max</code> (1 to <code>ANSWER_BYTES_MAX</code>, 16 MiB)
+and <code>with_max_tokens</code> (1 to <code>MAX_TOKENS_MAX</code>) return <code>Err(SetupError::BadLimit)</code> for 0 or more
+than the most.</p>
+<h2 id="claude-feature-anthropic"><a class="anchor" href="#claude-feature-anthropic">Claude (feature <code>anthropic</code>)</a></h2>
+<pre><code class="language-toml">shruti-place-ai = { version = &quot;0.1&quot;, features = [&quot;anthropic&quot;] }</code></pre>
+<pre><code class="language-rust">use shruti_core::DurationMs;
+use shruti_place_ai::{AiPlacer, AnthropicModel, Secret};
+
+// The host reads the key from wherever it keeps secrets.
+let key = Secret::new(key_from_the_host)?;
+let model = AnthropicModel::new(AnthropicModel::settings(key)?)?.with_effort(Some(&quot;low&quot;));
+let placer = AiPlacer::new(description, model).with_budget(DurationMs(10_000));</code></pre>
+<p>It sends <code>POST https://api.anthropic.com/v1/messages</code> with <code>anthropic-version: 2026-10-21</code>, the
+key in <code>x-api-key</code>, the system instructions in <code>system</code>, the question as the user message, and the
+schema in <code>output_config.format</code> (<code>{&quot;type&quot;: &quot;json_schema&quot;, &quot;schema&quot;: …}</code>). No sampling parameter
+is sent (that API version refuses them). The default model is <code>claude-opus-5-6</code>
+(<code>ANTHROPIC_MODEL_DEFAULT</code>), the model Anthropic's model overview recommends to start with; another
+model is set with <code>ModelSettings::new(ANTHROPIC_ADDRESS, ANTHROPIC_PATH, &quot;claude-haiku-5-5&quot;)</code>, for
+example a faster one. <code>max_tokens</code> defaults to 16 000 because thinking counts toward it;
+<code>with_effort</code> sets <code>output_config.effort</code> (such as <code>low</code>, for speed). Only an answer with
+<code>stop_reason</code> <code>end_turn</code> is read: <code>refusal</code> is <code>Refused</code>, <code>max_tokens</code> or any other stop is
+<code>Broken</code>.</p>
+<h2 id="openai-compatible-servers-feature-openai"><a class="anchor" href="#openai-compatible-servers-feature-openai">OpenAI-compatible servers (feature <code>openai</code>)</a></h2>
+<pre><code class="language-toml">shruti-place-ai = { version = &quot;0.1&quot;, features = [&quot;openai&quot;] }</code></pre>
+<pre><code class="language-rust">use shruti_place_ai::{AiPlacer, AnswerFormat, CHAT_COMPLETIONS_PATH, ModelSettings, OpenAiModel};
+
+// A server on this computer (vLLM, llama.cpp's server, Ollama and others):
+let settings = ModelSettings::new(&quot;http://127.0.0.1:8000&quot;, CHAT_COMPLETIONS_PATH, &quot;my-model&quot;)?;
+let model = OpenAiModel::new(settings)?;
+// A hosted one needs its key: `.with_key(Secret::new(key_from_the_host)?)`.
+let placer = AiPlacer::new(description, model);</code></pre>
+<p>It sends <code>POST {address}/v1/chat/completions</code> with a system and a user message and
+<code>response_format: {&quot;type&quot;: &quot;json_schema&quot;, &quot;json_schema&quot;: {&quot;name&quot;: &quot;placement&quot;, &quot;strict&quot;: true,
+&quot;schema&quot;: …}}</code>. A server without structured output can be asked for JSON mode with
+<code>.with_format(AnswerFormat::JsonObject)</code>: the schema then goes in the system prompt, and the answer
+is still checked against it here. A server that serves the interface under another path takes
+<code>ModelSettings::with_path(…)</code>. Only an answer with <code>finish_reason</code> <code>stop</code> is read; a
+<code>refusal</code> or <code>content_filter</code> is <code>Refused</code>, <code>length</code> is <code>Broken</code>.</p>
+<p>Plain <code>http://</code> goes to this computer only (the name <code>localhost</code>, or a loopback address such as
+<code>127.0.0.1</code> or <code>[::1]</code>; a name that only starts like one, such as <code>127.host.example</code>, is another
+computer), unless <code>ModelSettings::allow_plain_http(true)</code> allows a server on the local network;
+the words then cross that network unencrypted.</p>
+<h2 id="falling-back-to-rules"><a class="anchor" href="#falling-back-to-rules">Falling back to rules</a></h2>
+<pre><code class="language-rust">use shruti_hear::{Place, RulePlace};
+use shruti_place::RulePlacer;
+use shruti_place_ai::{AiPlacer, Fallback};
+
+let ai = AiPlacer::new(description.clone(), model);
+let rules = RulePlace::new(RulePlacer::new(description));
+let place: Box&lt;dyn Place + Send&gt; = Box::new(Fallback::new(ai, rules));
+// world.place = Some(place);</code></pre>
+<p><code>Fallback</code> asks the first placer and, when it fails, the second; <code>fell_back()</code> counts how often.
+The driver gives a placer the time the core still gives the wish (<code>left</code>): the AI placer asks its
+model for no longer than that or its own budget, whichever is shorter, and <code>Fallback</code> gives the
+second placer what is left after the first.</p>
+<h2 id="another-provider"><a class="anchor" href="#another-provider">Another provider</a></h2>
+<p>Implement <code>shruti_place_ai::Model</code>: send the <code>Question</code> (<code>system()</code>, <code>user()</code>, <code>schema()</code>) and return
+the model's answer text by the deadline, without logging either. The placer does the rest: the
+strict reading, building spans from the word numbers, the text check and the counting.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/placers.md">Read docs/placers.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

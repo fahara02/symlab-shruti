@@ -58,7 +58,15 @@ message ClientEnvelope {
   oneof message {
     Hello hello = 1;
     ClientMessage command = 2;
+    Sync sync = 3;
   }
+}
+
+// Asks the hub to answer with Synced once every message queued for this session before the hub
+// read the Sync has been sent, and every command sent before it has been taken. Optional: a
+// client uses it to know it is up to date (a test, a resend after a reconnect).
+message Sync {
+  uint64 ask = 1; // a number the client chooses; Synced carries it back
 }
 
 enum Role {
@@ -73,6 +81,8 @@ message Hello {
     Open open = 1;
     Attach attach = 2;
   }
+  // The person a service acts for; the hub refuses it unless the caller may delegate.
+  optional string on_behalf_of = 3;
 }
 
 // Opens a new dictation from one of the hub's profiles.
@@ -119,6 +129,10 @@ message Cut {
   uint32 part = 1;
   uint64 part_start = 2;
   uint64 length = 3;
+  // The client's speech detector heard a voice in it; unset: true (the safe side). A part with a
+  // voice that no recogniser could take, or that a recogniser answered with no text, ends as
+  // not heard (too short, empty answer); without a voice it ends as silence.
+  optional bool voiced = 4;
 }
 
 // The part was no speech.
@@ -189,7 +203,37 @@ message ServerEnvelope {
     Failure failure = 8;
     Closed closed = 9;
     Refusal refusal = 10;
+    Synced synced = 11;
+    Readiness readiness = 12;
   }
+}
+
+// What stands between the dictation and its signature, as the core works it out
+// (`Dictation::readiness`). Sent when a session begins and whenever it changes; a client shows it
+// and never works it out for itself.
+message Readiness {
+  bool ready = 1; // nothing doubtful is left: every list below is empty but the instructions
+  bool broken = 2; // the dictation broke a rule of its own and takes nothing more
+  repeated uint32 questions = 3; // open questions
+  repeated uint64 to_confirm = 4; // the engine's items shown to be confirmed
+  repeated Span not_placed = 5; // live words no item and no question holds
+  repeated uint64 shown_not_placed = 6; // the engine's items shown as not placed
+  repeated uint64 instructions = 7; // items of words said to steer the dictation; never block
+  repeated uint32 not_heard = 8; // parts whose sound came and could not be heard
+  repeated PartRun missing = 9; // runs of parts that never arrived
+  repeated uint32 being_heard = 10; // parts being heard or waiting for their turn
+  PartRun awaited = 11; // unset: none; parts not written yet that the dictation awaits
+}
+
+// Parts `first` to `last`, both included.
+message PartRun {
+  uint32 first = 1;
+  uint32 last = 2;
+}
+
+// The answer to Sync: everything before it has been sent.
+message Synced {
+  uint64 ask = 1;
 }
 
 // The first message of a session.
@@ -259,10 +303,24 @@ message CommandAnswer {
     AlreadyHad already_had = 3;
     CommandRefused refused = 4;
     Fault fault = 5;
+    Ignored ignored = 6;
   }
 }
 
 message Taken {}
+
+// The command answered something the dictation did not ask for. A client's own commands are
+// never ignored; the hub's answers to wishes can be.
+message Ignored {
+  IgnoredKind kind = 1;
+}
+
+enum IgnoredKind {
+  IGNORED_KIND_UNSPECIFIED = 0;
+  IGNORED_KIND_UNKNOWN_WISH = 1;
+  IGNORED_KIND_LATE_ANSWER = 2;
+  IGNORED_KIND_WRONG_KIND = 3;
+}
 
 message AlreadyHad {} // sent twice: counted once
 
@@ -435,6 +493,7 @@ message Event {
     Finished finished = 19;
     LeftNotPlaced left_not_placed = 20;
     Spoken spoken = 21;
+    Corrected corrected = 22;
   }
 }
 
@@ -450,6 +509,8 @@ message Started {
   bool live_words = 8;
   bool placement = 9;
   uint32 low_confidence_permille = 10;
+  bool third_hearing = 11;
+  bool switch_language_by_script = 12;
 }
 
 message RecogniserInfo {
@@ -457,6 +518,7 @@ message RecogniserInfo {
   repeated string languages = 2; // empty: all
   uint64 answer_budget_ms = 3;
   bool fallback = 4;
+  uint64 shortest_ms = 5; // a shorter part is not sent to it; 0: none
 }
 
 // The dictation was rebuilt after a crash; wishes of earlier epochs are never taken.
@@ -497,6 +559,8 @@ enum NotHeardReason {
   NOT_HEARD_REASON_NO_RECOGNISER = 1;
   NOT_HEARD_REASON_ALL_FAILED = 2;
   NOT_HEARD_REASON_TOO_MANY_GAPS = 3;
+  NOT_HEARD_REASON_TOO_SHORT = 4; // speech too short for any recogniser: something was said
+  NOT_HEARD_REASON_EMPTY_ANSWER = 5; // a voice was heard, the recogniser answered with no text
 }
 
 message NotHeard {
@@ -578,6 +642,7 @@ message Place {
   oneof kind {
     FieldPlace field = 1;
     NotPlaced not_placed = 2;
+    Instruction instruction = 3;
   }
 }
 
@@ -587,6 +652,9 @@ message FieldPlace {
 }
 
 message NotPlaced {}
+
+// Words said to steer the dictation, such as a spoken heading: shown, never written in a field.
+message Instruction {}
 
 message Span {
   Source source = 1;
@@ -630,6 +698,7 @@ message Question {
   uint32 part = 3;
   WordRange words = 4;
   repeated string options = 5;
+  optional uint32 recommended = 6; // the option two of three hearings agree on; a hint only
 }
 
 message Answered {
@@ -653,6 +722,16 @@ message LeftNotPlaced {
 enum VoiceCommand {
   VOICE_COMMAND_UNSPECIFIED = 0;
   VOICE_COMMAND_UNDO_LAST = 1;
+  VOICE_COMMAND_CORRECT_LAST = 2; // "no, <word>": the last decisive word is replaced
+  VOICE_COMMAND_CHANGE = 3; // "change <a> to <b>"
+  VOICE_COMMAND_NEXT_ROW = 4; // the cursor moves to the next row of its group
+  VOICE_COMMAND_GO_TO = 5; // "go to <name>": the cursor moves to that field
+}
+
+// A spoken correction replaced live words with heard words of the command's phrase.
+message Corrected {
+  Span target = 1; // the words replaced: one source
+  Span with = 2; // the heard words that replace them
 }
 
 // A phrase was a spoken command; what it does follows in the same step.

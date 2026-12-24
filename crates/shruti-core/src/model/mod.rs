@@ -11,6 +11,7 @@ pub mod language;
 pub mod layout;
 pub mod limits;
 pub mod outcome;
+pub mod pattern;
 pub mod phrase;
 pub mod problem;
 pub mod question;

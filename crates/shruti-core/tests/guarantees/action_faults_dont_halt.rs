@@ -77,6 +77,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(SECOND as u64),
+            voiced: true,
         };
         steps.push(self.send(at, &cut));
         let wishes = hear_wishes(&steps);
@@ -110,6 +111,7 @@ fn heard_text(text: &str) -> WishAnswer {
     WishAnswer::Heard {
         text: Spoken::new(text.to_owned()),
         confidence: None,
+        provisional: false,
     }
 }
 
@@ -637,6 +639,7 @@ fn many_faults_in_one_step_are_all_listed_and_the_step_does_all_its_other_work()
         part: PartNo(3),
         part_start: SampleOffset(300_000),
         length: Samples(2 * SECOND as u64),
+        voiced: true,
     };
     for wish in fallbacks {
         let step = run.answer(30_001, wish.id, WishAnswer::Failed(WishFailed::Unavailable));
@@ -784,6 +787,7 @@ fn a_dictation_going_wild_is_not_noticed_by_another() {
                         part: PartNo(rng.below(4) as u32),
                         part_start: SampleOffset(rng.below(4) * 100_000),
                         length: Samples(rng.below(30_000)),
+                        voiced: true,
                     },
                     2 => Command::Tick,
                     _ => Command::Result {
@@ -885,6 +889,7 @@ fn when_every_result_fails_the_dictation_goes_on_and_writes_what_was_heard() {
                 part: PartNo(part),
                 part_start: SampleOffset(start),
                 length: Samples(length as u64),
+                voiced: true,
             };
             steps.push(run.send(at, &cut));
             for step in &steps {

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Native runtimes: how the bridge works · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: Native runtimes: how the bridge works." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html" aria-current="page">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#the-parts">The parts</a></li>
+          <li><a href="#the-protocol">The protocol</a></li>
+          <li><a href="#supervision">Supervision</a></li>
+          <li><a href="#the-driver">The driver</a></li>
+          <li><a href="#engines-and-features">Engines and features</a></li>
+          <li><a href="#building-the-native-runtimes">Building the native runtimes</a></li>
+          <li><a href="#measured">Measured</a></li>
+          <li><a href="#unsafe-code">Unsafe code</a></li>
+          <li><a href="#tensorflow">TensorFlow</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="native-runtimes-how-the-bridge-works"><a class="anchor" href="#native-runtimes-how-the-bridge-works">Native runtimes: how the bridge works</a></h1>
+<p>Shruti's own code is Rust. The speech models run on third-party C and C++ runtimes: sherpa-onnx (on ONNX
+Runtime), whisper.cpp, ONNX Runtime used directly, and LiteRT (TensorFlow Lite). None of them promises to survive bad input or a
+lack of memory: sherpa-onnx ends its process on purpose on many errors, an exception inside ONNX Runtime
+can run into the caller, and a crash in C++ takes the whole process with it. A Rust <code>catch_unwind</code> helps
+with none of this. So the runtimes run in a <strong>worker process</strong> of their own, and the host only ever
+sees a typed answer.</p>
+<p>Not certified, not a medical device, no claim of compliance with any standard.</p>
+<h2 id="the-parts"><a class="anchor" href="#the-parts">The parts</a></h2>
+<div class="table"><table>
+<thead><tr><th>Part</th><th>Where</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Recognise</code></td><td><code>crates/shruti-hear</code></td><td>The trait: hear one clip in one language with a word list, within a budget; text and an optional confidence, or a typed <code>HearFailure</code>. Its contract is on the trait; <code>shruti_hear::contract::check</code> proves it for any implementation.</td></tr>
+<tr><td><code>Driver</code></td><td><code>crates/shruti-hear</code></td><td>Owns a <code>shruti_core::Dictation</code>, gives each command the clock's moment, does the wishes with the recognisers named in the settings, the live reader and the placer, and ticks at <code>Step.next_deadline</code>.</td></tr>
+<tr><td><code>NativeRecogniser</code></td><td><code>crates/shruti-native</code></td><td>Implements <code>Recognise</code> by sending each clip to a worker process and supervising it.</td></tr>
+<tr><td><code>shruti-native-worker</code></td><td><code>crates/shruti-native/src/bin</code></td><td>The worker: loads one engine and answers jobs on stdin and stdout.</td></tr>
+<tr><td><code>shruti-fake-worker</code></td><td><code>crates/shruti-native/src/bin</code></td><td>A worker without a model that crashes, aborts, hangs or answers garbage on purpose, for the supervision tests.</td></tr>
+</tbody>
+</table></div>
+<pre><code> host process                                   worker process (one engine, one model)
+ Driver ─► NativeRecogniser ─ stdin  ─► Hear(id, rate, language, words, PCM16) ─► engine
+                 ▲          ◄─ stdout ─ Heard(id, text, confidence) | Failed(id, reason)
+                 └ deadline, kill, restart within a budget</code></pre>
+<h2 id="the-protocol"><a class="anchor" href="#the-protocol">The protocol</a></h2>
+<p>Length-prefixed binary messages, versioned, little-endian (<code>crates/shruti-native/src/protocol.rs</code>):</p>
+<pre><code>magic &quot;SN&quot; (2) | version (1) | kind (1) | body length u32 (4) | FNV-1a of the body u64 (8) | body</code></pre>
+<div class="table"><table>
+<thead><tr><th>Kind</th><th>Direction</th><th>Body</th></tr></thead>
+<tbody>
+<tr><td>1 Ready</td><td>worker to host</td><td>engine kind, hears, detects</td></tr>
+<tr><td>2 Hear</td><td>host to worker</td><td>job id, sample rate, language, word list, PCM16 samples</td></tr>
+<tr><td>3 Heard</td><td>worker to host</td><td>job id, text, confidence in thousandths (65535: none)</td></tr>
+<tr><td>4 Detect</td><td>host to worker</td><td>job id, sample rate, PCM16 samples</td></tr>
+<tr><td>5 Speech</td><td>worker to host</td><td>job id, stretches of speech as sample ranges</td></tr>
+<tr><td>6 Failed</td><td>worker to host</td><td>job id, refused or error</td></tr>
+<tr><td>7 Stop</td><td>host to worker</td><td>nothing</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>Sound travels as PCM16, never as floats; the worker converts at its edge.</li>
+<li>A header is checked (magic, version, kind, length up to 32 MiB) before its body is read, and a body
+grows only as its bytes arrive, so a lying length reserves nothing. A count inside a body is checked
+against the bytes left before anything is reserved. The checksum catches bytes that are not ours.</li>
+<li><code>Debug</code> of every message shows lengths only: no sound, word or heard text reaches a log.</li>
+<li>A new meaning gets a new version; a tag never changes meaning.</li>
+</ul>
+<h2 id="supervision"><a class="anchor" href="#supervision">Supervision</a></h2>
+<p><code>NativeRecogniser::start(command, supervision)</code> starts the worker at once, so its model loads before the
+first clip. Then, for every clip:</p>
+<ol>
+<li>An empty clip is refused at our edge (<code>EmptyClip</code>): some runtimes crash on an empty batch.</li>
+<li>The job is handed to a writer thread; the answer is awaited from a reader thread until the deadline
+(the request's budget). No wait on the worker can outlast it.</li>
+<li>One job at a time: <code>hear</code> takes <code>&amp;mut self</code>, and the worker answers jobs in order.</li>
+</ol>
+<div class="table"><table>
+<thead><tr><th>What the worker does</th><th>Answer</th><th>Then</th></tr></thead>
+<tbody>
+<tr><td>Answers this job</td><td><code>Heard</code></td><td>the worker stays</td></tr>
+<tr><td>Refuses the job (language, sample rate, kind)</td><td><code>Refused</code></td><td>the worker stays</td></tr>
+<tr><td>Fails on the job</td><td><code>Error</code></td><td>the worker stays</td></tr>
+<tr><td>Exits, crashes or aborts (stream closes)</td><td><code>Crashed</code></td><td>killed, collected, a new worker started at once</td></tr>
+<tr><td>Is given a job the protocol cannot carry (a body over 32 MiB)</td><td><code>Refused</code> at once, nothing sent</td><td>the worker stays</td></tr>
+<tr><td>Does not answer by the deadline</td><td><code>TimedOut</code></td><td>killed, a new worker started at once, outside the restart budget (a slow part is not a crash)</td></tr>
+<tr><td>Finds speech past the end of the clip, or out of order</td><td><code>Broken</code></td><td>killed, a new worker started at once</td></tr>
+<tr><td>Answers another job, or bytes that are not a message</td><td><code>Broken</code></td><td>killed, a new worker started at once</td></tr>
+<tr><td>Prints to stdout (a chatty native library)</td><td><code>Broken</code></td><td>as above; on Unix the worker sends other stdout writes to its error output, so this does not happen</td></tr>
+<tr><td>Is not ready within <code>start_budget</code></td><td><code>TimedOut</code> while within, then <code>Unavailable</code></td><td>killed, a new worker started</td></tr>
+<tr><td>Cannot be started, or has used up <code>starts_max</code> within <code>start_window</code></td><td><code>Unavailable</code></td><td>no new start until the window allows</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>A failed job is not retried by the supervisor: the core sends the part to the next recogniser.</li>
+<li>The new worker is started right after the old one is killed, so its model loads while the host goes on;
+the next clip waits for it within its own budget.</li>
+<li>Dropping a <code>NativeRecogniser</code> asks the worker to stop, waits <code>stop_grace</code>, then kills it and collects
+its exit, so no process or zombie is left.</li>
+<li><code>counts()</code> gives starts, crashes, hangs (of which <code>timeouts</code>: jobs that outlasted their budget), broken
+answers, refused starts, and the last start time. Only <code>timeouts</code> restarts bypass the restart budget;
+crashes, broken answers and starts that never become ready use it up.</li>
+</ul>
+<p>What the worker does to itself before it loads a model (<code>worker::isolate</code>), each best effort:</p>
+<ul>
+<li>stdout is kept for the protocol; what anything else writes to stdout goes to the error output (Unix);</li>
+<li><code>oom_score_adj</code> is set to 500, so the kernel ends the worker, not the host, when memory runs out (Linux);</li>
+<li><code>--memory-mb N</code> limits its address space (Unix).</li>
+</ul>
+<p>The worker's error output is dropped unless <code>WorkerCommand::show_errors</code> is set; the worker itself
+writes only what went wrong at start (a missing file, an unknown engine), never sound or text.</p>
+<h3 id="limits-stated-openly"><a class="anchor" href="#limits-stated-openly">Limits, stated openly</a></h3>
+<ul>
+<li>A recogniser that ignores its budget inside the host process cannot be stopped; only a process can be
+killed. Recognisers that run in the host must keep their own deadline.</li>
+<li>The supervisor's own wait has a small slack beyond the budget (<code>DEADLINE_SLACK_MS</code>, 500 ms) for killing
+and collecting a worker.</li>
+<li>On Windows the worker cannot move other stdout writes away; a library that prints there makes the
+stream broken, and the worker is replaced.</li>
+<li>The host must not die of a broken pipe: Rust programs ignore <code>SIGPIPE</code> by default. A host written in
+another language that loads the library must do the same.</li>
+</ul>
+<h2 id="the-driver"><a class="anchor" href="#the-driver">The driver</a></h2>
+<p><code>shruti_hear::Driver</code> is synchronous and single-threaded: each wish is done inside the call that produced
+it, one after another, at most <code>WISHES_PER_CALL_MAX</code> per call; the rest waits for the next call. With a
+<code>FakeClock</code> a test runs the same way every time. A <code>Wish::Forget</code> drops a wish still waiting; a wish
+whose <code>until</code> has passed is not done (the core gives it up by itself on the next tick). Recognisers are
+found by the name the settings give them; a name with no recogniser is answered <code>Unavailable</code>. Live words
+are read by the one <code>live</code> recogniser of the <code>World</code>.</p>
+<p>Because a hearing blocks the call, sound that arrives meanwhile waits in the host. A runner that hears on
+threads of its own, one owner per recogniser, is planned as a separate type with the same answers.</p>
+<h2 id="engines-and-features"><a class="anchor" href="#engines-and-features">Engines and features</a></h2>
+<p>Each runtime is behind a cargo feature of <code>shruti-native</code>, so a host builds only what it needs. Without a
+feature the worker has no engine and refuses to start (exit code 2).</p>
+<div class="table"><table>
+<thead><tr><th>Feature</th><th>Runtime</th><th><code>--engine</code></th><th>Keys</th></tr></thead>
+<tbody>
+<tr><td><code>sherpa</code></td><td>sherpa-onnx 2.0.4</td><td><code>moonshine</code></td><td><code>--tokens</code>, <code>--encoder</code>, and either <code>--preprocessor</code> <code>--uncached-decoder</code> <code>--cached-decoder</code> (v1) or <code>--merged-decoder</code> (v2)</td></tr>
+<tr><td><code>sherpa</code></td><td></td><td><code>transducer</code></td><td><code>--tokens --encoder --decoder --joiner</code> (Zipformer and other transducers)</td></tr>
+<tr><td><code>sherpa</code></td><td></td><td><code>nemo-transducer</code></td><td>as <code>transducer</code> (Parakeet and other NeMo transducers)</td></tr>
+<tr><td><code>sherpa</code></td><td></td><td><code>silero-vad</code></td><td><code>--model</code> (finds speech; does not hear)</td></tr>
+<tr><td><code>whisper</code></td><td>whisper.cpp through whisper-rs 0.16.0</td><td><code>whisper</code></td><td><code>--model</code> (ggml file); <code>--prompt-words yes</code> sends the word list as the initial prompt</td></tr>
+<tr><td><code>onnx</code></td><td>ONNX Runtime 1.31 through ort 2.0.0-rc.15</td><td><code>silero-onnx</code></td><td><code>--model</code> (finds speech; does not hear); the library from <code>ORT_DYLIB_PATH</code> (set it in <code>WorkerCommand::environment</code>)</td></tr>
+<tr><td><code>tflite</code></td><td>LiteRT 2.5.0 (TensorFlow Lite) through its C API, loaded at run time</td><td><code>moonshine-tflite</code></td><td><code>--library</code> (<code>libLiteRt.so</code>), <code>--model</code> (<code>moonshine_tiny_5s_i8.tflite</code>), <code>--tokenizer</code> (the model's <code>tokenizer.json</code>); 16 kHz only</td></tr>
+</tbody>
+</table></div>
+<p>Keys for every engine: <code>--threads N</code> (default 1), <code>--languages en,bn</code> (jobs in other languages are refused
+by the engine), <code>--memory-mb N</code>. Without <code>--languages</code>, an engine whose model hears one language serves only
+that one: <code>moonshine-tflite</code> and sherpa-onnx <code>moonshine</code> serve <code>en</code>. <code>transducer</code>, <code>nemo-transducer</code> and
+<code>whisper</code> serve every language by default, since the engine cannot tell the model's languages; give an
+English-only model (a Zipformer <code>-en</code> export, <code>ggml-tiny.en.bin</code>) <code>--languages en</code>. The sherpa recognisers take <code>--vad &lt;silero model&gt;</code>: a 16 kHz clip in which
+it finds no speech is answered with empty text without decoding, against text invented in silence.</p>
+<ul>
+<li>Every model file is checked to exist before a runtime sees its path: sherpa-onnx ends the process on a
+missing file.</li>
+<li>The language is forced, never detected. whisper.cpp takes only 16 kHz; sherpa-onnx resamples.</li>
+<li>The sherpa recognisers do not use the word list yet; whisper uses it only when asked (a listed word can
+be written where it was not said).</li>
+<li>No engine gives a confidence yet: the runtimes' raw scores are not calibrated (see <code>docs/research.md</code>).</li>
+<li>Do not build <code>sherpa</code> and <code>onnx</code> into one worker: each brings its own ONNX Runtime. Run two workers.</li>
+<li><code>--threads</code> reaches each runtime: for LiteRT it is the thread count of its CPU (XNNPACK) options; a
+worker started with <code>--threads 1</code> runs one thread, with <code>--threads 4</code> four (counted in <code>/proc</code>).</li>
+</ul>
+<h2 id="building-the-native-runtimes"><a class="anchor" href="#building-the-native-runtimes">Building the native runtimes</a></h2>
+<div class="table"><table>
+<thead><tr><th>Feature</th><th>What the build needs</th><th>Rust</th></tr></thead>
+<tbody>
+<tr><td><code>sherpa</code></td><td>Nothing local: the <code>sherpa-onnx-sys</code> build script downloads a prebuilt static archive from the sherpa-onnx GitHub releases (Linux x64 and arm64, Windows x64, macOS). It checks no checksum; set <code>SHERPA_ONNX_ARCHIVE_DIR</code> to a folder with an archive you checked, or <code>SHERPA_ONNX_LIB_DIR</code> to built libraries, to avoid the download.</td><td>1.85</td></tr>
+<tr><td><code>whisper</code></td><td>CMake, a C and C++ compiler and libclang (for bindgen): <code>apt-get install cmake clang libclang-dev</code> on Debian. whisper.cpp is built from the source in the crate. Build with <code>GGML_NATIVE=ON</code> in the environment for the CPU's vector instructions: without it the same model decoded about ten times slower on the build machine (1876 against 108 to 185 ms per second of sound).</td><td>1.88 (whisper-rs-sys)</td></tr>
+<tr><td><code>tflite</code></td><td>Nothing at build time: no TensorFlow, Bazel or C++ compiler. The worker loads LiteRT's C runtime <code>libLiteRt.so</code> when it starts, from the path <code>--library</code> gives, with <code>libloading</code>; the worker checks the file exists first. The library is the one inside Google's official <code>ai-edge-litert</code> 2.5.0 wheel for Linux x86-64 (manylinux 2.27, so glibc 2.27 or newer), fetched from PyPI at a pinned URL, checked against the SHA-256 PyPI publishes, and taken out of the wheel by the fetch script; it needs only the C and C++ system libraries. LiteRT's GitHub releases carry prebuilt C libraries for Apple systems only.</td><td>1.88 (libloading 0.9.1)</td></tr>
+<tr><td><code>onnx</code></td><td>Nothing at build time: ort is built with <code>load-dynamic</code>, and the worker loads the ONNX Runtime library (1.31 or newer) when it starts, from <code>ORT_DYLIB_PATH</code> (the host sets it in <code>WorkerCommand::environment</code>) or the system's library path; the worker checks the file exists first, since ort ends the process when it cannot load it. Use Microsoft's release archive (<code>onnxruntime-linux-x64-1.31.1.tgz</code>, fetched and checked by the fetch script). ort's own prebuilt static library was tried and does not link on Debian 12: it needs glibc 2.38.</td><td>1.92 (ort rc.15)</td></tr>
+</tbody>
+</table></div>
+<pre><code class="language-sh">cargo build -p shruti-native --release --features sherpa      # worker with sherpa-onnx
+cargo build -p shruti-native --release --features tflite      # worker with LiteRT (no native build)
+cargo test  -p shruti-native                                  # protocol and supervision, no model
+sh crates/shruti-native/scripts/fetch-models.sh /w/target/models
+SHRUTI_MODELS=/w/target/models cargo test -p shruti-native --features sherpa \
+    --test models -- --ignored --nocapture --test-threads 1</code></pre>
+<p>The models are third-party and are never committed; <code>docs/models.md</code> lists each one with its source,
+revision, checksum and licence, and the fetch script checks every checksum before a file is used.</p>
+<h2 id="measured"><a class="anchor" href="#measured">Measured</a></h2>
+<p>On the build machine (Docker <code>rust:1-bookworm</code>, 4 CPUs, 5 GB), release build, the test speech of
+docs/models.md (6.6 s), 4 threads, 25 Dec 2026. One machine, one clip, five decodings per run, two runs
+(both shown; three for LiteRT): an indication, not a benchmark.</p>
+<div class="table"><table>
+<thead><tr><th>Engine</th><th>Worker start to ready</th><th>Decoding per second of sound</th><th>Next worker ready after <code>kill -9</code></th></tr></thead>
+<tbody>
+<tr><td>Moonshine tiny int8, sherpa-onnx</td><td>709 to 981 ms</td><td>41 to 65 ms</td><td>723 to 883 ms</td></tr>
+<tr><td>Whisper tiny.en, whisper.cpp (<code>GGML_NATIVE=ON</code>)</td><td>120 to 156 ms</td><td>108 to 185 ms</td><td>161 to 165 ms</td></tr>
+<tr><td>Moonshine tiny i8, LiteRT 2.5.0 (<code>moonshine-tflite</code>)</td><td>121 to 383 ms (383 on the first start, with a cold file cache)</td><td>149 to 247 ms; with <code>--threads 1</code> 168 to 190 ms</td><td>138 to 188 ms</td></tr>
+<tr><td>Silero VAD, sherpa-onnx (comment speech)</td><td>75 to 103 ms</td><td>23 to 27 ms for the whole clip</td><td>not measured</td></tr>
+<tr><td>Silero VAD, ort with ONNX Runtime 1.31.1</td><td>162 ms</td><td>35 ms for the whole clip</td><td>not measured</td></tr>
+<tr><td>Fake worker, no model</td><td>1 ms</td><td>–</td><td>0 to 8 ms (crash, abort, garbage); a hang is cut at its budget</td></tr>
+</tbody>
+</table></div>
+<p>&quot;Next worker ready&quot; is from the kill to the new worker's ready message: the failed job, the new start and
+the model load.</p>
+<p>The LiteRT row is slower than sherpa-onnx's Moonshine on the same machine because of the export, not the
+runtime: its <code>decode</code> signature has no cache and scores the whole 64-token buffer for every new token, as
+its model card says; one thread is as fast as four for the same reason (small matrices, one token at a
+time). The 6.6 s clip is two windows. On the 16.7 s test clip (four windows) 42 of its 48 words were heard,
+and 17 of 18 on the 6.6 s one, when windows were cut at exactly 5 s: a word cut by a window's edge can be
+lost, since windows do not overlap. With cuts at quiet frames (below), 44 of 48 and 18 of 18 were heard.</p>
+<p>How a long clip is cut (<code>worker/engines/windows.rs</code>, whole numbers only): each window ends at the quietest
+20 ms frame within the last second before its 5 s boundary (sum of squared samples; on a tie the latest), so
+a cut falls in a pause when there is one. A tail window shorter than 0.5 s is dropped when it is near-silent
+(mean square below 10,000, about -50 dB of full scale), since the model invents text in a short stretch of
+nothing; a louder short tail is heard. A window whose 63 token positions fill up without the end token fails
+the job (<code>Error</code>): such text never ended and is likely invented, and the core asks the next recogniser.</p>
+<h2 id="unsafe-code"><a class="anchor" href="#unsafe-code">Unsafe code</a></h2>
+<p>Without the <code>tflite</code> feature <code>shruti-native</code> forbids <code>unsafe</code> (<code>#![forbid(unsafe_code)]</code>). The FFI is
+inside the bindings (<code>sherpa-onnx</code>, <code>whisper-rs</code>, <code>ort</code>), which offer safe APIs; descriptors and limits are
+set through <code>rustix</code>'s safe API.</p>
+<p>With <code>tflite</code>, one file has <code>unsafe</code>: <code>worker/engines/litert.rs</code>, the edge to LiteRT's C API (deviation
+DEV-004). Every block says why it holds. What it relies on:</p>
+<ul>
+<li>the function types and the one struct passed by value (<code>LiteRtRankedTensorType</code>, 72 bytes) are copied
+from the LiteRT 2.5.0 C headers, whose static assertions give the sizes; Rust checks the same sizes at
+compile time. Enums cross as plain integers, never as Rust enums;</li>
+<li>the rank is read from a C bit field (<code>rank : 7</code>, the lowest bits on Linux x86-64 and arm64); a misread
+rank only makes a shape that the engine refuses at load. The next bit, <code>has_strides</code>, must be clear: a
+strided tensor is not dense, and such a model is refused at load;</li>
+<li>a model with more than 64 signatures, or a signature with more than 64 inputs or outputs, is refused at
+load, never read in part;</li>
+<li>the CPU options made for the options list are freed by us if the list does not take them;</li>
+<li>every handle is owned by one <code>Runtime</code>, freed in the reverse order of making (buffers, compiled model,
+options, model, environment), and the library is unloaded last;</li>
+<li>a buffer is read or written only between a lock and its unlock, within its size as LiteRT made it.</li>
+</ul>
+<p>A fault inside LiteRT still ends the worker process only: the host answers <code>Crashed</code> and starts another.</p>
+<p>The other exception to the code standard is floating-point arithmetic at the edge where a runtime takes
+float samples (<code>worker/pcm.rs</code>, deviation DEV-002). The LiteRT engine needs no more float arithmetic:
+Moonshine's front end is inside the model, the causal mask is two constants, windows are cut on whole-number
+energy, and the next token is chosen by comparing the scores' bits as whole numbers (sign-flipped, so their
+order is the order of the values; a NaN never wins), so not even a float comparison is made.</p>
+<h2 id="tensorflow"><a class="anchor" href="#tensorflow">TensorFlow</a></h2>
+<p>Three routes bring a TensorFlow model to Shruti. Only the first is built here.</p>
+<ol>
+<li><strong>LiteRT in the worker (<code>tflite</code>)</strong>, this engine. LiteRT is the new name of TensorFlow Lite; a <code>.tflite</code>
+file runs on its C API (<code>CompiledModel</code>), in the supervised worker like every native runtime. The
+engine is written for one model family (Moonshine: raw-sound encoder and a cache-free decoder); another
+<code>.tflite</code> speech model needs its own small engine next to it (its signatures, its decoding), and the
+same <code>litert.rs</code> edge. The engine checks the signatures' names, types and fixed shapes at load and
+refuses a model that does not fit. Why this way: Google publishes the C runtime prebuilt and checked
+(the PyPI wheel), so nothing of TensorFlow is compiled. The Rust crates <code>tflitec</code> and <code>tflite</code> were not
+used: both build TensorFlow Lite from source (Bazel or CMake) and wrap the older interpreter API.</li>
+<li><strong>Convert to ONNX</strong> for the existing <code>onnx</code> and <code>sherpa</code> engines: a TensorFlow SavedModel, Keras model
+or <code>.tflite</code> file is converted with <code>tf2onnx</code> (<code>python -m tf2onnx.convert --saved-model &lt;dir&gt;
+--output model.onnx --opset 17</code>, or <code>--tflite model.tflite</code>). The result needs its own engine or a
+sherpa-onnx model type, as for any ONNX model; check the converted model's output against the original
+on the test clips before use. Not tried here.</li>
+<li><strong>TensorFlow Serving</strong> (or any server): a model served over the network is reached from the host, not
+the worker. Either write a small <code>shruti_hear::Recognise</code> adapter for its REST or gRPC API (<code>POST
+/v1/models/&lt;name&gt;:predict</code>), and prove it with <code>shruti_hear::contract::check</code>, or put it behind an
+OpenAI-style <code>/v1/audio/transcriptions</code> front and use the HTTP recogniser (feature <code>http</code>) unchanged. Not
+built here.</li>
+</ol>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/native.md">Read docs/native.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

@@ -55,11 +55,9 @@ impl Stepper<'_> {
         mut phrase: Box<crate::model::phrase::Phrase>,
         disputes: Vec<Dispute>,
     ) {
-        let language = self.settings.language(&phrase.language);
-        if let Some(command) = language.and_then(|language| language.command(phrase.text.as_str()))
-        {
+        if let Some(action) = self.voice_action(&phrase, !disputes.is_empty()) {
             self.emit(EventKind::Phrase(phrase));
-            return self.obey(part, command);
+            return self.obey(part, action);
         }
         let has_words = !phrase.text.as_str().trim().is_empty();
         let asked = u64::from(self.durable.board.questions_asked);
@@ -70,26 +68,6 @@ impl Stepper<'_> {
         self.ask_disputes(part, disputes);
         self.work.place_needed |= has_words;
         self.work.refusal_retried &= !has_words;
-    }
-
-    /// Does a spoken command: "scratch that" takes out the phrase before and the command itself.
-    fn obey(&mut self, part: PartNo, command: crate::model::form::VoiceCommand) {
-        self.emit(EventKind::Spoken { part, command });
-        match command {
-            crate::model::form::VoiceCommand::UndoLast => {
-                let before = self
-                    .durable
-                    .phrases
-                    .iter()
-                    .rev()
-                    .find(|phrase| **phrase != part)
-                    .copied();
-                if let Some(before) = before {
-                    self.undo_phrase(before);
-                }
-                self.undo_phrase(part);
-            }
-        }
     }
 
     /// Raises a question for each dispute, within the limit of questions.
@@ -108,6 +86,7 @@ impl Stepper<'_> {
                 part,
                 words: dispute.words,
                 options,
+                recommended: dispute.recommended,
             };
             self.emit(EventKind::Asked(question));
         }

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The guarantees · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: The guarantees." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      
+      <main id="main">
+        <article>
+<h1 id="the-guarantees"><a class="anchor" href="#the-guarantees">The guarantees</a></h1>
+<p>Thirteen guarantees: the six of every Symlab library, and seven more for speech. Each has its own attack file in
+<a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees">undefined</a> and is listed here because that file
+passes.</p>
+<div class="table"><table>
+<thead><tr><th>#</th><th>Guarantee</th><th>What it means</th><th>Attack file</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><strong>Nothing throws</strong></td><td>No command, answer, moment or setting can crash the engine; every failure is a typed answer.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/nothing_throws.rs">undefined</a>: a fuzzer over every kind of command and answer</td></tr>
+<tr><td>2</td><td><strong>Always keeps working</strong></td><td>After any fault the next part is heard normally. Every recogniser in the order gets time of its own; nothing waits for ever.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/keeps_working.rs">undefined</a></td></tr>
+<tr><td>3</td><td><strong>Action faults don't halt</strong></td><td>A failing recogniser, placer or reader of live words is listed in the step's failures; the step completes, phrases still come.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/action_faults_dont_halt.rs">undefined</a></td></tr>
+<tr><td>4</td><td><strong>Atomic</strong></td><td>A phrase comes with its questions in one step; a placement changes all its items or none; a step that breaks a rule commits nothing.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/atomic.rs">undefined</a></td></tr>
+<tr><td>5</td><td><strong>Idempotent</strong></td><td>A frame, cut, answer or stop sent twice counts once; a committed part is never heard again, also after a crash.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/idempotent.rs">undefined</a></td></tr>
+<tr><td>6</td><td><strong>One step at a time</strong></td><td>Phrases come in the order spoken, whatever order the answers come in; a gap is reported at its exact samples.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/one_step_at_a_time.rs">undefined</a></td></tr>
+<tr><td>7</td><td><strong>Every word is accounted for</strong></td><td>Each heard word is in a field, not placed, in a question, the person's, withdrawn or replaced: exactly one.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/every_word_accounted.rs">undefined</a></td></tr>
+<tr><td>8</td><td><strong>No word of its own</strong></td><td>Placed text is what was heard: a placer gives spans, the core builds the text.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/no_word_of_its_own.rs">undefined</a></td></tr>
+<tr><td>9</td><td><strong>The user's text is the user's</strong></td><td>What the person changed is never changed, moved or removed by the engine; an outdated placement is refused.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/users_text.rs">undefined</a></td></tr>
+<tr><td>10</td><td><strong>Doubt is shown</strong></td><td>Fallback, low-confidence, unchecked and disputed text is never shown as settled; a decisive disagreement becomes a question.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/doubt_is_shown.rs">undefined</a></td></tr>
+<tr><td>11</td><td><strong>Bounded</strong></td><td>Sound held, parts, events, items, questions and every wait have a limit; reaching one is a typed answer; a frame allocates nothing when no live words are read.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/bounded.rs">undefined</a></td></tr>
+<tr><td>12</td><td><strong>Leaves nothing behind</strong></td><td>Sound is released once heard; heard words and sound never appear in <code>Debug</code> or errors.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/leaves_nothing_behind.rs">undefined</a></td></tr>
+<tr><td>13</td><td><strong>Same in, same out</strong></td><td>The same commands, moments and answers give the same bytes; the events alone rebuild the state.</td><td><a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/tests/guarantees/same_in_same_out.rs">undefined</a></td></tr>
+</tbody>
+</table></div>
+<p>For each guarantee the core was also broken once on purpose, to show that its file notices:
+<a href="deliberate-breaks.html">docs/deliberate-breaks.md</a>. Requirements are numbered in
+<a href="requirements.html">docs/requirements.md</a>, and <code>cargo xtask trace</code> maps each one to its tests.</p>
+<p>On top of the attack files, a simulator plays whole dictations from a seed: frames lost, doubled, swapped and late;
+recognisers that fail, hang, answer twice, flood, or answer in a foreign script; placers that are wrong, fail or hang;
+a person who edits, undoes and answers; crashes and rebuilds from the events. Every step of every run is checked:
+words counted, order kept, the person's text untouched, doubt shown, memory within its limit, and the state rebuilt
+from the events equal to the live one. Before release, one million seeded dictations ran this way: 3,501,945 parts, 2,060,900 phrases and
+100,019,926 checked steps, with no broken check (561 s in a release build). A failing seed prints itself
+and runs again alone with <code>SHRUTI_SEED</code>.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/guarantees.md">Read docs/guarantees.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

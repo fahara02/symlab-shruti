@@ -113,6 +113,7 @@ impl Watched {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: None,
+            provisional: false,
         };
         self.step(at, &Command::Result { wish, answer })
     }
@@ -123,6 +124,7 @@ fn cut(part: u32, start: u64, length: usize) -> Command {
         part: PartNo(part),
         part_start: SampleOffset(start),
         length: Samples(length as u64),
+        voiced: true,
     }
 }
 
@@ -265,6 +267,7 @@ fn seeded_parts_end_once_each_in_spoken_order_whatever_the_order_of_results() {
                 _ => WishAnswer::Heard {
                     text: Spoken::new(WORDS[wish.part.0 as usize % WORDS.len()].to_owned()),
                     confidence: None,
+                    provisional: false,
                 },
             };
             let step = watched.step(

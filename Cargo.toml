@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "xtask"]
+members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "crates/shruti-json", "crates/shruti-serve", "crates/shruti-bench", "crates/shruti-place-ai", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,9 @@ rust-version = "1.85"
 license = "MIT"
 repository = "https://github.com/fahara02/symlab-shruti"
 publish = false
+homepage = "https://fahara02.github.io/symlab-shruti/"
+keywords = ["dictation", "speech", "speech-recognition", "forms", "state-machine"]
+categories = ["multimedia::audio", "accessibility", "text-processing"]
 
 [workspace.lints.rust]
 unsafe_code = "deny"

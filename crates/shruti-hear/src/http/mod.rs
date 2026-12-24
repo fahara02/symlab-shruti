@@ -8,15 +8,21 @@
 
 mod answer;
 mod form;
+mod json;
 mod settings;
 
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use json::{
+    AnswerPaths, Body, Field, HttpJsonRecogniser, HttpJsonSettings, Sent, WORD_LIST_DEFAULT,
+    WORD_LIST_MAX,
+};
 pub use settings::{
-    ANSWER_BYTES_DEFAULT, CONNECT_TIMEOUT_DEFAULT_MS, HttpSettings, HttpSetupError,
-    PROMPT_CHARS_DEFAULT, SOUND_BYTES_DEFAULT, Secret, TRANSCRIPTIONS_PATH,
+    ANSWER_BYTES_DEFAULT, ANSWER_BYTES_MAX, CONNECT_TIMEOUT_DEFAULT_MS, CONNECT_TIMEOUT_MAX_MS,
+    HttpSettings, HttpSetupError, PROMPT_CHARS_DEFAULT, PROMPT_CHARS_MAX, SOUND_BYTES_DEFAULT,
+    SOUND_BYTES_MAX, Secret, TRANSCRIPTIONS_PATH,
 };
 
 use crate::recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
@@ -60,7 +66,7 @@ impl HttpRecogniser {
         settings.check_plain()?;
         Ok(HttpRecogniser {
             endpoint: settings.endpoint(),
-            agent: agent_for(&settings),
+            agent: agent_for(settings.connect_timeout),
             settings,
             dictation_id: None,
             plain_only: false,
@@ -114,32 +120,58 @@ impl HttpRecogniser {
         self.send_with_fallback(&call)
     }
 
-    /// Asks for `verbose_json`, and for plain `json` when the server refuses it; a server that
-    /// took only `json` is asked for it from then on.
+    /// Asks for `verbose_json`, and for plain `json` only when the server refused it with a
+    /// status that refuses a field (400, 415, 422) and a body that names the response format;
+    /// a server that then took `json` is asked for it from then on. Any other refusal, such as
+    /// 413 for a clip too large, is `Refused` at once: the clip is never sent again.
     fn send_with_fallback(&mut self, call: &Call<'_>) -> Result<HeardTimed, HearFailure> {
         if self.plain_only {
-            return self.send(call, Format::Plain);
+            return self.send(call, Format::Plain).map_err(Miss::failure);
         }
         let verbose = Format::Verbose {
             word_times: self.settings.word_times,
         };
         match self.send(call, verbose) {
-            Err(HearFailure::Refused) => {
-                let heard = self.send(call, Format::Plain)?;
+            Err(Miss::Format) => {
+                let heard = self.send(call, Format::Plain).map_err(Miss::failure)?;
                 self.plain_only = true;
                 Ok(heard)
             }
-            answer => answer,
+            answer => answer.map_err(Miss::failure),
         }
     }
 
     /// One exchange with the server, ended by the call's deadline.
-    fn send(&self, call: &Call<'_>, format: Format) -> Result<HeardTimed, HearFailure> {
+    fn send(&self, call: &Call<'_>, format: Format) -> Result<HeardTimed, Miss> {
         let left = call
             .deadline
             .checked_duration_since(Instant::now())
             .filter(|left| !left.is_zero())
             .ok_or(HearFailure::TimedOut)?;
+        let mut response = self.post(call, format, left)?;
+        let status = response.status().as_u16();
+        if !(200..=299).contains(&status) {
+            if names_format(&mut response, status, format) {
+                return Err(Miss::Format);
+            }
+            return Err(failure_of_status(status).into());
+        }
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(self.settings.answer_bytes_max)
+            .read_to_vec()
+            .map_err(|error| failure_of_error(&error))?;
+        heard_of(&body).map_err(Miss::from)
+    }
+
+    /// Sends the form for `format`, with `left` to do it in; the server's response, unread.
+    fn post(
+        &self,
+        call: &Call<'_>,
+        format: Format,
+        left: Duration,
+    ) -> Result<ureq::http::Response<ureq::Body>, HearFailure> {
         let fields = Fields {
             model: &self.settings.model,
             language: call.language,
@@ -160,20 +192,9 @@ impl HttpRecogniser {
         for (name, value) in self.headers(call, format) {
             builder = builder.header(name, value);
         }
-        let mut response = builder
+        builder
             .send(made.body.as_slice())
-            .map_err(|error| failure_of_error(&error))?;
-        let status = response.status().as_u16();
-        if !(200..=299).contains(&status) {
-            return Err(failure_of_status(status));
-        }
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(self.settings.answer_bytes_max)
-            .read_to_vec()
-            .map_err(|error| failure_of_error(&error))?;
-        heard_of(&body)
+            .map_err(|error| failure_of_error(&error))
     }
 
     /// The key, the extra headers and the idempotency key of one exchange. A plain `json`
@@ -232,6 +253,63 @@ impl fmt::Debug for HttpRecogniser {
     }
 }
 
+/// Why one exchange gave no text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Miss {
+    /// It failed.
+    Failed(HearFailure),
+    /// The server refused the `verbose_json` response format by name.
+    Format,
+}
+
+impl Miss {
+    /// The failure it stands for, where no other format is tried: a refusal of the format is a
+    /// refusal of the request.
+    const fn failure(self) -> HearFailure {
+        match self {
+            Miss::Failed(failure) => failure,
+            Miss::Format => HearFailure::Refused,
+        }
+    }
+}
+
+impl From<HearFailure> for Miss {
+    fn from(failure: HearFailure) -> Miss {
+        Miss::Failed(failure)
+    }
+}
+
+/// Statuses with which a server refuses a field of the form.
+const FIELD_REFUSALS: [u16; 3] = [400, 415, 422];
+
+/// Bytes of a refusal read to see whether it names the response format.
+const REFUSAL_BYTES_MAX: u64 = 16_384;
+
+/// Words with which a refusal names the response format.
+const FORMAT_NAMES: [&str; 3] = ["response_format", "response format", "verbose_json"];
+
+/// True when a `verbose_json` request was refused with a status that refuses a field and a body
+/// that names the response format. The body is read up to a bound, and not kept.
+fn names_format(
+    response: &mut ureq::http::Response<ureq::Body>,
+    status: u16,
+    format: Format,
+) -> bool {
+    if !matches!(format, Format::Verbose { .. }) || !FIELD_REFUSALS.contains(&status) {
+        return false;
+    }
+    let Ok(body) = response
+        .body_mut()
+        .with_config()
+        .limit(REFUSAL_BYTES_MAX)
+        .read_to_vec()
+    else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&body).to_lowercase();
+    FORMAT_NAMES.iter().any(|name| text.contains(name))
+}
+
 /// What one hearing sends, whatever the format asked for.
 struct Call<'a> {
     language: &'a str,
@@ -252,7 +330,7 @@ fn ring_provider() -> rustls::crypto::CryptoProvider {
 
 /// The HTTP client: TLS by rustls on ring with the system's trusted roots, no redirect, no
 /// proxy, statuses read here rather than turned into errors.
-fn agent_for(settings: &HttpSettings) -> ureq::Agent {
+pub(crate) fn agent_for(connect_timeout: shruti_core::DurationMs) -> ureq::Agent {
     let provider = Arc::new(ring_provider());
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
@@ -265,7 +343,7 @@ fn agent_for(settings: &HttpSettings) -> ureq::Agent {
         .max_redirects_will_error(false)
         .proxy(None)
         .user_agent(concat!("shruti-hear/", env!("CARGO_PKG_VERSION")))
-        .timeout_connect(Some(Duration::from_millis(settings.connect_timeout.0)))
+        .timeout_connect(Some(Duration::from_millis(connect_timeout.0)))
         .tls_config(tls)
         .build()
         .new_agent()

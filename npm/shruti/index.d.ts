@@ -46,6 +46,12 @@ export interface LanguageDraft {
   decimalPoints?: string[];
   /** Phrases that are commands when said on their own, such as "scratch that". */
   commands?: { phrase: string; command: VoiceCommand }[];
+  /**
+   * Commands with heard words in them: "no, <word>" (`correctLast`), "change <a> to <b>"
+   * (`change`, with `middle` "to") and "go to <name>" (`goTo`). A phrase is a command only when
+   * all of it fits. Default: none.
+   */
+  patterns?: { command: VoiceCommand; prefix: string; middle?: string }[];
   /** Groups of words that mean the same when two hearings are compared. Default: none. */
   equivalents?: string[][];
 }
@@ -60,6 +66,8 @@ export interface RecogniserDraft {
   answerBudgetMs?: number | null;
   /** Its text is a fallback's, shown as provisional. Default: false. */
   fallback?: boolean;
+  /** The shortest part it is sent, in ms (0 to 10 000); a shorter part goes to the next. Default: 0, none. */
+  shortestMs?: number;
 }
 
 /** A field. A field with fields of its own is a group whose fields repeat in rows. */
@@ -70,6 +78,10 @@ export interface FieldDraft {
   fields?: FieldDraft[];
   /** The field takes a decisive word by itself. Default: false. */
   holdsAlone?: boolean;
+  /** Words recognisers should expect while the cursor stands here (in the part's scripts). */
+  words?: string[];
+  /** What the person calls this field, per language, for "go to <name>". */
+  names?: { language: string; name: string }[];
 }
 
 /** Limits; each one left out keeps its default (see docs/javascript.md for the list). */
@@ -119,6 +131,10 @@ export interface SettingsDraft {
   placement?: boolean;
   /** Confidence below which a phrase is low, in thousandths. */
   lowConfidencePermille?: number;
+  /** A decisive dispute is put to a third recogniser before the person is asked. Default: false. */
+  thirdHearing?: boolean;
+  /** An answer in another language's script has its part heard in that language. Default: false. */
+  switchLanguageByScript?: boolean;
 }
 
 /** A problem `checkSettings` found. `message` is readable; the other keys are its data. */
@@ -168,7 +184,7 @@ export type Reply =
   | { kind: "dismiss" };
 
 /** A command spoken as a phrase of its own. */
-export type VoiceCommand = "undoLast";
+export type VoiceCommand = "undoLast" | "correctLast" | "change" | "nextRow" | "goTo";
 
 /** A rule of the engine that writes heard words another way. */
 export type Rule = "number" | "unit";
@@ -204,13 +220,15 @@ export interface ProposedForm {
 
 /** The answer to a wish. */
 export type WishAnswer =
-  | { kind: "heard"; text: string; confidence?: number | null }
+  /** Empty text means nothing was heard; `provisional` shows the words "to confirm". */
+  | { kind: "heard"; text: string; confidence?: number | null; provisional?: boolean }
   | {
       kind: "heardTimed";
       text: string;
       confidence?: number | null;
       /** When each word was said, one per word, in milliseconds from the part's start. */
       times: { startMs: number; endMs: number }[];
+      provisional?: boolean;
     }
   | { kind: "live"; text: string }
   | { kind: "placed"; items: ProposedItem[]; forms?: ProposedForm[] }
@@ -219,7 +237,8 @@ export type WishAnswer =
 /** One command. Unknown keys are refused. */
 export type Command =
   | { kind: "sound"; part: number; partStart: number; offset: number; pcm: number[] }
-  | { kind: "cut"; part: number; partStart: number; length: number }
+  /** `voiced` (default true): the host's speech detector heard a voice in the part. */
+  | { kind: "cut"; part: number; partStart: number; length: number; voiced?: boolean }
   | { kind: "discard"; part: number }
   | { kind: "pause" }
   | { kind: "unpause" }
@@ -397,7 +416,8 @@ export interface NotHeard {
   part: number;
   start: number;
   length: number;
-  reason: "noRecogniser" | "allFailed" | "tooManyGaps";
+  /** `tooShort` and `emptyAnswer`: a voice was heard here but nothing was understood. */
+  reason: "noRecogniser" | "allFailed" | "tooManyGaps" | "tooShort" | "emptyAnswer";
   gaps: Gap[];
 }
 
@@ -444,6 +464,8 @@ export interface Question {
   part: number;
   words: WordRange;
   options: string[];
+  /** The option two of three hearings agree on, or null. A hint: the person still decides. */
+  recommended: number | null;
 }
 
 /** Checked settings as the `started` event shows them. */
@@ -451,13 +473,15 @@ export interface CheckedSettings {
   sampleRateHz: number;
   keepsSound: boolean;
   language: string;
-  recognisers: { name: string; languages: string[]; answerBudgetMs: number; fallback: boolean }[];
+  recognisers: { name: string; languages: string[]; answerBudgetMs: number; fallback: boolean; shortestMs: number }[];
   fieldCount: number;
   limits: Required<LimitsDraft>;
   secondHearing: boolean;
   liveWords: boolean;
   placement: boolean;
   lowConfidencePermille: number;
+  thirdHearing: boolean;
+  switchLanguageByScript: boolean;
 }
 
 export type EventKind =
@@ -479,6 +503,7 @@ export type EventKind =
   | { kind: "stopping"; nextPart: number }
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "spoken"; part: number; command: VoiceCommand }
+  | { kind: "corrected"; target: Span; with: Span }
   | { kind: "finished"; phrases: number; revision: number };
 
 /** A numbered event: its number from 1, its moment, its kind and what the kind carries. */
@@ -508,6 +533,62 @@ export interface Board {
   leftOut: Item[];
   focus: Focus;
 }
+
+/** A run of parts, first and last. */
+export interface PartRun {
+  first: number;
+  last: number;
+}
+
+/** What still stands between a dictation and its signature. */
+export interface Readiness {
+  /** Nothing doubtful is left: every list is empty but `instructions`. */
+  ready: boolean;
+  /** The dictation broke a rule of its own. */
+  broken: boolean;
+  questions: number[];
+  toConfirm: number[];
+  /** Runs of live words no item or question holds. */
+  notPlaced: Span[];
+  shownNotPlaced: number[];
+  instructions: number[];
+  notHeard: number[];
+  missing: PartRun[];
+  beingHeard: number[];
+  awaited: PartRun | null;
+}
+
+/** One line of the history; a placement gives one line per item. */
+export type HistoryEntry = { seq: number; at: number } & (
+  | { kind: "started"; language: string }
+  | { kind: "rebuilt"; epoch: number }
+  | { kind: "heard"; part: number; language: string; recogniser: number; text: string; doubt: Doubt }
+  | { kind: "notHeard"; part: number; reason: string }
+  | { kind: "discarded"; part: number }
+  | { kind: "missing"; first: number; last: number }
+  | { kind: "languageSet"; from: number; code: string }
+  | { kind: "focusSet"; focus: Focus }
+  | { kind: "paused" }
+  | { kind: "unpaused" }
+  | { kind: "placed"; item: number; place: Place; text: string; certainty: Certainty; new: boolean }
+  | { kind: "removed"; item: number }
+  | { kind: "undone"; part: number; kept: number[] }
+  | { kind: "edited"; items: number[] }
+  | {
+      kind: "asked";
+      question: number;
+      questionKind: "heardDifferently" | "heardOnce";
+      part: number;
+      options: string[];
+      recommended: number | null;
+    }
+  | { kind: "answered"; question: number; reply: Reply }
+  | { kind: "spoken"; part: number; command: VoiceCommand }
+  | { kind: "corrected"; target: Span; replaced: string; with: string }
+  | { kind: "leftNotPlaced"; why: PlacementFault }
+  | { kind: "stopping"; nextPart: number }
+  | { kind: "finished"; phrases: number; revision: number }
+);
 
 // ---------------------------------------------------------------------------------------------
 // Functions and the class
@@ -559,6 +640,12 @@ export class Dictation {
 
   /** The events numbered after `afterSeq`; 0 or left out: all of them. */
   events(afterSeq?: Whole): Event[];
+
+  /** What still stands between the dictation and its signature. Changes nothing. */
+  readiness(): Readiness;
+
+  /** The events read as a history a person can follow. */
+  history(): HistoryEntry[];
 
   /** Gives the dictation's memory back; any later call throws. */
   free(): void;

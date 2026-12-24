@@ -21,6 +21,9 @@ pub enum Place {
     },
     /// Shown to the person, not written in a field.
     NotPlaced,
+    /// Said to steer the dictation, such as a spoken heading ("Comments:"): shown as an
+    /// instruction, never written in a field, and still counted.
+    Instruction,
 }
 
 /// How sure the placement is.
@@ -92,6 +95,7 @@ impl Encode for Place {
                 out.u64(u64::from(*row));
             }
             Place::NotPlaced => out.tag(2),
+            Place::Instruction => out.tag(3),
         }
     }
 }
@@ -106,6 +110,7 @@ impl Decode for Place {
                 Ok(Place::Field { field, row })
             }
             2 => Ok(Place::NotPlaced),
+            3 => Ok(Place::Instruction),
             _ => Err(DecodeError::BadTag { at }),
         }
     }

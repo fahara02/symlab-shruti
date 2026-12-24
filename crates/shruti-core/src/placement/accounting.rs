@@ -17,6 +17,8 @@ pub struct Tally {
     pub in_fields: u64,
     /// In an engine's item shown as not placed.
     pub shown_not_placed: u64,
+    /// In an engine's item of words said to steer the dictation, such as spoken headings.
+    pub instructions: u64,
     /// In an item of the person's, or typed by them.
     pub persons: u64,
     /// Waiting in an open question.
@@ -36,6 +38,7 @@ impl Tally {
         [
             self.in_fields,
             self.shown_not_placed,
+            self.instructions,
             self.persons,
             self.in_questions,
             self.not_placed,
@@ -111,6 +114,7 @@ fn bump(tally: &mut Tally, item: &Item) {
     let counter = match (item.owner, &item.place) {
         (Owner::Person, _) => &mut tally.persons,
         (Owner::Engine, Place::NotPlaced) => &mut tally.shown_not_placed,
+        (Owner::Engine, Place::Instruction) => &mut tally.instructions,
         (Owner::Engine, Place::Field { .. }) => &mut tally.in_fields,
     };
     *counter = counter.saturating_add(1);

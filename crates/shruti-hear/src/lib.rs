@@ -13,6 +13,8 @@
 //! - [`fakes`]: a scripted recogniser and placer for tests.
 //! - `HttpRecogniser` (cargo feature `http`): a recogniser on a server that speaks the
 //!   Whisper-style transcription interface, hosted or on the local network.
+//! - `HttpJsonRecogniser` (cargo feature `http`): a recogniser on any server that takes a WAV
+//!   file and answers JSON, set up rather than written (`HttpJsonSettings`).
 //!
 //! This file is the table of contents of the public API.
 
@@ -31,8 +33,10 @@ pub use clock::{Clock, FakeClock, SystemClock};
 pub use driver::{Driver, WISHES_PER_CALL_MAX, World};
 #[cfg(feature = "http")]
 pub use http::{
-    ANSWER_BYTES_DEFAULT, CONNECT_TIMEOUT_DEFAULT_MS, HttpRecogniser, HttpSettings, HttpSetupError,
-    PROMPT_CHARS_DEFAULT, SOUND_BYTES_DEFAULT, Secret, TRANSCRIPTIONS_PATH,
+    ANSWER_BYTES_DEFAULT, ANSWER_BYTES_MAX, AnswerPaths, Body, CONNECT_TIMEOUT_DEFAULT_MS,
+    CONNECT_TIMEOUT_MAX_MS, Field, HttpJsonRecogniser, HttpJsonSettings, HttpRecogniser,
+    HttpSettings, HttpSetupError, PROMPT_CHARS_DEFAULT, PROMPT_CHARS_MAX, SOUND_BYTES_DEFAULT,
+    SOUND_BYTES_MAX, Secret, Sent, TRANSCRIPTIONS_PATH, WORD_LIST_DEFAULT, WORD_LIST_MAX,
 };
 pub use place::{Place, RulePlace};
 pub use recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};

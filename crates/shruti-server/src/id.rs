@@ -37,9 +37,15 @@ impl DictationId {
     }
 }
 
+/// Characters of an id its `Debug` form shows: enough to tell ids apart in a log, too few to
+/// attach with.
+const DEBUG_PREFIX_CHARS: usize = 4;
+
 impl fmt::Debug for DictationId {
+    /// Who knows the id may ask to attach, so only a short prefix is shown.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "DictationId({})", self.0)
+        let prefix: String = self.0.chars().take(DEBUG_PREFIX_CHARS).collect();
+        write!(formatter, "DictationId({prefix}\u{2026})")
     }
 }
 
@@ -125,6 +131,15 @@ mod tests {
         ] {
             assert_eq!(DictationId::parse(bad), None, "{bad:?}");
         }
+    }
+
+    // covers: REQ-SERVER-026
+    #[test]
+    fn debug_shows_only_a_short_prefix() {
+        let id = DictationId::parse("0123456789abcdef").unwrap();
+        let shown = format!("{id:?}");
+        assert_eq!(shown, "DictationId(0123\u{2026})");
+        assert!(!shown.contains("4567"));
     }
 
     // covers: REQ-SERVER-013

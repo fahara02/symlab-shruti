@@ -496,10 +496,9 @@ impl<'a> Reader<'a> {
     fn pcm(&mut self) -> Result<Vec<i16>, ProtocolError> {
         let count = self.count(2)?;
         let bytes = self.take(count.saturating_mul(2))?;
-        Ok(bytes
-            .chunks_exact(2)
-            .map(|pair| pair.try_into().map_or(0, i16::from_le_bytes))
-            .collect())
+        // `take` gave exactly `count * 2` bytes, so no odd byte is left over.
+        let (pairs, _) = bytes.as_chunks::<2>();
+        Ok(pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect())
     }
 }
 

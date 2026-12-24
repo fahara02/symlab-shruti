@@ -30,6 +30,9 @@ pub struct Question {
     pub words: WordRange,
     /// The choices: 0 is the phrase as written, 1 is what the second hearing wrote.
     pub options: Vec<Spoken>,
+    /// The option two of three hearings agree on, when a third hearing was asked and agreed
+    /// with one of the two. A hint for the person only: nothing is settled without their reply.
+    pub recommended: Option<u32>,
 }
 
 /// The person's reply.
@@ -70,6 +73,7 @@ impl Encode for Question {
         self.part.encode(out);
         self.words.encode(out);
         out.list(&self.options);
+        out.option(self.recommended.as_ref());
     }
 }
 
@@ -81,6 +85,7 @@ impl Decode for Question {
             part: PartNo::decode(input)?,
             words: WordRange::decode(input)?,
             options: input.list()?,
+            recommended: input.option()?,
         })
     }
 }

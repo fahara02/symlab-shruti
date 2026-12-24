@@ -16,6 +16,8 @@ pub struct Dispute {
     pub words: WordRange,
     /// What the second hearing wrote here.
     pub second: Spoken,
+    /// The option two of three hearings agree on, once a third hearing was compared.
+    pub recommended: Option<u32>,
 }
 
 /// A stretch where the hearings differ: words of the first, words of the second.
@@ -47,8 +49,53 @@ pub fn disputes(first: &str, second: &str, language: &Language) -> Vec<Dispute> 
             kind: kind_of(mine, theirs),
             words: mine,
             second: Spoken::new(slice(&second_words, theirs).join(" ")),
+            recommended: None,
         })
         .collect()
+}
+
+/// The option of a dispute that a third hearing agrees with: 0 when it reads the first
+/// hearing's words there, 1 when it reads the second's, `None` when it reads something else.
+/// Words are compared in their compared form, so equivalents agree.
+#[must_use]
+pub fn recommend(first: &str, dispute: &Dispute, third: &str, language: &Language) -> Option<u32> {
+    let compared = |text: &str| -> Vec<String> {
+        let words = words_of(text);
+        words
+            .iter()
+            .map(|word| language.compared_form(word))
+            .collect()
+    };
+    let (first_words, third_words) = (compared(first), compared(third));
+    let stretches = differing_stretches(&first_words, &third_words);
+    let mine = dispute.words;
+    if !stretches.iter().any(|(theirs, _)| touches(*theirs, mine)) {
+        return Some(0);
+    }
+    let second = compared(dispute.second.as_str());
+    let agrees_with_second = stretches.iter().any(|(at_first, at_third)| {
+        let (start, end) = (index(at_third.start), index(at_third.end));
+        *at_first == mine && third_words.get(start..end) == Some(second.as_slice())
+    });
+    agrees_with_second.then_some(1)
+}
+
+/// True when a stretch where the first and third hearings differ meets the dispute's words:
+/// overlaps them, or, for words only the second hearing had, stands at their place.
+fn touches(stretch: WordRange, mine: WordRange) -> bool {
+    if mine.is_empty() {
+        let inserted_here = stretch.is_empty() && stretch.start == mine.start;
+        return inserted_here || (stretch.start < mine.start && stretch.end > mine.start);
+    }
+    if stretch.is_empty() {
+        return stretch.start > mine.start && stretch.start < mine.end;
+    }
+    stretch.start < mine.end && stretch.end > mine.start
+}
+
+/// A word position as an index.
+fn index(position: u32) -> usize {
+    usize::try_from(position).unwrap_or(usize::MAX)
 }
 
 /// The kind of question a stretch raises.

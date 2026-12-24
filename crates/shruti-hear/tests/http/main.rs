@@ -107,22 +107,72 @@ fn the_clip_is_sent_as_a_wav_file_at_its_rate() {
     assert_eq!(&file[44..46], &300_i16.to_le_bytes());
 }
 
+fn formats(server: &Server) -> Vec<String> {
+    server
+        .seen()
+        .iter()
+        .map(|seen| seen.field("response_format").unwrap())
+        .collect()
+}
+
 // covers: REQ-HTTP-001
 #[test]
 fn a_server_that_refuses_verbose_answers_is_asked_for_json_from_then_on() {
     let server = Server::start(|seen| match seen.field("response_format").as_deref() {
-        Some("verbose_json") => json(400, r#"{"error":"unsupported format"}"#),
+        Some("verbose_json") => json(
+            400,
+            r#"{"error":{"message":"response_format 'verbose_json' is not supported"}}"#,
+        ),
         _ => json(200, r#"{"text":"no water seen"}"#),
     });
     let mut recogniser = recogniser(&server.address);
     assert_eq!(hear(&mut recogniser, 5_000).as_deref(), Ok("no water seen"));
     assert_eq!(hear(&mut recogniser, 5_000).as_deref(), Ok("no water seen"));
-    let formats: Vec<String> = server
-        .seen()
-        .iter()
-        .map(|seen| seen.field("response_format").unwrap())
-        .collect();
-    assert_eq!(formats, ["verbose_json", "json", "json"]);
+    assert_eq!(formats(&server), ["verbose_json", "json", "json"]);
+}
+
+// covers: REQ-HTTP-008
+#[test]
+fn a_refusal_that_does_not_name_the_format_is_not_sent_again() {
+    let refusals = [
+        (400, r#"{"error":"unsupported language"}"#),
+        (422, r#"{"error":"bad model"}"#),
+        (415, r#"{"error":"bad file"}"#),
+    ];
+    for (status, body) in refusals {
+        let server = Server::start(move |_| json(status, body));
+        let mut recogniser = recogniser(&server.address);
+        assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Refused));
+        assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Refused));
+        assert_eq!(
+            formats(&server),
+            ["verbose_json", "verbose_json"],
+            "{status}"
+        );
+    }
+}
+
+// covers: REQ-HTTP-008
+#[test]
+fn a_clip_too_large_is_refused_and_never_uploaded_again() {
+    let server = Server::start(|_| {
+        json(
+            413,
+            r#"{"error":"payload too large for response_format verbose_json"}"#,
+        )
+    });
+    let mut recogniser = recogniser(&server.address);
+    assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Refused));
+    assert_eq!(formats(&server), ["verbose_json"]);
+}
+
+// covers: REQ-HTTP-008
+#[test]
+fn a_format_named_refusal_by_a_server_down_is_not_a_reason_to_send_again() {
+    let server = Server::start(|_| json(503, r#"{"error":"response_format busy"}"#));
+    let mut recogniser = recogniser(&server.address);
+    assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Unavailable));
+    assert_eq!(formats(&server), ["verbose_json"]);
 }
 
 // covers: REQ-HTTP-004

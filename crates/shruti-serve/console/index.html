@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shruti console</title>
+<style>
+  :root {
+    --ink: #1d2330; --muted: #667085; --line: #e4e7ec; --paper: #ffffff; --wash: #f6f7f9;
+    --accent: #3b5bdb; --accent-soft: #e7ecff; --warn: #b54708; --warn-soft: #fff4e5;
+    --ok: #067647; --ok-soft: #e8f7ef; --radius: 12px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e6e9ef; --muted: #98a2b3; --line: #2b3240; --paper: #151a23; --wash: #0e1219;
+      --accent: #8da2ff; --accent-soft: #1e2640; --warn: #fdb022; --warn-soft: #2e2410;
+      --ok: #47cd89; --ok-soft: #10261b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--wash); color: var(--ink); }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 14px 24px;
+    background: var(--paper); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .note { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  main {
+    display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr); gap: 18px;
+    padding: 18px 24px; max-width: 1280px; margin: 0 auto;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  section {
+    background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  section h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+    margin: 0 0 12px; font-weight: 600;
+  }
+  button {
+    font: inherit; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+    border-radius: 999px; padding: 8px 16px; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  select, input {
+    font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+    background: var(--paper); color: var(--ink);
+  }
+  #status { font-size: 13px; color: var(--muted); }
+  #status.live { color: var(--ok); }
+  #meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: 1; }
+  #meter > div { height: 100%; width: 0; background: var(--accent); transition: width .08s; }
+  #live { min-height: 2.2em; font-size: 18px; line-height: 1.5; margin-top: 14px; }
+  #live .settled { color: var(--ink); }
+  #live .moving { color: var(--muted); font-style: italic; }
+  #phrases { list-style: none; margin: 12px 0 0; padding: 0; max-height: 280px; overflow: auto; }
+  #phrases li { padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  #phrases li .doubt { color: var(--warn); font-size: 12px; margin-left: 6px; }
+  .field { border-top: 1px solid var(--line); padding: 10px 0; }
+  .field:first-child { border-top: 0; }
+  .field .name { font-size: 12px; color: var(--muted); text-transform: capitalize; }
+  .field .value { font-size: 16px; min-height: 1.4em; }
+  .field .value .item { display: inline; }
+  .field .value .confirm { background: var(--warn-soft); border-radius: 4px; padding: 0 3px; }
+  .field .value .person { border-bottom: 2px solid var(--accent); }
+  .question {
+    border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 10px;
+  }
+  .question .options { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  #summary { font-size: 14px; }
+  #summary.ready { color: var(--ok); }
+  #summary ul { margin: 6px 0 0 18px; padding: 0; }
+  #metrics {
+    display: flex; gap: 18px; flex-wrap: wrap; padding: 10px 24px; font-size: 12px;
+    color: var(--muted); border-top: 1px solid var(--line); background: var(--paper);
+    position: sticky; bottom: 0;
+  }
+  #metrics b { color: var(--ink); font-weight: 600; }
+  .empty { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shruti console</h1>
+  <span class="note">Not certified, not a medical device. Your sound goes only to this server.</span>
+  <span class="spacer"></span>
+  <span id="status">not connected</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Dictate</h2>
+      <div class="row">
+        <select id="profile" aria-label="Profile"></select>
+        <input id="token" type="password" placeholder="token (not needed on this computer)"
+               size="22" aria-label="Token">
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="start" class="primary">Start with the microphone</button>
+        <button id="try">Try without a microphone</button>
+        <button id="stop" disabled>Stop</button>
+      </div>
+      <div class="row" style="margin-top:14px"><div id="meter"><div></div></div></div>
+      <div id="live" aria-live="polite"></div>
+      <ul id="phrases"></ul>
+    </section>
+    <section style="margin-top:18px">
+      <h2>Questions</h2>
+      <div id="questions"><p class="empty">None open.</p></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>The form</h2>
+      <div id="form"><p class="empty">Fields fill in as you speak.</p></div>
+    </section>
+    <section style="margin-top:18px">
+      <h2>Ready to sign?</h2>
+      <div id="summary" class="empty">Nothing dictated yet.</div>
+    </section>
+  </div>
+</main>
+<footer id="metrics" aria-label="Server numbers"></footer>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = {
+  socket: null, ask: 0, part: 0, partStart: 0, offset: 0, rate: 16000, cutting: null,
+  items: new Map(), questions: new Map(), phrases: [], audio: null, timer: null,
+};
+
+function token() { return $("token").value.trim(); }
+function headers() { return token() ? { Authorization: "Bearer " + token() } : {}; }
+function setStatus(text, live) { $("status").textContent = text; $("status").className = live ? "live" : ""; }
+function text(tag, content, cls) {
+  const node = document.createElement(tag);
+  node.textContent = content;
+  if (cls) node.className = cls;
+  return node;
+}
+
+async function describe() {
+  const response = await fetch("/v1/describe", { headers: headers() });
+  if (!response.ok) { setStatus("not allowed: give a token"); return; }
+  const description = await response.json();
+  state.cutting = description.cutting;
+  $("profile").replaceChildren(...description.profiles.map((profile) => {
+    const option = text("option", profile.name);
+    option.dataset.rate = profile.sampleRateHz;
+    return option;
+  }));
+}
+
+function connect() {
+  return new Promise((resolve, reject) => {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const protocols = ["shruti.v1"].concat(token() ? ["bearer." + token()] : []);
+    const socket = new WebSocket(scheme + "//" + location.host + "/v1/ws", protocols);
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => {
+      const option = $("profile").selectedOptions[0];
+      state.rate = Number(option ? option.dataset.rate : 16000);
+      socket.send(JSON.stringify({ kind: "open", profile: option ? option.value : "", role: "speaker" }));
+    };
+    socket.onmessage = (message) => {
+      const value = JSON.parse(message.data);
+      if (value.kind === "welcome") { setStatus("dictating", true); resolve(socket); }
+      if (value.kind === "refusal") { setStatus("refused: " + value.refusal.kind); reject(value); }
+      receive(value);
+    };
+    socket.onclose = () => { setStatus("not connected"); stopped(); };
+    state.socket = socket;
+  });
+}
+
+function receive(value) {
+  if (value.kind === "event") event(value.event);
+  if (value.kind === "snapshot") snapshot(value.board);
+  if (value.kind === "live") live(value.live);
+  if (value.kind === "readiness") readiness(value.readiness);
+  if (value.kind === "closed") setStatus("closed: " + value.reason);
+}
+
+function event(happened) {
+  switch (happened.kind) {
+    case "phrase": phrase(happened.phrase); break;
+    case "placed":
+      for (const change of happened.placement.changes) {
+        if (change.kind === "removed") state.items.delete(change.id);
+        else state.items.set(change.item.id, change.item);
+      }
+      form(); break;
+    case "asked": state.questions.set(happened.question.id, happened.question); questions(); break;
+    case "answered": state.questions.delete(happened.question); questions(); break;
+    case "finished": setStatus("finished"); break;
+  }
+}
+
+function snapshot(board) {
+  state.items = new Map(board.items.map((item) => [item.id, item]));
+  state.questions = new Map(board.questions.map((question) => [question.id, question]));
+  form(); questions();
+}
+
+function live(words) {
+  const box = $("live");
+  box.replaceChildren(text("span", words.settled + " ", "settled"), text("span", words.moving, "moving"));
+}
+
+function phrase(written) {
+  $("live").replaceChildren();
+  const item = text("li", written.text || "(no speech)");
+  const doubts = Object.entries(written.doubt).filter(([, on]) => on).map(([name]) => name);
+  if (doubts.length) item.append(text("span", doubts.join(", "), "doubt"));
+  state.phrases.push(written);
+  $("phrases").prepend(item);
+}
+
+function form() {
+  const byField = new Map();
+  for (const item of state.items.values()) {
+    const name = item.place.kind === "field" ? item.place.field : item.place.kind === "instruction" ? "instructions" : "not placed";
+    if (!byField.has(name)) byField.set(name, []);
+    byField.get(name).push(item);
+  }
+  if (!byField.size) { $("form").replaceChildren(text("p", "Fields fill in as you speak.", "empty")); return; }
+  $("form").replaceChildren(...[...byField].map(([name, items]) => {
+    const field = text("div", "", "field");
+    field.append(text("div", name.replace(/[_-]/g, " "), "name"));
+    const value = text("div", "", "value");
+    items.forEach((item, index) => {
+      const cls = ["item", item.certainty === "toConfirm" ? "confirm" : "", item.owner === "person" ? "person" : ""];
+      value.append(text("span", (index ? " " : "") + item.text, cls.join(" ")));
+    });
+    field.append(value);
+    return field;
+  }));
+}
+
+function questions() {
+  if (!state.questions.size) { $("questions").replaceChildren(text("p", "None open.", "empty")); return; }
+  $("questions").replaceChildren(...[...state.questions.values()].map((question) => {
+    const box = text("div", "", "question");
+    box.append(text("div", question.kind === "heardDifferently" ? "Heard two ways. Which is right?" : "Heard once. Keep it?"));
+    const options = text("div", "", "options");
+    question.options.forEach((option, index) => {
+      const button = text("button", option);
+      button.onclick = () => answer(question.id, { kind: "choose", option: index });
+      options.append(button);
+    });
+    const dismiss = text("button", "Dismiss");
+    dismiss.onclick = () => answer(question.id, { kind: "dismiss" });
+    options.append(dismiss);
+    box.append(options);
+    return box;
+  }));
+}
+
+// The ready-to-sign summary is the core's (`Dictation::readiness`), sent by the hub as a
+// `readiness` message; the page only shows it, so it can never disagree with the server.
+function readiness(ready) {
+  const box = $("summary");
+  const left = readinessLines(ready);
+  box.className = ready.ready ? "ready" : "";
+  box.replaceChildren(text("div", ready.ready ? "Ready to sign: nothing is open." : "Not yet:"));
+  if (!left.length) return;
+  const list = document.createElement("ul");
+  for (const line of left) list.append(text("li", line));
+  box.append(list);
+}
+
+function readinessLines(ready) {
+  const runs = (list) => list.reduce((sum, run) => sum + run.last - run.first + 1, 0);
+  const counts = [
+    [ready.broken ? 1 : 0, "fault: the dictation takes nothing more"],
+    [ready.questions.length, "question(s) to answer"],
+    [ready.toConfirm.length, "item(s) to confirm"],
+    [ready.notPlaced.length + ready.shownNotPlaced.length, "piece(s) of text not placed"],
+    [ready.notHeard.length, "part(s) not understood or not heard: something was said there"],
+    [runs(ready.missing), "part(s) that never arrived"],
+    [ready.beingHeard.length + (ready.awaited ? runs([ready.awaited]) : 0), "part(s) still being heard"],
+  ];
+  return counts.filter(([count]) => count > 0).map(([count, what]) => count + " " + what);
+}
+
+function send(command) {
+  state.ask += 1;
+  state.socket.send(JSON.stringify({ kind: "command", ask: state.ask, command }));
+}
+function answer(question, reply) { send({ kind: "answer", question, reply }); }
+
+function sound(samples) {
+  state.ask += 1;
+  const header = 28, buffer = new ArrayBuffer(header + samples.length * 2), view = new DataView(buffer);
+  view.setBigUint64(0, BigInt(state.ask), true);
+  view.setUint32(8, state.part, true);
+  view.setBigUint64(12, BigInt(state.partStart), true);
+  view.setBigUint64(20, BigInt(state.offset), true);
+  samples.forEach((sample, index) => view.setInt16(header + index * 2, sample, true));
+  state.socket.send(buffer);
+  state.offset += samples.length;
+}
+
+function cut() {
+  if (!state.offset) return;
+  send({ kind: "cut", part: state.part, partStart: state.partStart, length: state.offset });
+  state.part += 1; state.partStart += state.offset; state.offset = 0;
+}
+
+// The microphone: frames of 16-bit samples at the profile's rate; a part ends after a pause.
+const worklet = `registerProcessor("frames", class extends AudioWorkletProcessor {
+  process(inputs) { if (inputs[0][0]) this.port.postMessage(inputs[0][0].slice()); return true; }
+});`;
+
+async function microphone() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+  const context = new AudioContext();
+  await context.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" })));
+  const node = new AudioWorkletNode(context, "frames");
+  context.createMediaStreamSource(stream).connect(node);
+  const ratio = context.sampleRate / state.rate, pauseMs = state.cutting ? state.cutting.pauseMs : 600;
+  const softMaxMs = state.cutting ? state.cutting.partMsSoftMax : 8000;
+  let quietMs = 0, spoken = false, carry = 0;
+  node.port.onmessage = ({ data }) => {
+    const samples = [];
+    for (let at = carry; at < data.length; at += ratio) samples.push(Math.max(-32768, Math.min(32767, Math.round(data[Math.floor(at)] * 32767))));
+    carry = (carry + samples.length * ratio) - data.length;
+    const level = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / (samples.length || 1));
+    $("meter").firstElementChild.style.width = Math.min(100, level / 60) + "%";
+    const frameMs = samples.length * 1000 / state.rate;
+    quietMs = level < 500 ? quietMs + frameMs : 0;
+    spoken = spoken || level >= 500;
+    if (spoken) sound(samples);
+    const partMs = state.offset * 1000 / state.rate;
+    if (spoken && (quietMs >= pauseMs || partMs >= softMaxMs)) { cut(); spoken = false; }
+  };
+  state.audio = { stream, context };
+}
+
+function tryWithoutMicrophone() {
+  // A second of a quiet hum per part: the scripted recogniser hears its words in any sound.
+  const samples = Array.from({ length: state.rate }, (_, index) => Math.round(3000 * Math.sin(index / 9)));
+  sound(samples); cut();
+}
+
+function stopped() {
+  if (state.audio) { state.audio.stream.getTracks().forEach((track) => track.stop()); state.audio.context.close(); }
+  state.audio = null;
+  $("start").disabled = false; $("try").disabled = false; $("stop").disabled = true;
+}
+
+async function begin(withMicrophone) {
+  $("start").disabled = true; $("try").disabled = true;
+  try {
+    if (!state.socket || state.socket.readyState !== WebSocket.OPEN) {
+      Object.assign(state, { ask: 0, part: 0, partStart: 0, offset: 0, phrases: [], items: new Map(), questions: new Map() });
+      $("phrases").replaceChildren(); form(); questions();
+      $("summary").className = "empty"; $("summary").textContent = "Nothing dictated yet.";
+      await connect();
+    }
+    $("stop").disabled = false;
+    if (withMicrophone) await microphone(); else { tryWithoutMicrophone(); $("try").disabled = false; }
+  } catch (problem) {
+    setStatus("could not start: " + (problem.message || problem.kind || problem));
+    stopped();
+  }
+}
+
+$("start").onclick = () => begin(true);
+$("try").onclick = () => begin(false);
+$("stop").onclick = () => { cut(); send({ kind: "stop", nextPart: state.part }); stopped(); };
+$("token").onchange = () => describe();
+
+async function metrics() {
+  const response = await fetch("/metrics", { headers: headers() }).catch(() => null);
+  if (!response || !response.ok) return;
+  const lines = (await response.text()).split("\n");
+  const value = (name) => lines.filter((line) => line.startsWith(name)).reduce((sum, line) => sum + Number(line.split(" ").pop()), 0);
+  const sum = value("shruti_cut_to_phrase_ms_sum"), count = value("shruti_cut_to_phrase_ms_count");
+  const shown = [["dictations", value("shruti_dictations_open")], ["phrases", value("shruti_phrases_total")],
+    ["not heard", value("shruti_parts_not_heard_total")], ["cut to phrase", count ? Math.round(sum / count) + " ms" : "–"],
+    ["live flicker", value("shruti_live_flicker_total")], ["dropped slow", value("shruti_sessions_too_slow_total")]];
+  $("metrics").replaceChildren(...shown.map(([name, number]) => {
+    const span = text("span", name + " ");
+    span.append(text("b", String(number)));
+    return span;
+  }));
+}
+
+describe(); metrics(); setInterval(metrics, 5000);
+</script>
+</body>
+</html>

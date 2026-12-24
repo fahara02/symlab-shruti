@@ -14,6 +14,8 @@
 //! - [`Role`] and [`Authorise`]: a speaker sends sound (one at a time), an editor the person's
 //!   commands, a viewer only reads; the host's hook is asked for every attach and every message.
 //!   With no hook, [`DenyAll`].
+//! - [`Observe`]: the host's watcher, for monitoring: every call's steps, sessions by role,
+//!   sessions closed as too slow. With none, [`Unobserved`].
 //! - [`contract`]: the suite every transport runs, so all behave alike.
 //!
 //! ```
@@ -39,6 +41,7 @@ mod hub;
 mod id;
 pub mod journal;
 mod message;
+mod observe;
 mod outbox;
 mod recovery;
 mod role;
@@ -57,6 +60,7 @@ pub use journal::{Journal, JournalError, MemoryJournal, Record};
 pub use message::{
     ClientCommand, ClientMessage, CloseReason, Hello, Refusal, SendError, ServerMessage,
 };
+pub use observe::{Observe, Observed, Unobserved};
 pub use outbox::Notify;
 pub use recovery::{Recovery, RecoveryFault};
 pub use role::{Ask, Authorise, Caller, DenyAll, Role};

@@ -53,12 +53,17 @@ pub struct WordTime {
 /// The answer to a wish.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WishAnswer {
-    /// A recogniser's final text for a part.
+    /// A recogniser's final text for a part. Empty text, or only spaces, means it heard nothing:
+    /// the part ends as silence (or as not understood when the host heard a voice in it), and no
+    /// other recogniser is asked about it.
     Heard {
         /// The text.
         text: Spoken,
         /// Its confidence, when the recogniser gives one.
         confidence: Option<Permille>,
+        /// The recogniser says its text is provisional: its words are shown to be checked, as a
+        /// fallback's are.
+        provisional: bool,
     },
     /// A recogniser's final text with the time of every word, so that each placed word can be
     /// traced to the sound it came from. One time per word, in order, inside the part.
@@ -69,6 +74,8 @@ pub enum WishAnswer {
         confidence: Option<Permille>,
         /// When each word was said.
         times: Vec<WordTime>,
+        /// The recogniser says its text is provisional.
+        provisional: bool,
     },
     /// Live words of an open part.
     Live {

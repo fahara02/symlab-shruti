@@ -141,6 +141,7 @@ impl Dictation {
                     | EventKind::Answered { .. }
                     | EventKind::Asked(_)
                     | EventKind::Rebuilt { .. }
+                    | EventKind::Corrected { .. }
             )
         });
         if !changes_holders {
@@ -236,6 +237,19 @@ impl Dictation {
         self.broken
     }
 
+    /// Parts being heard, or heard and waiting for their turn, in spoken order.
+    pub(crate) fn parts_in_hand(&self) -> Vec<PartNo> {
+        let hearings = self.work.hearings.keys();
+        let mut parts: Vec<PartNo> = hearings.chain(self.work.done.keys()).copied().collect();
+        parts.sort_unstable();
+        parts
+    }
+
+    /// The highest part whose sound or cut was seen since the last start or rebuild.
+    pub(crate) fn highest_seen(&self) -> Option<PartNo> {
+        self.work.highest_seen
+    }
+
     /// Wishes awaited now: hearings, live words and placement.
     #[must_use]
     pub fn waiting(&self) -> usize {
@@ -261,7 +275,8 @@ impl Stepper<'_> {
                 part,
                 part_start,
                 length,
-            } => self.on_cut(*part, *part_start, *length),
+                voiced,
+            } => self.on_cut((*part, *part_start), *length, *voiced),
             Command::Discard { part } => self.on_discard(*part),
             Command::Pause => self.on_pause(),
             Command::Unpause => self.on_unpause(),
@@ -284,6 +299,7 @@ impl Stepper<'_> {
         self.expire_deadlines();
         self.cut_quiet_parts();
         self.start_hearings();
+        self.escalate_disputes();
         self.ask_recognisers();
         self.finish_hearings();
         self.commit_in_order();

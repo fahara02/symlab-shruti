@@ -5,13 +5,14 @@
 //! - `cargo xtask trace` prints which tests cover which requirement.
 //! - `cargo xtask same` runs the same-in-same-out guarantee test.
 
+mod breach;
 mod cargo;
 mod deviations;
-mod comment;
 mod ids;
 mod layers;
 mod names;
 mod output;
+mod proto_copy;
 mod recursion;
 mod size;
 mod source_files;

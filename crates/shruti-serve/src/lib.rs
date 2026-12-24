@@ -1,0 +1,71 @@
+//! # shruti-serve
+//!
+//! The transports of a Symlab Shruti hub, and the `shruti-server` binary. Every transport is a
+//! thin adapter around the transport-neutral [`shruti_server::Session`], so they all keep the
+//! same contract (`shruti_server::contract`), and one listener serves them all:
+//!
+//! | Transport | Where | HTTP |
+//! |---|---|---|
+//! | gRPC, the `Hub` service of `proto/shruti/v1/shruti.proto` | `/shruti.v1.Hub/…` | HTTP/2 |
+//! | WebSocket, JSON text and binary sound | `/v1/ws` | HTTP/1.1, HTTP/2 (CONNECT) |
+//! | server-sent events and `POST` commands | `/v1/sessions…` | HTTP/1.1 or HTTP/2 |
+//!
+//! Each over plain TCP (h2c for HTTP/2) or TLS.
+//!
+//! - [`Link`]: a session for async code. The hub's calls can wait while a recogniser hears, so
+//!   they run on the blocking pool; the session's `on_ready` wakes the writer, nothing polls.
+//! - [`Access`]: names the caller from a bearer token or the peer's address ([`Identify`]) and
+//!   decides what it may do (`shruti_server::Authorise`); nobody by default.
+//! - [`router`]: every transport as one axum router, to serve with [`listen::serve`] or to merge
+//!   into a host's own server. [`ticker::run`] ticks the hub's deadlines.
+//! - [`Metrics`]: monitoring numbers without text or sound, as `GET /metrics` (Prometheus text,
+//!   on the main listener for the role `metrics` only) or a [`MetricsSnapshot`] in process; it
+//!   is the hub's `Observe`.
+//! - [`guard`]: the host and origin checks of a browser's requests (`allow-local`, WebSocket).
+//! - [`config`] and [`app`]: the binary's config file and the server it runs.
+//!
+//! Another server hooks in either way: in process with `shruti_server::Hub` and `Session` (or a
+//! [`Link`] in async code), or over any of the transports. See `docs/server.md`.
+//!
+//! This file is the table of contents of the public API.
+
+#![forbid(unsafe_code)]
+
+pub mod access;
+pub mod app;
+pub mod config;
+pub mod connection;
+pub mod demo;
+pub mod duplex;
+pub mod exposition;
+pub mod grpc;
+pub mod guard;
+pub mod histogram;
+pub mod http;
+pub mod json;
+pub mod json_recogniser;
+pub mod link;
+pub mod listen;
+pub mod log;
+pub mod metrics;
+pub mod pages;
+pub mod placers;
+mod poll;
+pub mod profiles;
+pub mod proto;
+pub mod pump;
+pub mod router;
+pub mod served;
+mod server_limits;
+mod sessions;
+pub mod ticker;
+pub mod worlds;
+pub mod ws;
+
+pub use access::{Access, Credentials, Identify, LOCAL_PRINCIPAL};
+pub use exposition::MetricsSnapshot;
+pub use json::ClientFrame;
+pub use link::{ConnectError, Link};
+pub use metrics::Metrics;
+pub use router::router;
+pub use served::{Peer, ServeOptions, Served, ServedParts, TransportLimits, Who};

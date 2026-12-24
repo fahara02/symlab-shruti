@@ -129,6 +129,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(LENGTH as u64),
+            voiced: true,
         }));
         hear_wishes(&steps)
     }
@@ -159,6 +160,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: Permille::new(900),
+            provisional: false,
         };
         self.step(&Command::Result { wish, answer })
     }
@@ -199,6 +201,7 @@ fn debug_of_heard_text_clips_and_frames_shows_lengths_only() {
     let answer = WishAnswer::Heard {
         text: spoken.clone(),
         confidence: None,
+        provisional: false,
     };
     let reply = Reply::Typed(spoken);
     for text in [
@@ -394,6 +397,7 @@ fn a_parts_sound_is_released_once_it_is_heard() {
         part: PartNo(0),
         part_start: SampleOffset(0),
         length: Samples(LENGTH as u64),
+        voiced: true,
     };
     for frame in sent.drain(..5) {
         run.step(&Command::Sound(frame));
@@ -433,6 +437,7 @@ fn sound_of_a_part_with_a_hole_is_released_after_its_wait() {
         part: PartNo(0),
         part_start: SampleOffset(0),
         length: Samples(LENGTH as u64),
+        voiced: true,
     });
     assert!(run.dictation.kept_sound().0 > 0, "the hole is waited for");
     let step = run.wait(1_600);
@@ -542,6 +547,7 @@ fn seeded_dictations_hold_no_sound_once_finished() {
                         part: PartNo(part),
                         part_start: SampleOffset(start),
                         length: Samples(length as u64),
+                        voiced: true,
                     };
                     wishes.extend(hear_wishes(&[dictation.step(TimeMs(now), &cut)]));
                 }

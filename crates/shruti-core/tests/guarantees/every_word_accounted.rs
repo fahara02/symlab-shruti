@@ -85,6 +85,7 @@ impl Run {
             part: PartNo(part),
             part_start: SampleOffset(start),
             length: Samples(LENGTH as u64),
+            voiced: true,
         }));
         hear_wishes(&steps)
     }
@@ -93,6 +94,7 @@ impl Run {
         let answer = WishAnswer::Heard {
             text: Spoken::new(text.to_owned()),
             confidence: None,
+            provisional: false,
         };
         self.step(&Command::Result { wish, answer })
     }
@@ -196,6 +198,7 @@ fn recount(dictation: &Dictation, label: &str) {
             (Owner::Person, _) => "person",
             (Owner::Engine, Place::NotPlaced) => "shown",
             (Owner::Engine, Place::Field { .. }) => "field",
+            (Owner::Engine, Place::Instruction) => "instruction",
         };
         for span in &item.spans {
             for word in span.words.start..span.words.end {
@@ -218,8 +221,13 @@ fn recount(dictation: &Dictation, label: &str) {
     }
     for question in board.questions.values() {
         for word in question.words.start..question.words.end {
+            // A disputed word may stand in one of the engine's items as heard; it is counted
+            // once, in its question (REQ-DOUBT-007). The person's words are never asked about.
             let before = held.insert((Source::Part(question.part), word), "question");
-            assert!(before.is_none(), "{label}: a word is held twice");
+            assert!(
+                matches!(before, None | Some("field" | "shown" | "instruction")),
+                "{label}: a word is held twice"
+            );
         }
     }
     let mut counted = Tally::default();
@@ -231,6 +239,7 @@ fn recount(dictation: &Dictation, label: &str) {
                 (Some(&"person"), _, _) | (None, true, _) => &mut counted.persons,
                 (Some(&"shown"), _, _) => &mut counted.shown_not_placed,
                 (Some(&"field"), _, _) => &mut counted.in_fields,
+                (Some(&"instruction"), _, _) => &mut counted.instructions,
                 (Some(_), _, _) => &mut counted.in_questions,
                 (None, false, Some(WordState::Withdrawn)) => &mut counted.withdrawn,
                 (None, false, Some(WordState::Replaced)) => &mut counted.replaced,

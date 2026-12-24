@@ -960,6 +960,7 @@ fn every_command() -> Vec<Command> {
             part: PartNo(1),
             part_start: SampleOffset(20_000),
             length: Samples(1),
+            voiced: true,
         },
         Command::Discard { part: PartNo(1) },
         Command::Pause,
@@ -1024,6 +1025,7 @@ fn before_the_step(kind: usize) -> (Dictation, Command) {
         part: PartNo(0),
         part_start: SampleOffset(0),
         length: Samples(SECOND as u64),
+        voiced: true,
     };
     if kind == 0 {
         return (dictation, Command::Sound(all[0].clone()));
@@ -1042,6 +1044,7 @@ fn before_the_step(kind: usize) -> (Dictation, Command) {
         answer: WishAnswer::Heard {
             text,
             confidence: None,
+            provisional: false,
         },
     };
     if kind == 2 {

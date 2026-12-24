@@ -7,7 +7,8 @@ use crate::base::units::Permille;
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{FOREIGN_SHARE_PERMILLE, NAME_CHARS_MAX, WORD_LIST_MAX};
-use crate::model::form::VoiceCommand;
+use crate::model::form::{CommandPattern, VoiceCommand};
+use crate::model::pattern::{CheckedPattern, Matched, match_patterns};
 use crate::model::problem::SettingsProblem;
 use crate::model::script::Script;
 
@@ -44,6 +45,9 @@ pub struct LanguageDraft {
     /// Phrases that are commands when said as a phrase of their own, such as
     /// `("scratch that", VoiceCommand::UndoLast)`.
     pub commands: Vec<(String, VoiceCommand)>,
+    /// Commands with heard words in them, such as "no, <word>", "change <a> to <b>" and "go to
+    /// <name>"; the first that a whole phrase fits, in this order, is the command.
+    pub patterns: Vec<CommandPattern>,
     /// Groups of words that mean the same when two hearings are compared, such as
     /// `["18", "eighteen"]` or `["l", "left"]`: a difference within a group raises no question.
     pub equivalents: Vec<Vec<String>>,
@@ -79,6 +83,7 @@ pub struct Language {
     points: BTreeSet<String>,
     units: BTreeMap<String, String>,
     commands: BTreeMap<String, VoiceCommand>,
+    patterns: Vec<CheckedPattern>,
 }
 
 impl Language {
@@ -111,6 +116,7 @@ impl Language {
                 .iter()
                 .map(|(phrase, command)| (normal_phrase(phrase), *command))
                 .collect(),
+            patterns: draft.patterns.iter().map(CheckedPattern::of).collect(),
             units: draft
                 .units
                 .iter()
@@ -204,6 +210,12 @@ impl Language {
         self.commands.get(&normal_phrase(text)).copied()
     }
 
+    /// The command pattern a whole phrase fits, with the heard words it carries.
+    #[must_use]
+    pub fn pattern(&self, text: &str) -> Option<Matched> {
+        match_patterns(&self.patterns, text)
+    }
+
     /// True when a whole answer is one of the phrases recognisers invent over silence.
     #[must_use]
     pub fn is_phantom(&self, text: &str) -> bool {
@@ -219,7 +231,7 @@ impl Language {
 }
 
 /// A phrase in normal form: its words' normal forms joined by one space.
-fn normal_phrase(text: &str) -> String {
+pub(crate) fn normal_phrase(text: &str) -> String {
     let words = text
         .split_whitespace()
         .map(normal_form)
@@ -274,12 +286,43 @@ fn check_draft(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) {
     check_list_length("number words", draft.number_words.len(), problems);
     check_list_length("units", draft.units.len(), problems);
     check_list_length("commands", draft.commands.len(), problems);
+    check_list_length("command patterns", draft.patterns.len(), problems);
+    check_commands(draft, problems);
     let equivalent_words: usize = draft.equivalents.iter().map(Vec::len).sum();
     check_list_length("equivalent words", equivalent_words, problems);
     if !FOREIGN_SHARE_PERMILLE.allows(u64::from(draft.foreign_share_permille)) {
         let value = u64::from(draft.foreign_share_permille);
         let name = FOREIGN_SHARE_PERMILLE.name;
         problems.push(SettingsProblem::OutOfRange { name, value });
+    }
+}
+
+/// Fixed phrases are commands without heard words; a pattern has a prefix, and a middle exactly
+/// when it is a change.
+fn check_commands(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) {
+    if draft
+        .commands
+        .iter()
+        .any(|(_, command)| command.takes_words())
+    {
+        let rule = "a fixed command phrase takes no heard words";
+        problems.push(SettingsProblem::Inconsistent { rule });
+    }
+    let checked = draft.patterns.iter().map(CheckedPattern::of);
+    check_patterns(&checked.collect::<Vec<_>>(), problems);
+}
+
+/// Every problem of checked patterns.
+fn check_patterns(patterns: &[CheckedPattern], problems: &mut Vec<SettingsProblem>) {
+    let bad = |pattern: &CheckedPattern| {
+        let is_change = pattern.command == VoiceCommand::Change;
+        !pattern.command.takes_words()
+            || pattern.prefix.is_empty()
+            || pattern.middle.is_empty() == is_change
+    };
+    if patterns.iter().any(bad) {
+        let rule = "a command pattern has a prefix, and a middle exactly when it is a change";
+        problems.push(SettingsProblem::Inconsistent { rule });
     }
 }
 
@@ -309,6 +352,9 @@ impl Encode for Language {
         out.list(&self.points.iter().cloned().collect::<Vec<_>>());
         pairs(out, &self.units);
         pairs(out, &self.commands);
+        let written: Vec<CommandPattern> =
+            self.patterns.iter().map(CheckedPattern::written).collect();
+        out.list(&written);
     }
 }
 
@@ -338,6 +384,11 @@ impl Language {
             points: input.ordered_list()?.into_iter().collect(),
             units: input.ordered_pairs()?.into_iter().collect(),
             commands: input.ordered_pairs()?.into_iter().collect(),
+            patterns: input
+                .list::<CommandPattern>()?
+                .iter()
+                .map(CheckedPattern::raw)
+                .collect(),
         })
     }
 
@@ -358,6 +409,13 @@ impl Language {
         check_list_length("number words", self.numbers.len(), problems);
         check_list_length("units", self.units.len(), problems);
         check_list_length("commands", self.commands.len(), problems);
+        check_list_length("command patterns", self.patterns.len(), problems);
+        if self.commands.values().any(|command| command.takes_words()) {
+            let rule = "a fixed command phrase takes no heard words";
+            problems.push(SettingsProblem::Inconsistent { rule });
+        }
+        check_patterns(&self.patterns, problems);
+        self.check_patterns_read(problems);
         check_list_length("equivalent words", self.same.len(), problems);
         let value = u64::from(self.foreign_share.get());
         if !FOREIGN_SHARE_PERMILLE.allows(value) {
@@ -371,6 +429,19 @@ impl Language {
             .map(|(word, first)| vec![first.clone(), word.clone()])
             .collect();
         self.check_equivalents(&groups, problems);
+    }
+}
+
+impl Language {
+    /// A pattern read back must be in the form the check gives it: written again and checked,
+    /// it is the same.
+    fn check_patterns_read(&self, problems: &mut Vec<SettingsProblem>) {
+        let canonical =
+            |pattern: &CheckedPattern| CheckedPattern::of(&pattern.written()) == *pattern;
+        if !self.patterns.iter().all(canonical) {
+            let rule = "command patterns are in normal form";
+            problems.push(SettingsProblem::Inconsistent { rule });
+        }
     }
 }
 

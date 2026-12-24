@@ -1,0 +1,359 @@
+// @fhr-den/symlab-shruti-client: a client of a Symlab Shruti server (crates/shruti-serve) for
+// browsers and Node 22 or newer. No dependencies. One API over three transports:
+//
+//   "ws"   WebSocket: JSON text, sound as binary messages.
+//   "sse"  server-sent events for the hub's messages, POST for commands.
+//   "poll" long polling over plain HTTP, POST for commands.
+//
+// The client keeps the number of the last event it has. When the connection drops it connects
+// again with a growing pause and attaches after that event, so you get every event once, in
+// order, without doing anything. A connection counts as up only once the server has answered
+// (the stream's first response, or a welcome); the pause grows until a welcome arrives. When the
+// server no longer knows an HTTP session (404), the client opens a fresh one that attaches after
+// the last event it has. Not certified, not a medical device.
+
+const HEADER_BYTES = 28;
+const BACKOFF_FIRST_MS = 250;
+const BACKOFF_MAX_MS = 10_000;
+const POLL_WAIT_S = 25;
+/** Refusals worth trying again after a pause: the hub may say yes a moment later. */
+const PASSING_REFUSALS = new Set(["speakerPresent", "overLimit", "noId", "journalFailed"]);
+
+/** Opens or attaches to a dictation and keeps the session going. */
+export async function connect(options) {
+  const session = new Session(options);
+  await session.start();
+  return session;
+}
+
+/** Sound samples as `pcm16le` base64, the form JSON carries. */
+export function pcm16le(samples) {
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let text = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(text);
+}
+
+/** A binary sound message: ask, part, partStart, offset, then the samples, little-endian. */
+export function soundMessage(ask, { part, partStart, offset, pcm }) {
+  const buffer = new ArrayBuffer(HEADER_BYTES + pcm.length * 2);
+  const view = new DataView(buffer);
+  view.setBigUint64(0, BigInt(ask), true);
+  view.setUint32(8, part, true);
+  view.setBigUint64(12, BigInt(partStart), true);
+  view.setBigUint64(20, BigInt(offset), true);
+  pcm.forEach((sample, index) => view.setInt16(HEADER_BYTES + index * 2, sample, true));
+  return buffer;
+}
+
+class Session {
+  constructor(options) {
+    this.base = options.url.replace(/\/$/, "");
+    this.token = options.token ?? null;
+    this.transport = options.transport ?? "ws";
+    this.hello = options.hello;
+    this.onMessage = options.onMessage ?? (() => {});
+    this.onState = options.onState ?? (() => {});
+    this.reconnect = options.reconnect ?? true;
+    this.dictationId = null;
+    this.role = this.hello.role;
+    this.latestSeq = 0;
+    this.readiness = null;
+    this.lastSeq = this.hello.kind === "attach" ? this.hello.receivedSeq ?? 0 : 0;
+    this.ask = 0;
+    this.pending = new Map();
+    this.closing = false;
+    this.attempt = 0;
+    this.waiting = false;
+    this.link = null;
+  }
+
+  /** The first connection: a refusal rejects. */
+  async start() {
+    await this.open(this.hello);
+  }
+
+  /** Sends a command; resolves with the core's answer (`{ kind: "taken" }` …). */
+  async send(command) {
+    this.ask += 1;
+    const ask = this.ask;
+    const message = { kind: "command", ask, command };
+    if (this.transport === "ws") return this.viaSocket(ask, JSON.stringify(message));
+    return this.post("commands", JSON.stringify(message));
+  }
+
+  /** Sends sound: `{ part, partStart, offset, pcm: Int16Array }`. */
+  async sound(frame) {
+    this.ask += 1;
+    const ask = this.ask;
+    if (this.transport === "ws") return this.viaSocket(ask, soundMessage(ask, frame));
+    return this.post("sound", soundMessage(ask, frame));
+  }
+
+  /** Resolves once every message queued before it has arrived. */
+  async sync() {
+    this.ask += 1;
+    const ask = this.ask;
+    const arrived = new Promise((resolve, reject) => this.pending.set(`sync-${ask}`, { resolve, reject }));
+    const message = JSON.stringify({ kind: "sync", ask });
+    if (this.transport === "ws") this.link.socket.send(message);
+    else await this.post("commands", message);
+    return arrived;
+  }
+
+  /** Leaves the dictation and stops reconnecting. */
+  async close() {
+    this.closing = true;
+    if (this.transport === "ws") this.link?.socket.close(1000);
+    else if (this.link) {
+      this.link.abort.abort();
+      await this.request("DELETE", `/v1/sessions/${this.link.session}`).catch(() => {});
+    }
+    this.fail(new Error("closed"));
+  }
+
+  // ---- connecting --------------------------------------------------------------------------
+
+  async open(hello) {
+    this.onState("connecting");
+    if (this.transport === "ws") await this.openSocket(hello);
+    else await this.openHttp(hello);
+    // The attempts start again from the first pause only when a welcome arrives (`deliver`).
+    this.onState("open");
+  }
+
+  resumeHello() {
+    const hello = { kind: "attach", dictationId: this.dictationId, role: this.role, receivedSeq: this.lastSeq };
+    if (this.hello.onBehalfOf !== undefined) hello.onBehalfOf = this.hello.onBehalfOf;
+    return hello;
+  }
+
+  /** The connection dropped: connect again after a pause that grows until a welcome arrives. */
+  dropped() {
+    if (this.waiting) return;
+    this.fail(new Error("disconnected; a resend is safe: it counts once"));
+    if (this.closing || !this.reconnect || !this.dictationId) {
+      this.onState("closed");
+      return;
+    }
+    this.waiting = true;
+    this.onState("reconnecting");
+    const pause = Math.min(BACKOFF_MAX_MS, BACKOFF_FIRST_MS * 2 ** this.attempt);
+    this.attempt += 1;
+    setTimeout(() => {
+      this.open(this.resumeHello()).then(() => { this.waiting = false; }, (problem) => {
+        this.waiting = false;
+        const refusal = problem && problem.refusal;
+        if (refusal && !PASSING_REFUSALS.has(refusal.kind)) {
+          this.closing = true;
+          this.onState("closed");
+          this.onMessage({ kind: "refusal", refusal });
+          return;
+        }
+        this.dropped();
+      });
+    }, pause * (0.5 + Math.random() / 2));
+  }
+
+  /** The server no longer knows this HTTP session: drop it, and the next connection opens a fresh one. */
+  sessionGone() {
+    this.link?.abort?.abort();
+    this.link = null;
+    this.dropped();
+  }
+
+  fail(problem) {
+    for (const waiting of this.pending.values()) waiting.reject(problem);
+    this.pending.clear();
+  }
+
+  // ---- messages ----------------------------------------------------------------------------
+
+  deliver(value) {
+    switch (value.kind) {
+      case "welcome":
+        this.dictationId = value.dictationId;
+        this.latestSeq = value.latestSeq;
+        this.attempt = 0;
+        break;
+      case "event":
+        if (value.event.seq <= this.lastSeq) return;
+        this.lastSeq = value.event.seq;
+        break;
+      case "snapshot":
+        this.lastSeq = value.latestSeq;
+        break;
+      case "readiness":
+        this.readiness = value.readiness;
+        break;
+      case "answer":
+      case "notAllowed": {
+        const waiting = this.pending.get(value.ask);
+        if (waiting) { this.pending.delete(value.ask); waiting.resolve(answerOf(value)); }
+        break;
+      }
+      case "synced": {
+        const waiting = this.pending.get(`sync-${value.ask}`);
+        if (waiting) { this.pending.delete(`sync-${value.ask}`); waiting.resolve(); }
+        return;
+      }
+      case "closed":
+        if (value.reason !== "tooSlow") this.closing = true;
+        break;
+    }
+    this.onMessage(value);
+  }
+
+  // ---- WebSocket ---------------------------------------------------------------------------
+
+  openSocket(hello) {
+    return new Promise((resolve, reject) => {
+      const url = this.base.replace(/^http/, "ws") + "/v1/ws";
+      const protocols = ["shruti.v1"].concat(this.token ? [`bearer.${this.token}`] : []);
+      const socket = new WebSocket(url, protocols);
+      socket.binaryType = "arraybuffer";
+      let welcomed = false;
+      socket.onopen = () => socket.send(JSON.stringify(hello));
+      socket.onmessage = ({ data }) => {
+        const value = JSON.parse(data);
+        if (!welcomed && value.kind === "refusal") { reject(value); return; }
+        if (!welcomed && value.kind === "welcome") { welcomed = true; resolve(); }
+        this.deliver(value);
+      };
+      socket.onclose = () => {
+        if (!welcomed) reject(new Error("the connection closed before a welcome"));
+        else this.dropped();
+      };
+      this.link = { socket };
+    });
+  }
+
+  viaSocket(ask, data) {
+    const answered = new Promise((resolve, reject) => this.pending.set(ask, { resolve, reject }));
+    this.link.socket.send(data);
+    return answered;
+  }
+
+  // ---- server-sent events and long polling -------------------------------------------------
+
+  async openHttp(hello) {
+    if (hello.kind === "attach" && this.transport === "sse" && this.link?.session) {
+      // The same HTTP session: the stream resumes with Last-Event-ID and begins with a welcome.
+      try {
+        await this.stream(this.link.session, true);
+        return;
+      } catch (problem) {
+        // No answer at all: the session may still be there. A refused resume ends the HTTP
+        // session on the server; 404: it is gone already. Either way the next one is fresh.
+        if (problem.status === undefined) throw problem;
+        this.link = null;
+        if (problem.status !== 404) throw problem;
+      }
+    }
+    const response = await this.request("POST", "/v1/sessions", JSON.stringify(hello));
+    const value = await response.json();
+    if (response.status !== 201) throw value;
+    this.deliver(value.welcome);
+    if (this.transport === "sse") await this.stream(value.session, false);
+    else await this.poll(value.session, true);
+  }
+
+  /** Opens the session's stream; resolves once the server answered it with 200, then reads on. */
+  async stream(session, resume) {
+    const abort = new AbortController();
+    this.link = { session, abort };
+    const headers = { Accept: "text/event-stream", ...this.auth() };
+    if (resume && this.lastSeq) headers["Last-Event-ID"] = String(this.lastSeq);
+    const response = await fetch(`${this.base}/v1/sessions/${session}/events`, { headers, signal: abort.signal });
+    if (!response.ok) {
+      abort.abort();
+      throw await refusedResponse("stream", response);
+    }
+    this.read(response, abort).catch(() => {
+      if (!abort.signal.aborted && this.link?.abort === abort) this.dropped();
+    });
+  }
+
+  /** Reads a stream of server-sent events until it ends. */
+  async read(response, abort) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += value;
+      let end;
+      while ((end = pending.indexOf("\n\n")) >= 0) {
+        const block = pending.slice(0, end);
+        pending = pending.slice(end + 2);
+        const data = block.split("\n").filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).replace(/^ /, "")).join("\n");
+        if (data && !abort.signal.aborted) this.deliver(JSON.parse(data));
+      }
+    }
+    throw new Error("the stream ended");
+  }
+
+  async poll(session, first) {
+    const abort = new AbortController();
+    this.link = { session, abort };
+    const once = async (wait) => {
+      const path = `/v1/sessions/${session}/events?after=${this.lastSeq}&wait=${wait}`;
+      const response = await this.request("GET", path, undefined, abort.signal);
+      if (response.status !== 200) throw await refusedResponse("poll", response);
+      const { messages } = await response.json();
+      for (const message of messages) this.deliver(message);
+      return messages.some((message) => message.kind === "closed");
+    };
+    if (first) await once(0);
+    (async () => {
+      for (;;) if (await once(POLL_WAIT_S)) return;
+    })().catch((problem) => {
+      if (abort.signal.aborted || this.link?.abort !== abort) return;
+      // A refused resume ends the HTTP session on the server: the next connection opens a fresh one.
+      if (problem.status !== undefined) this.link = null;
+      this.dropped();
+    });
+  }
+
+  /** Posts to the session; a session the server no longer knows (404) is replaced by a fresh one. */
+  async post(path, body) {
+    const session = this.link?.session;
+    if (!session) throw new Error("disconnected; a resend is safe: it counts once");
+    const response = await this.request("POST", `/v1/sessions/${session}/${path}`, body);
+    if (response.status === 404) {
+      if (this.link?.session === session) this.sessionGone();
+      throw new Error("the session is gone; a fresh one is on its way, and a resend is safe");
+    }
+    if (response.status === 202) return undefined;
+    return answerOf(await response.json());
+  }
+
+  auth() {
+    return this.token ? { Authorization: `Bearer ${this.token}` } : {};
+  }
+
+  request(method, path, body, signal) {
+    const headers = { ...this.auth() };
+    if (typeof body === "string") headers["Content-Type"] = "application/json";
+    if (body instanceof ArrayBuffer) headers["Content-Type"] = "application/octet-stream";
+    return fetch(this.base + path, { method, headers, body, signal });
+  }
+}
+
+/** An error for a stream or poll the server did not take, with its status and any refusal. */
+async function refusedResponse(what, response) {
+  const error = new Error(`${what} refused: ${response.status}`);
+  error.status = response.status;
+  const body = await response.json().catch(() => null);
+  if (body && body.kind === "refusal") error.refusal = body.refusal;
+  return error;
+}
+
+/** The answer in a response: `{ kind: "taken" }`, `{ kind: "notAllowed" }`, `{ kind: "closed", reason }` … */
+function answerOf(value) {
+  if (value.kind === "answer") return value.answer;
+  return value;
+}

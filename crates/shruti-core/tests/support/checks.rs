@@ -62,6 +62,10 @@ impl Observer {
             self.seen.insert("an item names a dispute");
         }
         self.check_board(dictation);
+        self.check_readiness(dictation);
+        if deep {
+            check_history(&label, dictation.events());
+        }
         let limit = dictation
             .settings()
             .sample_rate()
@@ -103,6 +107,9 @@ impl Observer {
                 let language = settings
                     .language(&phrase.language)
                     .expect("phrase language");
+                if dictation.durable().language_of(phrase.part) != phrase.language {
+                    self.seen.insert("a part heard again in another language");
+                }
                 let letters: Vec<Script> = phrase
                     .text
                     .as_str()
@@ -121,6 +128,13 @@ impl Observer {
                 );
             }
             EventKind::NotHeard(not_heard) => self.ending(not_heard.part, "not heard"),
+            EventKind::Corrected { target, with } => {
+                let sources = &dictation.board().sources;
+                assert!(
+                    sources.get(target.source).is_some() && sources.get(with.source).is_some(),
+                    "{label}: a correction of words that are not there"
+                );
+            }
             EventKind::Discarded { part } => self.ending(*part, "discarded"),
             EventKind::Missing(missing) => {
                 for part in missing.part.0..=missing.last.0 {
@@ -215,6 +229,33 @@ impl Observer {
         }
     }
 
+    /// The check before signing agrees with the word accounting, and is ready only when nothing
+    /// doubtful is left.
+    fn check_readiness(&mut self, dictation: &Dictation) {
+        let label = &self.label;
+        let readiness = dictation.readiness();
+        let tally = dictation.tally().unwrap();
+        let listed: u64 = readiness
+            .not_placed
+            .iter()
+            .map(|span| u64::from(span.words.len()))
+            .sum();
+        assert_eq!(listed, tally.not_placed, "{label}: readiness misses words");
+        let doubtful = dictation
+            .board()
+            .items
+            .iter()
+            .any(|item| item.owner == Owner::Engine && item.certainty == Certainty::ToConfirm);
+        assert!(
+            !readiness.ready
+                || (dictation.board().questions.is_empty() && !doubtful && tally.not_placed == 0),
+            "{label}: ready to sign with doubt left"
+        );
+        if readiness.ready && dictation.is_finished() && tally.total() > 0 {
+            self.seen.insert("ready to sign");
+        }
+    }
+
     /// Every part before `next_part` ended exactly once.
     pub fn check_all_ended(&self, next_part: u32) {
         assert_eq!(
@@ -223,6 +264,19 @@ impl Observer {
             self.label
         );
     }
+}
+
+/// The history names every event, in order, and its `Debug` holds no word.
+fn check_history(label: &str, events: &[Event]) {
+    let entries = history(events);
+    let mut seqs: Vec<u64> = entries.iter().map(|entry| entry.seq.0).collect();
+    assert!(
+        seqs.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{label}: history out of order"
+    );
+    seqs.dedup();
+    let all: Vec<u64> = events.iter().map(|event| event.seq.0).collect();
+    assert_eq!(seqs, all, "{label}: history misses an event");
 }
 
 /// The situation an event shows.
@@ -239,6 +293,9 @@ fn situation_of_event(kind: &EventKind) -> &'static str {
         EventKind::Undone { .. } => "an undo",
         EventKind::Edited { .. } => "an edit",
         EventKind::Placed(_) => "a placement",
+        EventKind::Asked(question) if question.recommended.is_some() => {
+            "a question with a recommendation"
+        }
         EventKind::Asked(_) => "a question",
         EventKind::Answered { .. } => "an answer",
         EventKind::Paused | EventKind::Unpaused => "a pause",
@@ -247,6 +304,7 @@ fn situation_of_event(kind: &EventKind) -> &'static str {
         EventKind::Stopping { .. } | EventKind::Finished { .. } => "the end",
         EventKind::LeftNotPlaced { .. } => "words left not placed by the core",
         EventKind::Spoken { .. } => "a spoken command",
+        EventKind::Corrected { .. } => "a spoken correction",
     }
 }
 
@@ -286,7 +344,13 @@ fn situation_of_answer(answer: Answer) -> Option<&'static str> {
 }
 
 /// Every situation the seeds must reach.
-pub const SITUATIONS: [&str; 32] = [
+pub const SITUATIONS: [&str; 38] = [
+    "a spoken command",
+    "a spoken correction",
+    "a question with a recommendation",
+    "a part heard again in another language",
+    "a hearing with a field's words",
+    "ready to sign",
     "a phrase with gaps",
     "a provisional phrase",
     "a disputed phrase",

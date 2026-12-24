@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::comment::Comment;
+use crate::breach::Breach;
 use crate::ids::deviation_ids;
 use crate::source_files::{SourceFile, is_comment_line, production_part};
 
@@ -31,16 +31,16 @@ struct Tag {
 /// Untagged exceptions, tags that are not listed, and listed deviations that are not used. A tag
 /// counts as used in library code and in integration tests alike; only library code must tag
 /// its exceptions.
-pub fn comments(root: &Path, (library, tests): (&[SourceFile], &[SourceFile])) -> Vec<Comment> {
+pub fn breaches(root: &Path, (library, tests): (&[SourceFile], &[SourceFile])) -> Vec<Breach> {
     let Ok(list_text) = fs::read_to_string(root.join(LIST_PATH)) else {
-        return vec![Comment::general(format!("{LIST_PATH} missing"))];
+        return vec![Breach::general(format!("{LIST_PATH} missing"))];
     };
     let listed = listed_ids(&list_text);
     let used: Vec<Tag> = library.iter().chain(tests).flat_map(tags_in).collect();
-    let mut comments: Vec<Comment> = library.iter().flat_map(untagged_exceptions).collect();
-    comments.extend(unlisted_tags(&used, &listed));
-    comments.extend(unused_deviations(&used, &listed));
-    comments
+    let mut breaches: Vec<Breach> = library.iter().flat_map(untagged_exceptions).collect();
+    breaches.extend(unlisted_tags(&used, &listed));
+    breaches.extend(unused_deviations(&used, &listed));
+    breaches
 }
 
 /// True when line `index` (counted from 0) of `lines`, or the line before it, carries a tag.
@@ -66,7 +66,7 @@ fn listed_ids(list_text: &str) -> Vec<String> {
 }
 
 /// The lint exceptions of one file that carry no tag.
-fn untagged_exceptions(file: &SourceFile) -> Vec<Comment> {
+fn untagged_exceptions(file: &SourceFile) -> Vec<Breach> {
     let lines: Vec<&str> = production_part(&file.text).lines().collect();
     lines
         .iter()
@@ -74,7 +74,7 @@ fn untagged_exceptions(file: &SourceFile) -> Vec<Comment> {
         .filter(|(index, line)| is_exception(line) && !has_tag_near(&lines, *index))
         .map(|(index, _)| {
             let message = "lint exception without a DEV-nnn tag on this or the line before";
-            Comment::at_line(&file.shown, index.saturating_add(1), message.to_owned())
+            Breach::at_line(&file.shown, index.saturating_add(1), message.to_owned())
         })
         .collect()
 }
@@ -100,21 +100,21 @@ fn tags_in(file: &SourceFile) -> Vec<Tag> {
 }
 
 /// The tags whose id is not in the list.
-fn unlisted_tags(used: &[Tag], listed: &[String]) -> Vec<Comment> {
+fn unlisted_tags(used: &[Tag], listed: &[String]) -> Vec<Breach> {
     used.iter()
         .filter(|tag| !listed.contains(&tag.id))
         .map(|tag| {
             let message = format!("{} is not listed in {LIST_PATH}", tag.id);
-            Comment::at_line(&tag.file, tag.line, message)
+            Breach::at_line(&tag.file, tag.line, message)
         })
         .collect()
 }
 
 /// The listed deviations that no tag uses.
-fn unused_deviations(used: &[Tag], listed: &[String]) -> Vec<Comment> {
+fn unused_deviations(used: &[Tag], listed: &[String]) -> Vec<Breach> {
     listed
         .iter()
         .filter(|id| !used.iter().any(|tag| tag.id.as_str() == id.as_str()))
-        .map(|id| Comment::in_file(LIST_PATH, format!("{id} is used nowhere; remove it")))
+        .map(|id| Breach::in_file(LIST_PATH, format!("{id} is used nowhere; remove it")))
         .collect()
 }

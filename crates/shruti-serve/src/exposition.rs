@@ -1,0 +1,358 @@
+//! The monitoring numbers as series: the Prometheus text format (`GET /metrics`) and an
+//! in-process snapshot, both from the same list so they cannot differ. Label values are names of
+//! roles, kinds, faults and recognisers from the settings; never text a person said.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use shruti_server::Hub;
+
+use crate::histogram::Histogram;
+use crate::metrics::{Counts, Metrics};
+
+/// One metric: its name, help and type, and every series of it as `(name{labels}, value)`.
+struct Family {
+    name: &'static str,
+    help: &'static str,
+    kind: &'static str,
+    samples: Vec<(String, u64)>,
+}
+
+/// The numbers at one moment: each series by its name with labels, such as
+/// `shruti_phrases_total` or `shruti_events_total{kind="phrase"}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MetricsSnapshot {
+    /// Every series and its value; histograms as their `_bucket`, `_sum` and `_count` series.
+    pub series: BTreeMap<String, u64>,
+}
+
+impl MetricsSnapshot {
+    /// A series' value; 0 when it has not been counted.
+    #[must_use]
+    pub fn get(&self, series: &str) -> u64 {
+        self.series.get(series).copied().unwrap_or(0)
+    }
+}
+
+impl Metrics {
+    /// The numbers now, with the hub's own when given.
+    #[must_use]
+    pub fn snapshot(&self, hub: Option<&Hub>) -> MetricsSnapshot {
+        let series = families(self, hub)
+            .into_iter()
+            .flat_map(|family| family.samples)
+            .collect();
+        MetricsSnapshot { series }
+    }
+
+    /// The numbers now in the Prometheus text format.
+    #[must_use]
+    pub fn render(&self, hub: Option<&Hub>) -> String {
+        let mut text = String::new();
+        for family in families(self, hub) {
+            let _help = writeln!(text, "# HELP {} {}", family.name, family.help);
+            let _kind = writeln!(text, "# TYPE {} {}", family.name, family.kind);
+            for (series, value) in &family.samples {
+                let _sample = writeln!(text, "{series} {value}");
+            }
+        }
+        text
+    }
+}
+
+/// A series' full name.
+fn series_name(name: &str, labels: &str) -> String {
+    if labels.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}{{{labels}}}")
+    }
+}
+
+/// Every family, in a fixed order.
+fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
+    let counts = metrics.counts();
+    let mut list = Vec::new();
+    if let Some(hub) = hub {
+        let open = u64::try_from(hub.dictations()).unwrap_or(u64::MAX);
+        list.push(one(
+            "shruti_dictations_open",
+            "Dictations held now.",
+            "gauge",
+            open,
+        ));
+    }
+    list.extend(session_families(&counts));
+    list.extend(step_families(&counts));
+    list.extend(other_families(&counts));
+    list.extend(recogniser_families(&counts));
+    list.extend(placement_families(&counts));
+    list.extend(latency_families(&counts));
+    list
+}
+
+/// Sessions by role, and those closed as too slow.
+fn session_families(counts: &Counts) -> Vec<Family> {
+    vec![
+        labelled(
+            "shruti_sessions",
+            "Sessions attached now, by role.",
+            "gauge",
+            ("role", &counts.sessions),
+        ),
+        labelled(
+            "shruti_sessions_too_slow_total",
+            "Sessions closed because the client did not read fast enough, by role.",
+            "counter",
+            ("role", &counts.too_slow),
+        ),
+    ]
+}
+
+/// Steps, events, phrases, parts not heard.
+fn step_families(counts: &Counts) -> Vec<Family> {
+    vec![
+        one(
+            "shruti_steps_total",
+            "Steps of every dictation.",
+            "counter",
+            counts.steps,
+        ),
+        labelled(
+            "shruti_events_total",
+            "Events, by kind.",
+            "counter",
+            ("kind", &counts.events),
+        ),
+        one(
+            "shruti_phrases_total",
+            "Phrases written.",
+            "counter",
+            counts.phrases,
+        ),
+        labelled(
+            "shruti_parts_not_heard_total",
+            "Parts that could not be heard, by reason.",
+            "counter",
+            ("reason", &counts.not_heard),
+        ),
+    ]
+}
+
+/// Questions, journal, live words.
+fn other_families(counts: &Counts) -> Vec<Family> {
+    let questions = "shruti_questions_answered_total";
+    vec![
+        one(
+            "shruti_questions_asked_total",
+            "Questions asked.",
+            "counter",
+            counts.questions_asked,
+        ),
+        one(
+            questions,
+            "Questions answered.",
+            "counter",
+            counts.questions_answered,
+        ),
+        one(
+            "shruti_journal_appends_total",
+            "Journal records written.",
+            "counter",
+            counts.journal_appends,
+        ),
+        one(
+            "shruti_journal_failures_total",
+            "Journal writes that failed.",
+            "counter",
+            counts.journal_failures,
+        ),
+        one(
+            "shruti_live_updates_total",
+            "Live words shown.",
+            "counter",
+            counts.live_updates,
+        ),
+        one(
+            "shruti_live_flicker_total",
+            "Times live words already shown changed.",
+            "counter",
+            counts.live_flicker,
+        ),
+    ]
+}
+
+/// Hearings and faults by recogniser.
+fn recogniser_families(counts: &Counts) -> Vec<Family> {
+    let hearings = counts
+        .hearings
+        .iter()
+        .map(|((recogniser, outcome), value)| {
+            let labels = format!(
+                "recogniser=\"{}\",outcome=\"{outcome}\"",
+                escape(recogniser)
+            );
+            (series_name("shruti_hearings_total", &labels), *value)
+        });
+    let faults = counts
+        .recogniser_faults
+        .iter()
+        .map(|((recogniser, kind, why), value)| {
+            let labels = format!(
+                "recogniser=\"{}\",kind=\"{kind}\",why=\"{}\"",
+                escape(recogniser),
+                escape(why)
+            );
+            (
+                series_name("shruti_recogniser_faults_total", &labels),
+                *value,
+            )
+        });
+    vec![
+        Family {
+            name: "shruti_hearings_total",
+            help: "Hearings by recogniser and outcome (answered or the failure).",
+            kind: "counter",
+            samples: hearings.collect(),
+        },
+        Family {
+            name: "shruti_recogniser_faults_total",
+            help: "Faults the engine met with a recogniser's hearing, by recogniser, kind and why.",
+            kind: "counter",
+            samples: faults.collect(),
+        },
+    ]
+}
+
+/// Placements taken and refused, words left not placed.
+fn placement_families(counts: &Counts) -> Vec<Family> {
+    let refused: BTreeMap<&str, u64> = counts
+        .placements_refused
+        .iter()
+        .map(|(why, value)| (why.as_str(), *value))
+        .collect();
+    let left: BTreeMap<&str, u64> = counts
+        .left_not_placed
+        .iter()
+        .map(|(why, value)| (why.as_str(), *value))
+        .collect();
+    vec![
+        one(
+            "shruti_placements_taken_total",
+            "Placements taken.",
+            "counter",
+            counts.placements_taken,
+        ),
+        labelled(
+            "shruti_placements_refused_total",
+            "Placements refused, by fault.",
+            "counter",
+            ("why", &refused),
+        ),
+        labelled(
+            "shruti_left_not_placed_total",
+            "Times the engine left words not placed, by the last fault.",
+            "counter",
+            ("why", &left),
+        ),
+        one(
+            "shruti_words_not_placed_total",
+            "Words no item held.",
+            "counter",
+            counts.words_not_placed,
+        ),
+    ]
+}
+
+/// The latency histograms.
+fn latency_families(counts: &Counts) -> Vec<Family> {
+    let name = "shruti_hearing_ms";
+    let samples = counts
+        .hearing
+        .iter()
+        .flat_map(|(recogniser, hearing)| {
+            let label = format!("recogniser=\"{}\"", escape(recogniser));
+            histogram_samples(name, &label, hearing)
+        })
+        .collect();
+    vec![
+        Family {
+            name: "shruti_cut_to_phrase_ms",
+            help: "Milliseconds from a cut to its phrase or not-heard.",
+            kind: "histogram",
+            samples: histogram_samples("shruti_cut_to_phrase_ms", "", &counts.cut_to_phrase),
+        },
+        Family {
+            name,
+            help: "Milliseconds from a hearing wish to its answer, by recogniser.",
+            kind: "histogram",
+            samples,
+        },
+    ]
+}
+
+/// The `_bucket`, `_sum` and `_count` series of one histogram.
+fn histogram_samples(name: &str, label: &str, histogram: &Histogram) -> Vec<(String, u64)> {
+    let with = |extra: &str| match (label.is_empty(), extra.is_empty()) {
+        (true, _) => extra.to_owned(),
+        (false, true) => label.to_owned(),
+        (false, false) => format!("{label},{extra}"),
+    };
+    let mut samples: Vec<(String, u64)> = histogram
+        .cumulative()
+        .into_iter()
+        .map(|(le, value)| {
+            let labels = with(&format!("le=\"{le}\""));
+            (series_name(&format!("{name}_bucket"), &labels), value)
+        })
+        .collect();
+    samples.push((
+        series_name(&format!("{name}_sum"), &with("")),
+        histogram.sum_ms,
+    ));
+    samples.push((
+        series_name(&format!("{name}_count"), &with("")),
+        histogram.count,
+    ));
+    samples
+}
+
+/// A family of one series.
+fn one(name: &'static str, help: &'static str, kind: &'static str, value: u64) -> Family {
+    Family {
+        name,
+        help,
+        kind,
+        samples: vec![(name.to_owned(), value)],
+    }
+}
+
+/// A family with one label.
+fn labelled(
+    name: &'static str,
+    help: &'static str,
+    kind: &'static str,
+    (label, values): (&str, &BTreeMap<&str, u64>),
+) -> Family {
+    let samples = values
+        .iter()
+        .map(|(value_label, value)| {
+            let labels = format!("{label}=\"{}\"", escape(value_label));
+            (series_name(name, &labels), *value)
+        })
+        .collect();
+    Family {
+        name,
+        help,
+        kind,
+        samples,
+    }
+}
+
+/// A label value as the text format writes it.
+fn escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>What Shruti is built on · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: What Shruti is built on." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#by-crate">By crate</a></li>
+          <li><a href="#not-crates-runtimes-and-models">Not crates: runtimes and models</a></li>
+          <li><a href="#the-browser-package-and-the-lab">The browser package and the lab</a></li>
+          <li><a href="#why-so-few">Why so few</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="what-shruti-is-built-on"><a class="anchor" href="#what-shruti-is-built-on">What Shruti is built on</a></h1>
+<p>Every outside crate Shruti uses, why, and under which licence. Versions are pinned exactly (<code>=x.y.z</code>), so a build
+today and a build next year use the same code. Each <code>Cargo.toml</code> repeats the reason beside the line.</p>
+<p>The heart has none: <code>shruti-core</code> and <code>shruti-place</code> depend on nothing but the standard library. Everything below
+is at the edges, and most of it only behind a cargo feature you turn on.</p>
+<h2 id="by-crate"><a class="anchor" href="#by-crate">By crate</a></h2>
+<div class="table"><table>
+<thead><tr><th>Crate</th><th>Depends on</th><th>Licence</th><th>Why</th><th>Only with</th></tr></thead>
+<tbody>
+<tr><td><code>shruti-core</code></td><td>nothing</td><td></td><td>A pure state machine needs no help.</td><td></td></tr>
+<tr><td><code>shruti-place</code></td><td>nothing</td><td></td><td>Rules over words.</td><td></td></tr>
+<tr><td><code>shruti-hear</code></td><td><code>ureq =3.6.0</code></td><td>MIT OR Apache-2.0</td><td>A small blocking HTTP client with per-request timeouts and bounded reads.</td><td><code>http</code></td></tr>
+<tr><td></td><td><code>rustls =0.23.49</code> (ring)</td><td>Apache-2.0 OR ISC OR MIT</td><td>TLS without OpenSSL.</td><td><code>http</code></td></tr>
+<tr><td></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>Reading a transcription service's answer.</td><td><code>http</code></td></tr>
+<tr><td><code>shruti-native</code></td><td><code>sherpa-onnx =2.0.4</code></td><td>Apache-2.0</td><td>Zipformer, Moonshine, Parakeet and other ONNX speech models.</td><td><code>sherpa</code></td></tr>
+<tr><td></td><td><code>whisper-rs =0.16.0</code></td><td>Unlicense</td><td>whisper.cpp.</td><td><code>whisper</code></td></tr>
+<tr><td></td><td><code>ort =2.0.0-rc.15</code> (load-dynamic)</td><td>MIT OR Apache-2.0</td><td>ONNX Runtime, loaded at run time.</td><td><code>onnx</code></td></tr>
+<tr><td></td><td><code>libloading =0.9.1</code></td><td>ISC</td><td>Loading the LiteRT (TensorFlow Lite) library at run time.</td><td><code>tflite</code></td></tr>
+<tr><td></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>Reading a model's <code>tokenizer.json</code>.</td><td><code>tflite</code></td></tr>
+<tr><td></td><td><code>rustix =1.1.7</code></td><td>Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT</td><td>Process groups and signals for the supervised worker, without <code>unsafe</code>.</td><td>Unix</td></tr>
+<tr><td><code>shruti-json</code></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>The JSON forms, written by hand per type.</td><td></td></tr>
+<tr><td><code>shruti-wasm</code></td><td><code>wasm-bindgen =0.2.130</code></td><td>MIT OR Apache-2.0</td><td>The bridge to JavaScript.</td><td></td></tr>
+<tr><td></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>JSON in and out.</td><td></td></tr>
+<tr><td><code>shruti-server</code></td><td><code>getrandom =0.4.4</code></td><td>MIT OR Apache-2.0</td><td>Dictation ids nobody can guess.</td><td><code>random-ids</code> (default)</td></tr>
+<tr><td><code>shruti-serve</code></td><td><code>tokio =1.55.0</code></td><td>MIT</td><td>The async runtime, and the blocking pool the hub's calls run on.</td><td></td></tr>
+<tr><td></td><td><code>axum =0.8.9</code>, <code>hyper =1.13.1</code>, <code>hyper-util =0.1.22</code>, <code>tower =0.5.3</code></td><td>MIT</td><td>HTTP/1.1 and HTTP/2, WebSocket and server-sent events on one listener.</td><td></td></tr>
+<tr><td></td><td><code>tonic =0.14.11</code>, <code>tonic-prost =0.14.11</code></td><td>MIT</td><td>gRPC.</td><td></td></tr>
+<tr><td></td><td><code>prost =0.14.6</code></td><td>Apache-2.0</td><td>Protobuf messages.</td><td></td></tr>
+<tr><td></td><td><code>tokio-rustls =0.26.6</code>, <code>rustls =0.23.49</code>, <code>rustls-pki-types =1.16.0</code></td><td>MIT OR Apache-2.0 (rustls: also ISC)</td><td>TLS.</td><td></td></tr>
+<tr><td></td><td><code>tokio-stream =0.1.19</code></td><td>MIT</td><td>A channel as a response body.</td><td></td></tr>
+<tr><td></td><td><code>ring =0.17.14</code></td><td>Apache-2.0 AND ISC</td><td>The console's content-security hash (already in the build through rustls).</td><td></td></tr>
+<tr><td></td><td><code>tonic-reflection =0.14.11</code></td><td>MIT</td><td>gRPC reflection, so <code>grpcurl</code> needs no proto file.</td><td></td></tr>
+<tr><td></td><td><code>futures-util =0.3.34</code>, <code>serde =1.0.230</code>, <code>toml =1.2.3</code>, <code>serde_json =1.0.157</code>, <code>base64 =0.22.1</code>, <code>getrandom =0.4.4</code></td><td>MIT OR Apache-2.0</td><td>WebSocket halves, the config file, JSON messages, sound in JSON, session ids.</td><td></td></tr>
+<tr><td></td><td>build: <code>tonic-prost-build =0.14.11</code>, <code>prost-build =0.14.6</code></td><td>MIT / Apache-2.0</td><td>The gRPC code, generated from <code>shruti.proto</code>.</td><td></td></tr>
+<tr><td></td><td>build: <code>protoc-bin-vendored =3.3.0</code></td><td>Apache-2.0 (protoc: BSD-3-Clause)</td><td>So a build needs no system <code>protoc</code>.</td><td></td></tr>
+<tr><td><code>shruti-place-ai</code></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>The question's schema and the model's answer.</td><td></td></tr>
+<tr><td></td><td><code>ureq =3.6.0</code>, <code>rustls =0.23.49</code></td><td>as above</td><td>Calling the model's API.</td><td><code>anthropic</code> or <code>openai</code></td></tr>
+<tr><td><code>shruti-bench</code></td><td><code>serde =1.0.230</code>, <code>toml =1.2.3</code>, <code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>The manifest and the report.</td><td></td></tr>
+</tbody>
+</table></div>
+<p>Crates these pull in are under the same family of licences (MIT, Apache-2.0, ISC, BSD, Unicode-3.0, Zlib); <code>ring</code>
+is Apache-2.0 AND ISC. Three permissive licences outside that family appear, none of them linked into any crate on
+Linux x86-64: <code>webpki-root-certs</code> (CDLA-Permissive-2.0, a root-certificate list <code>rustls-platform-verifier</code> links on
+some other platforms), and, at build time only through <code>sherpa-onnx-sys</code>'s download code, <code>webpki-roots</code>
+(CDLA-Permissive-2.0) and <code>libbz2-rs-sys</code> (bzip2-1.0.6). With the archive given through <code>SHERPA_ONNX_ARCHIVE_DIR</code>
+(see <a href="models.html">models.md</a>), nothing is downloaded at build time. The full tree is <code>cargo tree -e normal --features ...</code> for the features you use.</p>
+<h2 id="not-crates-runtimes-and-models"><a class="anchor" href="#not-crates-runtimes-and-models">Not crates: runtimes and models</a></h2>
+<p>Speech models and the runtime libraries some engines load are never in the repository or the packages. They are
+fetched from their publishers, pinned by revision and SHA-256, with their licences beside them, in
+<a href="models.html">models.md</a>:</p>
+<ul>
+<li>ONNX Runtime (<code>libonnxruntime</code>), MIT, for the <code>onnx</code> engine.</li>
+<li>LiteRT 2.5.0 (<code>libLiteRt.so</code>, from Google's <code>ai-edge-litert</code> wheel), Apache-2.0, for the <code>tflite</code> engine.</li>
+<li>The sherpa-onnx WebAssembly build, Apache-2.0, for the lab page.</li>
+<li>The sherpa-onnx static library, Apache-2.0, linked by the <code>sherpa</code> feature, pinned by checksum in
+<a href="models.html">models.md</a>.</li>
+</ul>
+<p>The lab's fonts (Archivo, Martian Mono, Bricolage Grotesque, Space Mono, Stardos Stencil) are under the SIL Open Font
+License 1.1, with each licence text beside its font.</p>
+<h2 id="the-browser-package-and-the-lab"><a class="anchor" href="#the-browser-package-and-the-lab">The browser package and the lab</a></h2>
+<p><code>@fhr-den/symlab-shruti</code> ships the core as WebAssembly with no JavaScript dependencies. The lab page uses
+<code>@fhr-den/symlab-ison</code> (MIT, Symlab's own sound capture) and builds with <code>esbuild</code> (MIT).</p>
+<h2 id="why-so-few"><a class="anchor" href="#why-so-few">Why so few</a></h2>
+<p>Every dependency is code that can fail in ways Shruti cannot promise against. So the core has none, each edge has
+the smallest set that does its job well, and anything heavy (a TLS stack, a model runtime, an async runtime) sits
+behind a feature or in its own crate, so you pay only for what you use.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/dependencies.md">Read docs/dependencies.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

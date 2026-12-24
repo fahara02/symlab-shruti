@@ -141,6 +141,7 @@ impl Client {
                 part: PartNo(*part),
                 part_start: SampleOffset(start_of(*part)),
                 length: Samples(SECOND as u64),
+                voiced: true,
             },
             Act::Hear(part, nth, text) => {
                 let wish = hear_of(&self.wishes, *part).get(*nth)?.id;
@@ -148,6 +149,7 @@ impl Client {
                 let answer = WishAnswer::Heard {
                     text,
                     confidence: None,
+                    provisional: false,
                 };
                 Command::Result { wish, answer }
             }

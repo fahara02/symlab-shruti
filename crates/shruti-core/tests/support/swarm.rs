@@ -17,7 +17,7 @@ pub struct Swarm {
     pub crash: u64,
     pub live_fails: u64,
     /// Weights of the recognisers' behaviours, in the order of `Behaviour`.
-    pub behaviours: [u64; 8],
+    pub behaviours: [u64; 9],
     /// Weights of the placer's answers: hangs, fails, wrong, everything, everything with
     /// the words of open questions.
     pub placer: [u64; 5],
@@ -50,8 +50,11 @@ impl Swarm {
                 rng.between(1, usual * 2)
             }
         };
-        let mut behaviours = [0; 8];
-        for (slot, usual) in behaviours.iter_mut().zip([30, 10, 10, 10, 10, 10, 10, 10]) {
+        let mut behaviours = [0; 9];
+        for (slot, usual) in behaviours
+            .iter_mut()
+            .zip([30, 10, 10, 10, 10, 10, 10, 10, 6])
+        {
             *slot = weight(usual);
         }
         behaviours[0] = behaviours[0].max(1);
