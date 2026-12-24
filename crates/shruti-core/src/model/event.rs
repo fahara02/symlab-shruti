@@ -2,6 +2,7 @@
 //! determine the state that has to survive a crash; they hold no sound (DESIGN.md).
 
 use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, Seq, TimeMs};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::command::Focus;
 use crate::model::form::VoiceCommand;
@@ -114,6 +115,15 @@ impl Encode for Event {
     }
 }
 
+impl Decode for Event {
+    fn decode(input: &mut Decoder<'_>) -> Result<Event, DecodeError> {
+        let seq = Seq::decode(input)?;
+        let at = TimeMs::decode(input)?;
+        let kind = EventKind::decode(input)?;
+        Ok(Event { seq, at, kind })
+    }
+}
+
 impl Encode for EventKind {
     fn encode(&self, out: &mut Encoder) {
         out.tag(self.tag());
@@ -153,6 +163,114 @@ impl Encode for EventKind {
             }
         }
     }
+}
+
+impl Decode for EventKind {
+    fn decode(input: &mut Decoder<'_>) -> Result<EventKind, DecodeError> {
+        let at = input.position();
+        let tag = input.tag()?;
+        if tag < PAUSED_TAG {
+            earlier_kind(tag, at, input)
+        } else {
+            later_kind(tag, at, input)
+        }
+    }
+}
+
+/// The tag of `EventKind::Paused`, where the kinds are split in two to be read.
+const PAUSED_TAG: u8 = 9;
+
+/// Reads a kind with a tag below `PAUSED_TAG`.
+fn earlier_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, DecodeError> {
+    Ok(match tag {
+        1 => EventKind::Started(Box::new(Settings::decode(input)?)),
+        2 => EventKind::Rebuilt {
+            epoch: Epoch::decode(input)?,
+        },
+        3 => EventKind::Phrase(Box::new(Phrase::decode(input)?)),
+        4 => EventKind::NotHeard(NotHeard::decode(input)?),
+        5 => EventKind::Discarded {
+            part: PartNo::decode(input)?,
+        },
+        6 => EventKind::Missing(Missing::decode(input)?),
+        7 => EventKind::LanguageSet {
+            from: PartNo::decode(input)?,
+            code: input.text()?,
+        },
+        8 => EventKind::FocusSet(Focus::decode(input)?),
+        _ => return Err(DecodeError::BadTag { at }),
+    })
+}
+
+/// Reads a kind with a tag from `PAUSED_TAG` on.
+fn later_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, DecodeError> {
+    Ok(match tag {
+        9 => EventKind::Paused,
+        10 => EventKind::Unpaused,
+        11 => EventKind::Undone {
+            part: PartNo::decode(input)?,
+            kept: input.list()?,
+        },
+        12 => EventKind::Edited {
+            items: input.list()?,
+        },
+        13 => EventKind::Placed(Placement::decode(input)?),
+        14 => EventKind::Asked(Question::decode(input)?),
+        15 => EventKind::Answered {
+            question: QuestionId::decode(input)?,
+            reply: Reply::decode(input)?,
+        },
+        16 => EventKind::Stopping {
+            next_part: PartNo::decode(input)?,
+        },
+        _ => last_kind(tag, at, input)?,
+    })
+}
+
+/// Reads a kind with a tag above 16.
+fn last_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, DecodeError> {
+    Ok(match tag {
+        17 => EventKind::Finished {
+            phrases: input.narrow()?,
+            revision: Revision::decode(input)?,
+        },
+        18 => EventKind::LeftNotPlaced {
+            why: PlacementFault::decode(input)?,
+        },
+        19 => EventKind::Spoken {
+            part: PartNo::decode(input)?,
+            command: VoiceCommand::decode(input)?,
+        },
+        _ => return Err(DecodeError::BadTag { at }),
+    })
+}
+
+/// Reads a journal: the bytes of `Dictation::encoded`, the encoding's version and then a list
+/// of events. Strict: bytes that are not exactly such an encoding are an error, never a
+/// different journal, and settings in it are checked again.
+///
+/// ```
+/// use shruti_core::*;
+/// let mut draft = SettingsDraft::default();
+/// draft.language = "en".to_owned();
+/// draft.languages.push(LanguageDraft::new("en", &[Script::Latin]));
+/// draft.recognisers.push(RecogniserDraft::new("local"));
+/// let settings = Settings::check(&draft).expect("valid settings");
+/// let (dictation, _) = Dictation::start(settings, TimeMs(0));
+/// let events = decode_events(dictation.encoded().bytes()).expect("a journal");
+/// assert_eq!(events.as_slice(), dictation.events());
+/// assert_eq!(decode_events(&[]), Err(DecodeError::Truncated));
+/// ```
+///
+/// # Errors
+/// A `DecodeError` for bytes that are short, damaged, non-canonical or of another version,
+/// for bytes after the last event, and for settings that fail the check.
+pub fn decode_events(bytes: &[u8]) -> Result<Vec<Event>, DecodeError> {
+    let mut input = Decoder::new(bytes);
+    input.version()?;
+    let events = input.list()?;
+    input.finish()?;
+    Ok(events)
 }
 
 impl EventKind {

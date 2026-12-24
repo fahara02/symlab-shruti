@@ -196,3 +196,35 @@ impl crate::encoding::writer::Encode for PlacementFault {
         });
     }
 }
+
+impl crate::encoding::reader::Decode for PlacementFault {
+    fn decode(
+        input: &mut crate::encoding::reader::Decoder<'_>,
+    ) -> Result<PlacementFault, crate::encoding::reader::DecodeError> {
+        let at = input.position();
+        let tag = input.tag()?;
+        let index = usize::from(tag).checked_sub(1);
+        index
+            .and_then(|index| PLACEMENT_FAULTS.get(index).copied())
+            .ok_or(crate::encoding::reader::DecodeError::BadTag { at })
+    }
+}
+
+/// Every placement fault in the order of its tag, from 1, so that a tag can be read back.
+const PLACEMENT_FAULTS: [PlacementFault; 15] = [
+    PlacementFault::Stale,
+    PlacementFault::UnknownField,
+    PlacementFault::BadRow,
+    PlacementFault::EmptySpan,
+    PlacementFault::SpanOutOfRange,
+    PlacementFault::SourceGone,
+    PlacementFault::WordTwice,
+    PlacementFault::SplitsDecisive,
+    PlacementFault::PersonsWords,
+    PlacementFault::UnknownItem,
+    PlacementFault::PersonsItem,
+    PlacementFault::KeptTwice,
+    PlacementFault::TooMany,
+    PlacementFault::FormOutsideItem,
+    PlacementFault::RuleDoesNotApply,
+];

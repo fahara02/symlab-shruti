@@ -6,10 +6,36 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
-The first version, 0.1.0: `shruti-core`, a dictation as a pure state machine. The other crates (placer, recognisers,
-native models, server, library) are not built yet; see `KNOWN_ISSUES.md`.
+The first version, 0.1.0.
 
-### Added
+### Added: the parts
+
+- `shruti-core`: a dictation as a pure state machine (below).
+- `shruti-place`: a rule placer (spoken headings, terms, the cursor) and anchoring of a model's values to heard words.
+- `shruti-hear`: the `Recognise` interface with a contract suite any recogniser can run, a `Driver` that does a
+  dictation's wishes, and `HttpRecogniser` (feature `http`) for Whisper-style transcription services, with word times
+  and an idempotency key.
+- `shruti-native`: local models (sherpa-onnx, whisper.cpp, ONNX Runtime) in a supervised worker process; a crash, abort,
+  hang or garbled answer comes back as a result and the worker is restarted.
+- `shruti-server`: a transport-neutral hub. Several clients per dictation with roles, default deny, resume from any
+  event, a journal with expiry and crash rebuild, totals across dictations, a bounded queue per client, and a contract
+  suite for transports. The protocol is `proto/shruti/v1/shruti.proto`, with the same messages as JSON.
+- `@fhr-den/symlab-shruti`: the core as WebAssembly for browsers, with a JSON interface.
+- The Tape Room: a lab page where a local model hears you in the browser and the engine fills three forms.
+
+### Added: shruti-core
+
+- Doubt shown, not hidden: a second hearing by another recogniser; a disagreement on a decisive word (a side, a
+  negation, a number) becomes a question; items that touch an open question name it and stay to confirm; answers keep
+  the place of the words they replace.
+- No word of its own: placements are spans of heard words; a decisive word stays with the word after it; changes of
+  form only by named rules (whole numbers, decimals, units) that the core computes itself.
+- Text invented over silence refused: phrases a language lists as invented, and decoding loops.
+- Word times: placed words traced to the sound they were said in.
+- Spoken commands: "scratch that" takes out the phrase before it.
+- After two refused placements, the words left out are shown as "not placed" by the core itself, with the reason.
+- `Step.next_deadline`: when to tick, so a host never polls.
+- A strict journal decoder: `decode_events` reads the canonical encoding (version 3) back, refusing damaged input.
 
 - `Dictation`: commands in, a `Step` out, with numbered events, wishes for the world outside, live words, notes and the
   failures met on the way. No clock, thread, input, output, `unsafe` or dependency.

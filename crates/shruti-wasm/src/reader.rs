@@ -100,7 +100,7 @@ impl<'json> Object<'json> {
 
     /// A whole number that fits `Whole`.
     pub fn whole<Whole: TryFrom<u64>>(&self, key: &str) -> Result<Whole, JsonProblem> {
-        whole(self.required(key)?, &self.path_of(key))
+        whole_value(self.required(key)?, &self.path_of(key))
     }
 
     /// A whole number, or `default` when the key is missing.
@@ -119,7 +119,7 @@ impl<'json> Object<'json> {
         key: &str,
     ) -> Result<Option<Whole>, JsonProblem> {
         self.get(key)
-            .map(|value| whole(value, &self.path_of(key)))
+            .map(|value| whole_value(value, &self.path_of(key)))
             .transpose()
     }
 
@@ -173,7 +173,7 @@ impl<'json> Object<'json> {
     pub fn wholes<Whole: TryFrom<u64>>(&self, key: &str) -> Result<Vec<Whole>, JsonProblem> {
         self.array(key)?
             .into_iter()
-            .map(|(value, path)| whole(value, &path))
+            .map(|(value, path)| whole_value(value, &path))
             .collect()
     }
 }
@@ -191,7 +191,7 @@ pub fn elements<'json>(
 }
 
 /// A whole number that fits `Whole` and that JavaScript holds exactly.
-pub fn whole<Whole: TryFrom<u64>>(value: &Value, path: &str) -> Result<Whole, JsonProblem> {
+pub fn whole_value<Whole: TryFrom<u64>>(value: &Value, path: &str) -> Result<Whole, JsonProblem> {
     value
         .as_u64()
         .filter(|number| *number <= JS_INTEGER_MAX)

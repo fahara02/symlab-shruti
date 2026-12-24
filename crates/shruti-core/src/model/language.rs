@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::base::units::Permille;
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{FOREIGN_SHARE_PERMILLE, NAME_CHARS_MAX, WORD_LIST_MAX};
 use crate::model::form::VoiceCommand;
@@ -122,19 +123,22 @@ impl Language {
 
     /// Equivalents may join forms of one word, never two words that differ in meaning: a group
     /// holds at most one decisive word, so "15" and "50", or "left" and "right", stay apart.
-    fn check_equivalents(&self, groups: &[Vec<String>], problems: &mut Vec<SettingsProblem>) {
-        for group in groups {
-            let mut decisive: Vec<String> = group
-                .iter()
-                .filter(|word| self.is_decisive(word))
-                .map(|word| normal_form(word))
-                .collect();
-            decisive.sort_unstable();
-            decisive.dedup();
-            if decisive.len() > 1 {
-                let rule = "an equivalence group holds at most one decisive word";
-                problems.push(SettingsProblem::Inconsistent { rule });
+    fn check_equivalents(&self, _groups: &[Vec<String>], problems: &mut Vec<SettingsProblem>) {
+        // Judged by where words end up, across all groups: two groups that share a word join, so
+        // [f, left] and [f, right] would make "left" equal "right".
+        let mut decisive_by_form: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (word, form) in &self.same {
+            if self.is_decisive(word) {
+                let _new = decisive_by_form
+                    .entry(form.as_str())
+                    .or_default()
+                    .insert(word.as_str());
             }
+        }
+        let joined = |words: &BTreeSet<&str>| words.len() > 1;
+        if decisive_by_form.values().any(joined) {
+            let rule = "an equivalence group holds at most one decisive word";
+            problems.push(SettingsProblem::Inconsistent { rule });
         }
     }
 
@@ -298,31 +302,75 @@ impl Encode for Language {
         out.list(&self.decisive.iter().cloned().collect::<Vec<_>>());
         out.bool(self.digits_are_decisive);
         self.foreign_share.encode(out);
-        let pairs: Vec<String> = self
-            .same
-            .iter()
-            .map(|(word, first)| format!("{word}={first}"))
-            .collect();
-        out.list(&pairs);
+        pairs(out, &self.same);
         out.list(&self.phantoms.iter().cloned().collect::<Vec<_>>());
-        let numbers: Vec<String> = self
-            .numbers
-            .iter()
-            .map(|(word, value)| format!("{word}={value}"))
-            .collect();
-        out.list(&numbers);
+        pairs(out, &self.numbers);
         out.list(&self.joiners.iter().cloned().collect::<Vec<_>>());
         out.list(&self.points.iter().cloned().collect::<Vec<_>>());
-        let units: Vec<String> = self
-            .units
-            .iter()
-            .map(|(word, written)| format!("{word}={written}"))
-            .collect();
-        out.list(&units);
-        for (phrase, command) in &self.commands {
-            out.text(phrase);
-            command.encode(out);
+        pairs(out, &self.units);
+        pairs(out, &self.commands);
+    }
+}
+
+/// Writes a map as a list of its keys and values, in the order of its keys.
+fn pairs<V: Encode>(out: &mut Encoder, map: &BTreeMap<String, V>) {
+    out.u64(u64::try_from(map.len()).unwrap_or(u64::MAX));
+    for (key, value) in map {
+        out.text(key);
+        value.encode(out);
+    }
+}
+
+impl Language {
+    /// Reads a language as `encode` wrote it, without checking it: see `recheck`.
+    pub(crate) fn decoded(input: &mut Decoder<'_>) -> Result<Language, DecodeError> {
+        Ok(Language {
+            code: input.text()?,
+            scripts: input.ordered_list()?.into_iter().collect(),
+            words: input.list::<String>()?.into(),
+            decisive: input.ordered_list()?.into_iter().collect(),
+            digits_are_decisive: input.bool()?,
+            foreign_share: Permille::decode(input)?,
+            same: input.ordered_pairs()?.into_iter().collect(),
+            phantoms: input.ordered_list()?.into_iter().collect(),
+            numbers: input.ordered_pairs()?.into_iter().collect(),
+            joiners: input.ordered_list()?.into_iter().collect(),
+            points: input.ordered_list()?.into_iter().collect(),
+            units: input.ordered_pairs()?.into_iter().collect(),
+            commands: input.ordered_pairs()?.into_iter().collect(),
+        })
+    }
+
+    /// Runs the checks of `check` again on a language read back from bytes. Its words are kept
+    /// as read: they were put in normal form when the settings were first checked.
+    pub(crate) fn recheck(&self, problems: &mut Vec<SettingsProblem>) {
+        if !name_is_valid(&self.code) {
+            let what = "language code";
+            problems.push(SettingsProblem::BadName { what });
         }
+        if self.scripts.is_empty() {
+            let what = "scripts of a language";
+            problems.push(SettingsProblem::Missing { what });
+        }
+        check_list_length("word list", self.words.len(), problems);
+        check_list_length("decisive words", self.decisive.len(), problems);
+        check_list_length("phantoms", self.phantoms.len(), problems);
+        check_list_length("number words", self.numbers.len(), problems);
+        check_list_length("units", self.units.len(), problems);
+        check_list_length("commands", self.commands.len(), problems);
+        check_list_length("equivalent words", self.same.len(), problems);
+        let value = u64::from(self.foreign_share.get());
+        if !FOREIGN_SHARE_PERMILLE.allows(value) {
+            let name = FOREIGN_SHARE_PERMILLE.name;
+            problems.push(SettingsProblem::OutOfRange { name, value });
+        }
+        let groups: Vec<Vec<String>> = self
+            .same
+            .iter()
+            .filter(|(word, first)| word != first)
+            .map(|(word, first)| vec![first.clone(), word.clone()])
+            .collect();
+        self.check_equivalents(&groups, problems);
     }
 }
 

@@ -1,0 +1,152 @@
+# The hub's protocol
+
+A Shruti hub (`crates/shruti-server`) runs dictations for clients that attach with roles. Every transport carries
+the same messages: gRPC uses `proto/shruti/v1/shruti.proto` (package `shruti.v1`); WebSocket, server-sent events and
+plain HTTP use the JSON form on this page. The Rust values are `ClientMessage`, `Hello` and `ServerMessage` in
+`crates/shruti-server/src/message.rs`; a transport is a thin adapter around a `Session`, and every transport runs the
+contract suite `shruti_server::contract`, so none behaves differently.
+
+Not certified, not a medical device, no claim of compliance with any standard.
+
+## Contents
+
+1. [A session](#a-session)
+2. [Roles and rights](#roles-and-rights)
+3. [JSON conventions](#json-conventions)
+4. [Client to hub](#client-to-hub)
+5. [Hub to client](#hub-to-client)
+6. [Resume, snapshot and expiry](#resume-snapshot-and-expiry)
+7. [Slow clients and limits](#slow-clients-and-limits)
+8. [Transports](#transports)
+
+## A session
+
+1. The client may first ask the hub to describe itself: its profiles (named settings a client may open, with their
+   languages, sample rate, longest part and whether the client must keep its sound), `resumeSeconds`,
+   `queueMessagesMax`, and hints where to cut sound into parts.
+2. The client's first message is a hello: **open** a new dictation from a profile, or **attach** to one that exists,
+   with a role and the number of the last event it has.
+3. The hub answers with a **welcome** (the dictation's id, the role, the number of its last event), then the events
+   the client does not have yet, or a refusal, which ends the session.
+4. The client sends commands, each with an `ask` number it chooses. The sender gets one **answer** per command, with
+   its `ask`; every session of the dictation gets the events, live words, notes and failures the command caused.
+5. Either side ends the session. The hub's last message says why (**closed**).
+
+A dictation's id is the only handle to it: it comes from the operating system's random source (128 bits) and must be
+kept like a key. The hub also asks the host's authorisation hook for every hello and every message.
+
+## Roles and rights
+
+| Role | May send |
+|---|---|
+| `speaker` | everything: sound, cut, discard, pause, unpause, language, focus, undo, answer, edited, stop. One speaker at a time per dictation. |
+| `editor` | the person's commands: language, focus, undo, answer, edited |
+| `viewer` | nothing; only reads |
+
+- A command outside the role is answered `notAllowed` and changes nothing; the session goes on.
+- A second speaker is refused (`speakerPresent`), unless the host lets a new speaker take over; then the first one's
+  session is closed as `replaced`.
+- The host's hook decides who may have which role. With no hook nobody gets in. When the hook withdraws a right, the
+  session is closed as `revoked` at its next message (or at once, when the host calls revoke).
+- A command sent twice (a resend after a reconnect, two devices) counts once: the second answer is `alreadyHad`.
+
+## JSON conventions
+
+The conventions of `docs/javascript.md` hold: camelCase keys, a `kind` tag for enums with data, plain strings for
+enums without, whole numbers, `null` for absent values on the way out, unknown keys refused on the way in. Events,
+commands, answers, live words, notes, failures and the board have exactly the shapes of `docs/javascript.md`. Text is
+private: never log it.
+
+Two things differ from the JavaScript package, because the hub sends its own wishes and keeps sound off JSON:
+
+- A client sends no `tick` and no `result`: the hub does that.
+- Sound in JSON is `pcm16le`: the samples as little-endian signed 16-bit, in base64. WebSocket may carry sound as a
+  binary message instead (see [Transports](#transports)).
+
+## Client to hub
+
+### Hello
+
+```js
+{ kind: "open", profile: "notes", role: "speaker" }
+{ kind: "attach", dictationId: "…", role: "editor", receivedSeq: 17 }
+```
+
+`receivedSeq` is the last event the client has; 0 for none.
+
+### Commands
+
+```js
+{ kind: "command", ask: 5, command: { kind: "cut", part: 0, partStart: 0, length: 16000 } }
+```
+
+| `command.kind` | Other keys |
+|---|---|
+| `sound` | `part`, `partStart`, `offset`, `pcm16le` (base64) |
+| `cut` | `part`, `partStart`, `length` |
+| `discard` | `part` |
+| `pause`, `unpause` | |
+| `language` | `code` |
+| `focus` | `field?`, `row?`, `only?` |
+| `undo` | `part?` |
+| `answer` | `question`, `reply` |
+| `edited` | `items` |
+| `stop` | `nextPart` |
+
+## Hub to client
+
+| `kind` | Other keys | Who gets it |
+|---|---|---|
+| `welcome` | `dictationId`, `role`, `latestSeq` | the new session, first |
+| `refusal` | `refusal`: `{ kind, limit? }`, `kind` one of `notAllowed`, `unknownProfile`, `gone`, `speakerPresent`, `overLimit`, `noId`, `journalFailed` | a hello that was refused; the session ends |
+| `event` | `event`: `{ seq, at, kind, … }` as in `docs/javascript.md` | every session, once each, in order of `seq` |
+| `snapshot` | `board` (as `dictation.board()` in `docs/javascript.md`), `latestSeq` | a session that cannot be sent its missing events one by one |
+| `answer` | `ask`, `answer` (`taken`, `alreadyHad`, `ignored`, `refused`, `fault`) | the sender only |
+| `notAllowed` | `ask` | the sender only |
+| `live` | `live`: `{ part, settled, moving }` | every session; not numbered, not sent again |
+| `note` | `note`: `cutByEngine` or `sendAgainFrom` | every session; after a rebuild, a speaker that attaches gets `sendAgainFrom` until it sends sound |
+| `failure` | `failure`, as in a step's failures | every session |
+| `closed` | `reason`: `left`, `tooSlow`, `replaced`, `revoked`, `expired` or `journalFailed` | the session, last |
+
+Within one session messages come in order: the answer to a command before the events it caused, and events in the
+order of their numbers.
+
+## Resume, snapshot and expiry
+
+- The hub writes each step's events to its journal before any client sees them. A host chooses the journal: in memory
+  (the default; a crash loses the dictation) or files on its own disk, synced on every step.
+- A client that lost its connection attaches again with the last event it has and gets exactly the events after it.
+- When those are more than the hub sends one by one (`resume_events_max`), or the client claims an event the hub
+  never had (the hub crashed after the client saw it), the hub sends a `snapshot`: the board as it stands and the
+  number of its last event. The client replaces what it shows; events after `latestSeq` follow as usual. There is
+  never a silent gap.
+- A dictation with no session for `resumeSeconds` is ended and its journal deleted. A later attach is refused as
+  `gone`: start a new dictation.
+- After a crash the hub rebuilds every dictation whose journal has not expired. A speaker that attaches gets
+  `{ kind: "note", note: { kind: "sendAgainFrom", part, offset } }` and sends the sound again from there, with the same
+  part numbers. A client that keeps no sound gets the missing range reported as events.
+
+## Slow clients and limits
+
+- Every session has a queue of at most `queueMessagesMax` messages. The dictation never waits for a client: when the
+  queue is full, that session is closed as `tooSlow` after the messages it holds. The client attaches again from the
+  last event it has. Other sessions and the dictation go on.
+- The hub holds totals over all dictations: dictations at once, sound room (each dictation reserves its own
+  `keptSoundMsMax`), sessions per dictation. Past one, the hello is refused as `overLimit` with the limit's name.
+
+## Transports
+
+The transport agent owns the exact endpoints; these are the mappings every transport keeps.
+
+| Transport | Session | Client messages | Hub messages |
+|---|---|---|---|
+| gRPC (HTTP/2) | one `Hub.Session` stream | `ClientEnvelope`: `hello` first, then `command` | `ServerEnvelope` |
+| WebSocket | one socket | JSON text messages; sound may be a binary message | JSON text messages |
+| Server-sent events with HTTP | a session id given by the hello call | the hello and each command as an HTTP `POST` with a JSON body; the response holds the `welcome`, `refusal`, `answer` or `notAllowed` | `text/event-stream`, one JSON message per event; an `event` message carries its `seq` as the SSE `id`, so `Last-Event-ID` resumes |
+| HTTP/1.1 or HTTP/2, no stream | as above | as above | long polling: a `GET` returns the messages queued so far, waiting a short time when there are none |
+
+A binary sound message on WebSocket is, all numbers little-endian: `ask` (8 bytes), `part` (4 bytes), `partStart`
+(8 bytes), `offset` (8 bytes), then the samples as signed 16-bit. It means the same as a `sound` command.
+
+The caller's identity comes from the transport's own authentication (a bearer token, a client certificate) and is
+given to the hub as a `Caller`; it is never part of these messages.

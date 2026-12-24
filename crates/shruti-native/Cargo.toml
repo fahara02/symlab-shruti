@@ -1,0 +1,33 @@
+[package]
+name = "shruti-native"
+description = "Native speech runtimes (sherpa-onnx, whisper.cpp, ONNX Runtime) behind shruti-hear's Recognise, in a supervised worker process: a crash, abort or hang comes back as a failure."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# sherpa-onnx (C++ on ONNX Runtime): offline recognisers and Silero VAD. Links its own ONNX
+# Runtime, so it is not built together with `onnx`.
+sherpa = ["dep:sherpa-onnx"]
+# whisper.cpp through whisper-rs; builds whisper.cpp from source (CMake and a C++ compiler).
+whisper = ["dep:whisper-rs"]
+# ONNX Runtime directly through ort, for small models such as Silero VAD. The ONNX Runtime
+# library (1.31 or newer) is loaded when the worker starts: ORT_DYLIB_PATH or the system's library path.
+onnx = ["dep:ort"]
+
+[dependencies]
+shruti-core = { path = "../shruti-core" }
+shruti-hear = { path = "../shruti-hear" }
+sherpa-onnx = { version = "=2.0.4", optional = true }
+whisper-rs = { version = "=0.16.0", optional = true }
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "api-31"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.7", default-features = false, features = ["std", "stdio", "process"] }
+
+[lints]
+workspace = true

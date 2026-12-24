@@ -2,6 +2,7 @@
 //! its time budget and whether its text counts as provisional. How it hears is not the core's.
 
 use crate::base::units::DurationMs;
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::ANSWER_BUDGET_MS;
 use crate::model::language::name_is_valid;
@@ -103,5 +104,28 @@ impl Encode for Recogniser {
         out.list(&self.languages);
         self.answer_budget.encode(out);
         out.bool(self.fallback);
+    }
+}
+
+impl Recogniser {
+    /// Reads a recogniser as `encode` wrote it, without checking it: see `recheck`.
+    pub(crate) fn decoded(input: &mut Decoder<'_>) -> Result<Recogniser, DecodeError> {
+        Ok(Recogniser {
+            name: input.text()?,
+            languages: input.list()?,
+            answer_budget: DurationMs::decode(input)?,
+            fallback: input.bool()?,
+        })
+    }
+
+    /// Runs the check again on a recogniser read back from bytes.
+    pub(crate) fn recheck(&self, problems: &mut Vec<SettingsProblem>) {
+        let draft = RecogniserDraft {
+            name: self.name.clone(),
+            languages: self.languages.clone(),
+            answer_budget_ms: Some(self.answer_budget.0),
+            fallback: self.fallback,
+        };
+        let _same = Recogniser::check(&draft, problems);
     }
 }

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{FIELD_DEPTH_MAX, FIELDS_MAX};
 use crate::model::language::name_is_valid;
@@ -173,6 +174,12 @@ impl Encode for FieldId {
     }
 }
 
+impl Decode for FieldId {
+    fn decode(input: &mut Decoder<'_>) -> Result<FieldId, DecodeError> {
+        input.text().map(FieldId)
+    }
+}
+
 impl Encode for Layout {
     fn encode(&self, out: &mut Encoder) {
         out.u64(u64::try_from(self.order.len()).unwrap_or(u64::MAX));
@@ -186,5 +193,57 @@ impl Encode for Layout {
             out.tag(tag);
             out.bool(self.alone.contains(id));
         }
+    }
+}
+
+impl Layout {
+    /// Reads a layout as `encode` wrote it, without checking it: see `recheck`.
+    pub(crate) fn decoded(input: &mut Decoder<'_>) -> Result<Layout, DecodeError> {
+        let entries = input.list_with(|input| {
+            let id = FieldId::decode(input)?;
+            let at = input.position();
+            let shape = match input.tag()? {
+                0 => FieldShape::Plain,
+                1 => FieldShape::Group,
+                2 => FieldShape::InRows,
+                _ => return Err(DecodeError::BadTag { at }),
+            };
+            Ok((id, shape, input.bool()?))
+        })?;
+        let mut layout = Layout::default();
+        for (id, shape, alone) in entries {
+            if alone {
+                let _new = layout.alone.insert(id.clone());
+            }
+            let _earlier = layout.fields.insert(id.clone(), shape);
+            layout.order.push(id);
+        }
+        Ok(layout)
+    }
+
+    /// Checks a layout read back from bytes: it must be the layout its own fields check to.
+    pub(crate) fn recheck(&self, problems: &mut Vec<SettingsProblem>) {
+        let rule = "a layout is the one its fields check to";
+        match self.draft() {
+            Some(draft) if Layout::check(&draft, problems) == *self => {}
+            Some(_) | None => problems.push(SettingsProblem::Inconsistent { rule }),
+        }
+    }
+
+    /// The draft this layout was checked from; `None` when a field of a group has no group.
+    fn draft(&self) -> Option<LayoutDraft> {
+        let mut fields: Vec<FieldDraft> = Vec::new();
+        for id in &self.order {
+            let field = FieldDraft {
+                id: id.0.clone(),
+                fields: Vec::new(),
+                holds_alone: self.alone.contains(id),
+            };
+            match self.fields.get(id)? {
+                FieldShape::Plain | FieldShape::Group => fields.push(field),
+                FieldShape::InRows => fields.last_mut()?.fields.push(field),
+            }
+        }
+        Some(LayoutDraft { fields })
     }
 }

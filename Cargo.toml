@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shruti-core", "crates/shruti-place", "xtask"]
+members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "xtask"]
 
 [workspace.package]
 version = "0.1.0"

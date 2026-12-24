@@ -72,5 +72,9 @@ path = "tests/guarantees/named_forms.rs"
 name = "spoken"
 path = "tests/guarantees/spoken.rs"
 
+[[test]]
+name = "journal"
+path = "tests/guarantees/journal.rs"
+
 [lints]
 workspace = true

@@ -3,6 +3,7 @@
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{ItemId, QuestionId, Revision};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::form::Form;
 use crate::model::layout::FieldId;
@@ -95,6 +96,21 @@ impl Encode for Place {
     }
 }
 
+impl Decode for Place {
+    fn decode(input: &mut Decoder<'_>) -> Result<Place, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => {
+                let field = FieldId::decode(input)?;
+                let row = input.narrow()?;
+                Ok(Place::Field { field, row })
+            }
+            2 => Ok(Place::NotPlaced),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for Certainty {
     fn encode(&self, out: &mut Encoder) {
         out.tag(match self {
@@ -104,12 +120,34 @@ impl Encode for Certainty {
     }
 }
 
+impl Decode for Certainty {
+    fn decode(input: &mut Decoder<'_>) -> Result<Certainty, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Ok(Certainty::Certain),
+            2 => Ok(Certainty::ToConfirm),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for Owner {
     fn encode(&self, out: &mut Encoder) {
         out.tag(match self {
             Owner::Engine => 1,
             Owner::Person => 2,
         });
+    }
+}
+
+impl Decode for Owner {
+    fn decode(input: &mut Decoder<'_>) -> Result<Owner, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Ok(Owner::Engine),
+            2 => Ok(Owner::Person),
+            _ => Err(DecodeError::BadTag { at }),
+        }
     }
 }
 
@@ -123,6 +161,21 @@ impl Encode for Item {
         self.text.encode(out);
         out.list(&self.disputes);
         out.list(&self.forms);
+    }
+}
+
+impl Decode for Item {
+    fn decode(input: &mut Decoder<'_>) -> Result<Item, DecodeError> {
+        Ok(Item {
+            id: ItemId::decode(input)?,
+            owner: Owner::decode(input)?,
+            place: Place::decode(input)?,
+            certainty: Certainty::decode(input)?,
+            spans: input.list()?,
+            text: Spoken::decode(input)?,
+            disputes: input.list()?,
+            forms: input.list()?,
+        })
     }
 }
 
@@ -145,9 +198,29 @@ impl Encode for Change {
     }
 }
 
+impl Decode for Change {
+    fn decode(input: &mut Decoder<'_>) -> Result<Change, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Item::decode(input).map(Change::Added),
+            2 => Item::decode(input).map(Change::Replaced),
+            3 => ItemId::decode(input).map(Change::Removed),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for Placement {
     fn encode(&self, out: &mut Encoder) {
         self.revision.encode(out);
         out.list(&self.changes);
+    }
+}
+
+impl Decode for Placement {
+    fn decode(input: &mut Decoder<'_>) -> Result<Placement, DecodeError> {
+        let revision = Revision::decode(input)?;
+        let changes = input.list()?;
+        Ok(Placement { revision, changes })
     }
 }

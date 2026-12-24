@@ -8,7 +8,7 @@ use shruti_core::{
     Reply, Rule, Source, Span, Spoken, WishId, WordRange,
 };
 
-use crate::reader::{JsonProblem, Object, text, whole};
+use crate::reader::{JsonProblem, Object, text, whole_value};
 
 /// `{ epoch, number }`.
 #[must_use]
@@ -231,7 +231,9 @@ pub fn read_confidence(object: &Object<'_>, key: &str) -> Result<Option<Permille
         return Ok(None);
     };
     let path = object.path_of(key);
-    let checked = whole::<u16>(value, &path).ok().and_then(Permille::new);
+    let checked = whole_value::<u16>(value, &path)
+        .ok()
+        .and_then(Permille::new);
     checked
         .map(Some)
         .ok_or_else(|| JsonProblem::new(&path, "expected a whole number from 0 to 1000"))

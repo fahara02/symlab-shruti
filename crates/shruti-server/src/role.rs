@@ -1,0 +1,141 @@
+//! Who may do what. Every client is attached with a role; the role decides which messages it may
+//! send, and the host's [`Authorise`] hook decides whether a caller may have the role at all. The
+//! hook is asked when a dictation is opened, when a client attaches and again for every message,
+//! so a right withdrawn by the host ends the session at its next message. With no hook the hub
+//! uses [`DenyAll`]: nobody gets in by default.
+
+use std::fmt;
+
+use crate::id::DictationId;
+use crate::message::ClientCommand;
+
+/// What a client may do in a dictation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    /// Sends the sound, and may send every other command too: the person speaking usually
+    /// edits on the same device. One speaker at a time per dictation.
+    Speaker,
+    /// Sends the person's commands (language, focus, undo, answer, edited), never sound, cuts,
+    /// pauses or stop.
+    Editor,
+    /// Only reads.
+    Viewer,
+}
+
+impl Role {
+    /// Whether a client with this role may send the command.
+    ///
+    /// ```
+    /// use shruti_server::{ClientCommand, Role};
+    /// assert!(Role::Speaker.may_send(&ClientCommand::Pause));
+    /// assert!(!Role::Editor.may_send(&ClientCommand::Pause));
+    /// assert!(Role::Editor.may_send(&ClientCommand::Undo { part: None }));
+    /// assert!(!Role::Viewer.may_send(&ClientCommand::Undo { part: None }));
+    /// ```
+    #[must_use]
+    pub const fn may_send(self, command: &ClientCommand) -> bool {
+        match self {
+            Role::Speaker => true,
+            Role::Editor => command.is_persons(),
+            Role::Viewer => false,
+        }
+    }
+
+    /// The role's name as the protocol writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Role::Speaker => "speaker",
+            Role::Editor => "editor",
+            Role::Viewer => "viewer",
+        }
+    }
+}
+
+/// Who is asking, as the host's authentication named them. The transport fills it in from its
+/// own credentials (a token's subject, a certificate's name); the hub only passes it to the hook
+/// and compares it on revoke.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Caller {
+    /// The host's name for the caller.
+    pub principal: String,
+}
+
+impl Caller {
+    /// A caller with this name.
+    #[must_use]
+    pub fn new(principal: &str) -> Caller {
+        Caller {
+            principal: principal.to_owned(),
+        }
+    }
+}
+
+impl fmt::Debug for Caller {
+    /// The name may name a person: only its length is shown.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Caller")
+            .field("principal_chars", &self.principal.chars().count())
+            .finish()
+    }
+}
+
+/// What a caller asks to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask<'a> {
+    /// Open a new dictation of this profile, and attach to it with this role.
+    Open {
+        /// The profile's name.
+        profile: &'a str,
+        /// The role it will have.
+        role: Role,
+    },
+    /// Attach to a dictation with a role.
+    Attach {
+        /// The dictation.
+        dictation: &'a DictationId,
+        /// The role.
+        role: Role,
+    },
+    /// Send one message in a session it already has.
+    Send {
+        /// The dictation.
+        dictation: &'a DictationId,
+        /// The session's role.
+        role: Role,
+    },
+}
+
+/// The host's decision about who may do what.
+///
+/// # Contract
+///
+/// Answers quickly (it is asked for every message, sound frames included) and never panics.
+/// `false` for [`Ask::Send`] ends that session with [`crate::CloseReason::Revoked`].
+pub trait Authorise: Send + Sync {
+    /// Whether the caller may do what it asks.
+    fn allows(&self, caller: &Caller, ask: &Ask<'_>) -> bool;
+}
+
+/// Allows nothing: the hook a hub has until the host gives it one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DenyAll;
+
+impl Authorise for DenyAll {
+    fn allows(&self, _caller: &Caller, _ask: &Ask<'_>) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: REQ-SERVER-014
+    #[test]
+    fn a_callers_name_is_not_shown() {
+        let shown = format!("{:?}", Caller::new("someone@example.org"));
+        assert!(!shown.contains("someone"), "{shown}");
+    }
+}

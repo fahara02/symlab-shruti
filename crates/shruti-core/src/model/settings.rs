@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::base::units::{Permille, RecogniserNo, SampleRate};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{
     LANGUAGES_MAX, LOW_CONFIDENCE_PERMILLE, RECOGNISERS_MAX, SAMPLE_RATE_HZ,
@@ -88,7 +89,11 @@ impl Settings {
     /// ```
     pub fn check(draft: &SettingsDraft) -> Result<Settings, Vec<SettingsProblem>> {
         let mut problems = Vec::new();
-        check_counts(draft, &mut problems);
+        check_counts(
+            draft.languages.len(),
+            draft.recognisers.len(),
+            &mut problems,
+        );
         let settings = Settings {
             sample_rate: sample_rate(draft.sample_rate_hz, &mut problems),
             keeps_sound: draft.keeps_sound,
@@ -236,22 +241,23 @@ impl Settings {
 }
 
 /// Checks the lengths of the lists.
-fn check_counts(draft: &SettingsDraft, problems: &mut Vec<SettingsProblem>) {
-    let languages = u64::try_from(draft.languages.len()).unwrap_or(u64::MAX);
+fn check_counts(languages: usize, recognisers: usize, problems: &mut Vec<SettingsProblem>) {
+    let empty = recognisers == 0;
+    let languages = u64::try_from(languages).unwrap_or(u64::MAX);
     if languages > LANGUAGES_MAX.default {
         problems.push(SettingsProblem::TooMany {
             what: "languages",
             max: LANGUAGES_MAX.default,
         });
     }
-    let recognisers = u64::try_from(draft.recognisers.len()).unwrap_or(u64::MAX);
+    let recognisers = u64::try_from(recognisers).unwrap_or(u64::MAX);
     if recognisers > RECOGNISERS_MAX.default {
         problems.push(SettingsProblem::TooMany {
             what: "recognisers",
             max: RECOGNISERS_MAX.default,
         });
     }
-    if draft.recognisers.is_empty() {
+    if empty {
         problems.push(SettingsProblem::Missing {
             what: "a recogniser",
         });
@@ -292,5 +298,51 @@ impl Encode for Settings {
         out.bool(self.live_words);
         out.bool(self.placement);
         self.low_confidence.encode(out);
+    }
+}
+
+impl Decode for Settings {
+    /// Reads settings and checks them again, as `Settings::check` would: a journal may be
+    /// damaged, and checked settings are the only kind there is.
+    fn decode(input: &mut Decoder<'_>) -> Result<Settings, DecodeError> {
+        let at = input.position();
+        let settings = Settings {
+            sample_rate: SampleRate::decode(input)?,
+            keeps_sound: input.bool()?,
+            language: input.text()?,
+            languages: input.list_with(Language::decoded)?,
+            recognisers: input.list_with(Recogniser::decoded)?,
+            layout: Layout::decoded(input)?,
+            limits: Limits::decoded(input)?,
+            second_hearing: input.bool()?,
+            live_words: input.bool()?,
+            placement: input.bool()?,
+            low_confidence: Permille::decode(input)?,
+        };
+        if settings.recheck().is_empty() {
+            Ok(settings)
+        } else {
+            Err(DecodeError::BadSettings { at })
+        }
+    }
+}
+
+impl Settings {
+    /// Every problem the check finds in settings read back from bytes.
+    fn recheck(&self) -> Vec<SettingsProblem> {
+        let mut problems = Vec::new();
+        check_counts(self.languages.len(), self.recognisers.len(), &mut problems);
+        let rate = u64::from(self.sample_rate.0);
+        let _rate = sample_rate(rate, &mut problems);
+        for language in &self.languages {
+            language.recheck(&mut problems);
+        }
+        for recogniser in &self.recognisers {
+            recogniser.recheck(&mut problems);
+        }
+        self.layout.recheck(&mut problems);
+        self.limits.recheck(&mut problems);
+        self.check_references(&mut problems);
+        problems
     }
 }

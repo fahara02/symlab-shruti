@@ -1,5 +1,6 @@
 //! Limits of one dictation: raw as the host writes them, checked as a dictation uses them.
 
+use crate::encoding::reader::{DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{self as default, Bound};
 use crate::model::problem::SettingsProblem;
@@ -177,5 +178,42 @@ impl Encode for Limits {
         for (_, value) in bounded_values(&self.values) {
             out.u64(value);
         }
+    }
+}
+
+impl Limits {
+    /// Reads limits as `encode` wrote them, in the order of `bounded_values`, without checking
+    /// them: see `recheck`.
+    pub(crate) fn decoded(input: &mut Decoder<'_>) -> Result<Limits, DecodeError> {
+        let values = LimitsDraft {
+            kept_sound_ms_max: input.u64()?,
+            part_ms_max: input.u64()?,
+            part_budget_ms: input.u64()?,
+            part_wait_ms: input.u64()?,
+            live_first_ms: input.u64()?,
+            live_every_ms: input.u64()?,
+            live_budget_ms: input.u64()?,
+            place_budget_ms: input.u64()?,
+            open_parts_max: input.u64()?,
+            parallel_hearings_max: input.u64()?,
+            parts_max: input.u64()?,
+            answer_chars_max: input.u64()?,
+            words_per_second_max: input.u64()?,
+            words_extra_max: input.u64()?,
+            part_words_max: input.u64()?,
+            repeats_max: input.u64()?,
+            items_max: input.u64()?,
+            item_spans_max: input.u64()?,
+            questions_max: input.u64()?,
+            events_max: input.u64()?,
+            part_gaps_max: input.u64()?,
+            sound_block_ms: input.u64()?,
+        };
+        Ok(Limits { values })
+    }
+
+    /// Runs the check again on limits read back from bytes.
+    pub(crate) fn recheck(&self, problems: &mut Vec<SettingsProblem>) {
+        let _same = Limits::check(&self.values, problems);
     }
 }

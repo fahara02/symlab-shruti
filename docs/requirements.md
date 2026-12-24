@@ -111,6 +111,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-SAME-002 | The encoding is canonical and starts with its version. |
 | REQ-SAME-003 | Rebuilding from the events gives the same durable state as the live run, at every step. |
 | REQ-SAME-004 | Fixed seeds give fixed digests, the same on Linux and Windows. |
+| REQ-SAME-005 | The journal's bytes decode back to the same events, strictly: a truncated, damaged or non-canonical journal is a typed error, never a panic or a different journal. |
 
 ## Fixed when it compiles
 | Id | Requirement |
@@ -148,3 +149,40 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-PLACE-002 | A model's value becomes spans of heard words, found whole and in spoken order; a value not heard is dropped and counted, never written; words no value took are shown as not placed. |
 | REQ-PLACE-003 | A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once. |
 | REQ-PLACE-004 | The core takes every proposal of the rule placer: no refusal and no word left out. |
+
+# Requirements of shruti-server
+
+The hub and its sessions, before any transport. Every transport runs the contract suite
+(`shruti_server::contract`), so these hold for gRPC, WebSocket, server-sent events and HTTP alike.
+
+| Id | Requirement |
+|---|---|
+| REQ-SERVER-001 | Nobody gets in by default: a hub without an authorisation hook refuses every open and attach. |
+| REQ-SERVER-002 | The role is checked for every message: a speaker may send every command, an editor only the person's commands (language, focus, undo, answer, edited), a viewer none. A message outside the role is answered "not allowed", changes nothing, and the session goes on. |
+| REQ-SERVER-003 | The host's hook is asked for every open, attach and message; a right withdrawn (by the hook at the next message, or by a revoke call) ends the session with the reason "revoked". |
+| REQ-SERVER-004 | One speaker at a time per dictation: a second speaker is refused with "speaker present"; when the host allows takeover, the first speaker's session ends with "replaced". |
+| REQ-SERVER-005 | The commands of every session go into the one dictation one step at a time, unchanged and in the order they arrive; a command sent twice counts once, as the core says. |
+| REQ-SERVER-006 | Every session of a dictation gets every event once, in the order of its numbers, and the live words, notes and failures of each step; only the sender gets the answer to its message. |
+| REQ-SERVER-007 | A client that attaches after event `n` gets exactly the events after `n`. When they are more than the hub sends one by one, or `n` is beyond the last event, it gets a snapshot of the board with the number of the last event instead, never a silent gap. An unknown or expired dictation is refused as gone. |
+| REQ-SERVER-008 | The events of a step are written to the journal before any client sees them; when the journal fails, nothing of that step is shown, the dictation ends with the reason "journal failed", and its journal is deleted. |
+| REQ-SERVER-009 | A new hub on the same journal rebuilds every dictation that has not expired; a client attaches to it again, and its speaker is told the part and offset to send sound again from. |
+| REQ-SERVER-010 | A dictation with no session for `resume_seconds` is ended and its journal deleted. On start, expired journals and journals that cannot be read or rebuilt are deleted before anything is rebuilt, and listed. |
+| REQ-SERVER-011 | The hub's totals (dictations, sound room reserved by all dictations, sessions per dictation) and settings are held to their limits with typed refusals; the room of a dictation that ended is free again. |
+| REQ-SERVER-012 | Each session has a bounded queue; a full one ends that session with "too slow", after what it held, and the dictation and the other sessions go on without waiting. |
+| REQ-SERVER-013 | Dictation ids come from an injected source (random by default, counting in tests); an id from outside holds only letters, digits, `-` and `_`, at most 64, and never a path. |
+| REQ-SERVER-014 | The journal holds events only, never sound; heard words and the caller's name never appear in the `Debug` form of messages, sessions or callers. |
+| REQ-SERVER-015 | The file journal syncs every record to disk before the step is shown, drops a last record cut short by a crash, refuses a damaged one, and deletes the file with its dictation. |
+| REQ-SERVER-016 | The hub in process keeps the transport contract suite. |
+
+# Requirements of shruti-hear
+
+## The HTTP recogniser (feature `http`)
+| Id | Requirement |
+|---|---|
+| REQ-HTTP-001 | The HTTP recogniser sends `POST {address}/v1/audio/transcriptions` with the clip as a 16-bit mono WAV at the clip's rate, the model, the language always named (its code without region), the word list as a prompt of whole words within a character cap, `response_format=verbose_json` and, when asked, `timestamp_granularities[]=word`; a server that refuses `verbose_json` is asked again for `json` within the same budget, and for `json` from then on. |
+| REQ-HTTP-002 | The request's budget is a hard deadline: connecting, sending and reading end by it, and a server too slow is answered `TimedOut` within the budget and the contract's slack. |
+| REQ-HTTP-003 | An empty clip is refused before anything is sent. A refusal of the request (4xx) is `Refused`; a server out of reach (connection refused, 5xx, a key or address not taken, 429) is `Unavailable`; an answer that is not JSON, has no text or passes the bounded read is `Broken`. |
+| REQ-HTTP-004 | Word times the server gives in seconds become `WordTime` in milliseconds; the driver passes them on only when they fit the text (one per word, in order, inside the clip), and otherwise answers the text alone. |
+| REQ-HTTP-005 | With a dictation id set by the host, each hearing sends `Idempotency-Key: <dictation id>-<request key>` from the wish's `request_key`; without one, no such header. |
+| REQ-HTTP-006 | No key, sound, word or heard text appears in the `Debug` form or the errors of the recogniser and its settings; keys are a type whose `Debug` is redacted; the library reads no key from the environment; plain `http://` goes to this computer only, unless the host allows it. |
+| REQ-HTTP-007 | The HTTP recogniser keeps the recogniser contract (`contract::check`) against a fake server. |

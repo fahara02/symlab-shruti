@@ -239,7 +239,7 @@ From TigerBeetle's TigerStyle. Taken:
 - Options are passed explicitly at the call, not left to a library's default.
 - Lines of at most 100 columns. Comments say why, not only what.
 - Simulation with a seed as the main proof, faults included.
-- No technical debt: what is known to be wrong is put right before the next step, or stands in `KNOWN_ISSUES.md`.
+- No technical debt: what is known to be wrong is put right before the next step, or filed as a GitHub issue.
 
 #### Not taken from TigerStyle
 
@@ -277,11 +277,11 @@ goes for a NASA rule that only makes sense in C.
 - One author per commit. No co-author lines.
 - Small steps, each one tested: `cargo xtask check` passes before every commit.
 - Give every change in behaviour a test. Attacks on a guarantee go in `crates/shruti-core/tests/guarantees/`.
-- Add user-visible changes to `CHANGELOG.md`, and known faults you do not fix now to `KNOWN_ISSUES.md`.
+- Add user-visible changes to `CHANGELOG.md`, and file known faults you do not fix now as GitHub issues.
 
 ## Release checklist
 
-1. Update the version and `CHANGELOG.md`; check `KNOWN_ISSUES.md`.
+1. Update the version and `CHANGELOG.md`; check the open issues.
 2. Run `cargo xtask check`, `cargo xtask same` and the simulator with more seeds (`SHRUTI_SEEDS=100000`).
 3. Run mutation testing on `shruti-core` and note the survivors.
 4. Tag the release (`vX.Y.Z`).

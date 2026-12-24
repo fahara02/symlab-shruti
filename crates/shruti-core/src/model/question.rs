@@ -3,6 +3,7 @@
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{PartNo, QuestionId};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::words::WordRange;
 
@@ -51,6 +52,17 @@ impl Encode for QuestionKind {
     }
 }
 
+impl Decode for QuestionKind {
+    fn decode(input: &mut Decoder<'_>) -> Result<QuestionKind, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Ok(QuestionKind::HeardDifferently),
+            2 => Ok(QuestionKind::HeardOnce),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for Question {
     fn encode(&self, out: &mut Encoder) {
         self.id.encode(out);
@@ -58,6 +70,18 @@ impl Encode for Question {
         self.part.encode(out);
         self.words.encode(out);
         out.list(&self.options);
+    }
+}
+
+impl Decode for Question {
+    fn decode(input: &mut Decoder<'_>) -> Result<Question, DecodeError> {
+        Ok(Question {
+            id: QuestionId::decode(input)?,
+            kind: QuestionKind::decode(input)?,
+            part: PartNo::decode(input)?,
+            words: WordRange::decode(input)?,
+            options: input.list()?,
+        })
     }
 }
 
@@ -73,6 +97,18 @@ impl Encode for Reply {
                 text.encode(out);
             }
             Reply::Dismiss => out.tag(3),
+        }
+    }
+}
+
+impl Decode for Reply {
+    fn decode(input: &mut Decoder<'_>) -> Result<Reply, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => input.narrow().map(Reply::Choose),
+            2 => Spoken::decode(input).map(Reply::Typed),
+            3 => Ok(Reply::Dismiss),
+            _ => Err(DecodeError::BadTag { at }),
         }
     }
 }

@@ -117,7 +117,7 @@ passes a memory limit, or shows heard text or sound where it should not be.
 
 ### Known issues
 
-Known limits of each version, with a way around, are in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md). Changes are in
+What Shruti cannot do is in the README, under "What it cannot do". Changes are in
 [CHANGELOG.md](../CHANGELOG.md).
 
 ### Contribute

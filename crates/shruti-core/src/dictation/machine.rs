@@ -127,8 +127,23 @@ impl Dictation {
     }
 
     /// Checks the word accounting after a step that changed the board.
+    ///
+    /// Only steps that change who holds words are counted: a new phrase only adds words, which
+    /// cannot break the accounting. So the check costs no more than the placement it follows,
+    /// and nothing at all for sound, cuts, ticks and phrases.
     fn check_after(&self, step: &Step) -> Option<InternalFault> {
-        if step.events.is_empty() {
+        let changes_holders = step.events.iter().any(|event| {
+            matches!(
+                event.kind,
+                EventKind::Placed(_)
+                    | EventKind::Undone { .. }
+                    | EventKind::Edited { .. }
+                    | EventKind::Answered { .. }
+                    | EventKind::Asked(_)
+                    | EventKind::Rebuilt { .. }
+            )
+        });
+        if !changes_holders {
             return None;
         }
         tally(&self.durable.board).err()

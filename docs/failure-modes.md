@@ -103,7 +103,7 @@ The host keeps every event a step returns. After a crash it calls `Dictation::re
 | Crash, client keeps its sound | Committed parts stay committed and are never heard again. Sound not yet committed was lost with the process | `EventKind::Rebuilt { epoch }` and `Note::SendAgainFrom { part, offset }` | Send the sound again from that part and offset, with the same part numbers |
 | Crash, client keeps no sound | As above, but the lost sound cannot come back | The same `Note::SendAgainFrom`; parts whose sound does not come are reported as `EventKind::Missing`, or with gaps | Go on with the next part, or stop; show the missing ranges |
 | Answer to a wish made before the crash | Never taken: wish ids carry the rebuild's number | `Answer::Ignored(Ignored::UnknownWish)` | Answer the new wishes the rebuild makes |
-| A cloud request that left before the crash | It may be made, and billed, again | A new `Wish::Hear` for the same part | See `KNOWN_ISSUES.md` |
+| A cloud request that left before the crash | It may be made again; the text still counts once | A new `Wish::Hear` for the same part, with the same `request_key` | Send the key to a provider that takes one, so the repeat is not billed (`HttpRecogniser` sends it as `Idempotency-Key`) |
 | Events damaged or out of order | No dictation is rebuilt | `Dictation::rebuild` returns `Err(InternalFault)` | Keep events as the steps gave them; report the rule |
 | Events lost after the last journal write | The dictation is rebuilt as it was at that write | Fewer events than the client saw | Write events before answering the client |
 

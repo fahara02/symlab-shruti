@@ -1,0 +1,662 @@
+// The wire protocol of a Symlab Shruti hub: one bidirectional stream per session, and a call that
+// describes the hub. The same messages, as JSON, are used over WebSocket, server-sent events and
+// HTTP (docs/protocol.md). The Rust values are in crates/shruti-server/src/message.rs.
+//
+// Units: moments and durations in milliseconds, sound in samples, confidence in thousandths.
+// Text is the text heard or typed; it is private and must not be logged.
+
+syntax = "proto3";
+
+package shruti.v1;
+
+// The hub.
+service Hub {
+  // What a client needs to know before it opens a dictation.
+  rpc Describe(DescribeRequest) returns (Description);
+  // One session. The client's first message is a Hello; the hub answers with a Welcome (or a
+  // Refusal, and ends the stream). Then the client sends ClientMessages and the hub sends
+  // ServerMessages until either ends the stream; the hub's last message is Closed.
+  rpc Session(stream ClientEnvelope) returns (stream ServerEnvelope);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Describe
+// ---------------------------------------------------------------------------------------------
+
+message DescribeRequest {}
+
+message Description {
+  repeated ProfileDescription profiles = 1;
+  // How long a dictation waits for a client that lost its connection; 0: it does not.
+  uint64 resume_seconds = 2;
+  // Messages a session's queue holds before the session is closed as too slow.
+  uint64 queue_messages_max = 3;
+  CuttingHints cutting = 4;
+}
+
+message ProfileDescription {
+  string name = 1;
+  repeated string languages = 2;
+  string language = 3; // the language a dictation starts in
+  uint32 sample_rate_hz = 4; // mono signed 16-bit sound
+  uint64 part_ms_max = 5; // the engine cuts a part this long
+  bool keeps_sound = 6; // the client keeps its sound and sends it again when asked
+}
+
+// Where a client should cut its sound into parts.
+message CuttingHints {
+  uint64 pause_ms = 1; // silence that ends a part
+  uint64 part_ms_min = 2; // shorter parts are better joined to the next
+  uint64 part_ms_soft_max = 3; // cut at the next short pause after this long
+}
+
+// ---------------------------------------------------------------------------------------------
+// Client to hub
+// ---------------------------------------------------------------------------------------------
+
+message ClientEnvelope {
+  oneof message {
+    Hello hello = 1;
+    ClientMessage command = 2;
+  }
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0; // refused
+  ROLE_SPEAKER = 1; // sends sound and every other command; one at a time per dictation
+  ROLE_EDITOR = 2; // sends language, focus, undo, answer and edited
+  ROLE_VIEWER = 3; // only reads
+}
+
+message Hello {
+  oneof kind {
+    Open open = 1;
+    Attach attach = 2;
+  }
+}
+
+// Opens a new dictation from one of the hub's profiles.
+message Open {
+  string profile = 1;
+  Role role = 2;
+}
+
+// Attaches to a dictation that exists, after the events the client has.
+message Attach {
+  string dictation_id = 1; // 1 to 64 of A-Z a-z 0-9 - _
+  Role role = 2;
+  uint64 received_seq = 3; // the last event the client has; 0: none
+}
+
+message ClientMessage {
+  // A number the client chooses; the answer carries it back.
+  uint64 ask = 1;
+  oneof command {
+    Sound sound = 2;
+    Cut cut = 3;
+    Discard discard = 4;
+    Pause pause = 5;
+    Unpause unpause = 6;
+    Language language = 7;
+    Focus focus = 8;
+    Undo undo = 9;
+    AnswerQuestion answer = 10;
+    Edited edited = 11;
+    Stop stop = 12;
+  }
+}
+
+// Sound of a part. Parts are numbered by the client from 0.
+message Sound {
+  uint32 part = 1;
+  uint64 part_start = 2; // the part's first sample on the dictation's clock
+  uint64 offset = 3; // this frame's first sample in the part
+  bytes pcm = 4; // mono signed 16-bit little-endian samples, a whole number of them
+}
+
+// The part is complete with this many samples.
+message Cut {
+  uint32 part = 1;
+  uint64 part_start = 2;
+  uint64 length = 3;
+}
+
+// The part was no speech.
+message Discard {
+  uint32 part = 1;
+}
+
+message Pause {}
+
+message Unpause {}
+
+// Parts not yet seen are heard in this language.
+message Language {
+  string code = 1;
+}
+
+// The person's cursor.
+message Focus {
+  optional string field = 1; // unset: no cursor
+  uint32 row = 2; // from 1 in a group's field; 0 otherwise
+  bool only = 3; // everything goes here until the focus changes
+}
+
+// Takes a phrase out.
+message Undo {
+  optional uint32 part = 1; // unset: the last one
+}
+
+// The person's reply to a question.
+message AnswerQuestion {
+  uint32 question = 1;
+  Reply reply = 2;
+}
+
+message Reply {
+  oneof kind {
+    uint32 choose = 1; // an option; 0 keeps the words as first heard
+    string typed = 2; // text the person typed: theirs from now on
+    Dismiss dismiss = 3;
+  }
+}
+
+message Dismiss {}
+
+// The person changed these items: they are the person's from now on.
+message Edited {
+  repeated uint64 items = 1;
+}
+
+// The dictation ends once the parts before next_part are done.
+message Stop {
+  uint32 next_part = 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hub to client
+// ---------------------------------------------------------------------------------------------
+
+message ServerEnvelope {
+  oneof message {
+    Welcome welcome = 1;
+    Event event = 2;
+    Snapshot snapshot = 3;
+    CommandAnswer answer = 4;
+    NotAllowed not_allowed = 5;
+    LiveWords live = 6;
+    Note note = 7;
+    Failure failure = 8;
+    Closed closed = 9;
+    Refusal refusal = 10;
+  }
+}
+
+// The first message of a session.
+message Welcome {
+  string dictation_id = 1;
+  Role role = 2;
+  uint64 latest_seq = 3; // the dictation's last event now
+}
+
+// Why a session was not begun. The stream ends after it.
+message Refusal {
+  RefusalKind kind = 1;
+  string limit = 2; // for REFUSAL_KIND_OVER_LIMIT
+}
+
+enum RefusalKind {
+  REFUSAL_KIND_UNSPECIFIED = 0;
+  REFUSAL_KIND_NOT_ALLOWED = 1;
+  REFUSAL_KIND_UNKNOWN_PROFILE = 2;
+  REFUSAL_KIND_GONE = 3; // never existed, ended or expired: start a new dictation
+  REFUSAL_KIND_SPEAKER_PRESENT = 4;
+  REFUSAL_KIND_OVER_LIMIT = 5;
+  REFUSAL_KIND_NO_ID = 6;
+  REFUSAL_KIND_JOURNAL_FAILED = 7;
+}
+
+// The last message of a session.
+message Closed {
+  CloseReason reason = 1;
+}
+
+enum CloseReason {
+  CLOSE_REASON_UNSPECIFIED = 0;
+  CLOSE_REASON_LEFT = 1;
+  CLOSE_REASON_TOO_SLOW = 2; // attach again from the last event you have
+  CLOSE_REASON_REPLACED = 3; // another speaker took over
+  CLOSE_REASON_REVOKED = 4;
+  CLOSE_REASON_EXPIRED = 5;
+  CLOSE_REASON_JOURNAL_FAILED = 6;
+}
+
+// The client asked for events the hub does not send one by one: start again from this board.
+message Snapshot {
+  repeated Item items = 1;
+  repeated Question questions = 2; // open ones
+  repeated ReadingWord reading = 3; // every live word, in spoken order
+  Focus focus = 4;
+  uint64 latest_seq = 5; // the last event the board holds
+}
+
+message ReadingWord {
+  Source source = 1;
+  uint32 word = 2;
+  string text = 3;
+}
+
+// The message `ask` is not allowed for the session's role; it changed nothing.
+message NotAllowed {
+  uint64 ask = 1;
+}
+
+// The core's answer to the client's message `ask`.
+message CommandAnswer {
+  uint64 ask = 1;
+  oneof kind {
+    Taken taken = 2;
+    AlreadyHad already_had = 3;
+    CommandRefused refused = 4;
+    Fault fault = 5;
+  }
+}
+
+message Taken {}
+
+message AlreadyHad {} // sent twice: counted once
+
+message CommandRefused {
+  RefusedKind kind = 1;
+  uint64 expected = 2; // REFUSED_KIND_GAP: send the part's sound again from this offset
+  string limit = 3; // REFUSED_KIND_OVER_LIMIT
+  string rule = 4; // REFUSED_KIND_CONFLICT
+}
+
+enum RefusedKind {
+  REFUSED_KIND_UNSPECIFIED = 0;
+  REFUSED_KIND_FINISHED = 1;
+  REFUSED_KIND_STOPPING = 2;
+  REFUSED_KIND_PAUSED = 3;
+  REFUSED_KIND_GAP = 4;
+  REFUSED_KIND_PAST_CUT = 5;
+  REFUSED_KIND_OVER_LIMIT = 6;
+  REFUSED_KIND_CONFLICT = 7;
+  REFUSED_KIND_UNKNOWN_PART = 8;
+  REFUSED_KIND_UNKNOWN_QUESTION = 9;
+  REFUSED_KIND_UNKNOWN_LANGUAGE = 10;
+  REFUSED_KIND_UNKNOWN_FIELD = 11;
+  REFUSED_KIND_NOTHING_TO_UNDO = 12;
+}
+
+// A rule of the engine's own broke; the dictation takes no more commands.
+message Fault {
+  string rule = 1;
+}
+
+// Live words of an open part. Not numbered, not sent again after a resume.
+message LiveWords {
+  uint32 part = 1;
+  string settled = 2; // two readings in a row agreed on these
+  string moving = 3; // these may still change
+}
+
+message Note {
+  oneof kind {
+    CutByEngine cut_by_engine = 1;
+    SendAgainFrom send_again_from = 2;
+  }
+}
+
+// The engine cut a part at this length: its limit was reached, or the dictation paused.
+message CutByEngine {
+  uint32 part = 1;
+  uint64 length = 2;
+}
+
+// Send this part's sound again from this offset, and every later part: the dictation was rebuilt.
+message SendAgainFrom {
+  uint32 part = 1;
+  uint64 offset = 2;
+}
+
+// A fault of the world met during a step; the step went on.
+message Failure {
+  oneof kind {
+    HearingFailed hearing_failed = 1;
+    AnswerRefused answer_refused = 2;
+    HearingTimedOut hearing_timed_out = 3;
+    LiveFailed live_failed = 4;
+    PlacementRefused placement_refused = 5;
+    PlacementFailed placement_failed = 6;
+    WordsNotCovered words_not_covered = 7;
+  }
+}
+
+enum WishFailed {
+  WISH_FAILED_UNSPECIFIED = 0;
+  WISH_FAILED_ERROR = 1;
+  WISH_FAILED_REFUSED = 2;
+  WISH_FAILED_UNAVAILABLE = 3;
+}
+
+message HearingFailed {
+  uint32 part = 1;
+  uint32 recogniser = 2; // its position in the settings
+  WishFailed why = 3;
+}
+
+enum AnswerFault {
+  ANSWER_FAULT_UNSPECIFIED = 0;
+  ANSWER_FAULT_TOO_LONG = 1;
+  ANSWER_FAULT_TOO_MANY_WORDS = 2;
+  ANSWER_FAULT_FOREIGN_SCRIPT = 3;
+  ANSWER_FAULT_CONTROL_CHARACTERS = 4;
+  ANSWER_FAULT_BAD_TIMES = 5;
+  ANSWER_FAULT_PHANTOM = 6;
+  ANSWER_FAULT_REPEATS = 7;
+}
+
+message AnswerRefused {
+  uint32 part = 1;
+  uint32 recogniser = 2;
+  AnswerFault why = 3;
+}
+
+message HearingTimedOut {
+  uint32 part = 1;
+  uint32 recogniser = 2;
+}
+
+message LiveFailed {
+  uint32 part = 1;
+}
+
+enum PlacementFault {
+  PLACEMENT_FAULT_UNSPECIFIED = 0;
+  PLACEMENT_FAULT_STALE = 1;
+  PLACEMENT_FAULT_UNKNOWN_FIELD = 2;
+  PLACEMENT_FAULT_BAD_ROW = 3;
+  PLACEMENT_FAULT_EMPTY_SPAN = 4;
+  PLACEMENT_FAULT_SPAN_OUT_OF_RANGE = 5;
+  PLACEMENT_FAULT_SOURCE_GONE = 6;
+  PLACEMENT_FAULT_WORD_TWICE = 7;
+  PLACEMENT_FAULT_SPLITS_DECISIVE = 8;
+  PLACEMENT_FAULT_PERSONS_WORDS = 9;
+  PLACEMENT_FAULT_UNKNOWN_ITEM = 10;
+  PLACEMENT_FAULT_PERSONS_ITEM = 11;
+  PLACEMENT_FAULT_KEPT_TWICE = 12;
+  PLACEMENT_FAULT_TOO_MANY = 13;
+  PLACEMENT_FAULT_FORM_OUTSIDE_ITEM = 14;
+  PLACEMENT_FAULT_RULE_DOES_NOT_APPLY = 15;
+}
+
+message PlacementRefused {
+  PlacementFault why = 1;
+}
+
+message PlacementFailed {
+  WishId wish = 1;
+}
+
+message WordsNotCovered {
+  uint64 count = 1;
+}
+
+message WishId {
+  uint32 epoch = 1;
+  uint64 number = 2;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events: numbered from 1 without holes. Every session gets every event once, in order.
+// ---------------------------------------------------------------------------------------------
+
+message Event {
+  uint64 seq = 1;
+  uint64 at_ms = 2; // the moment of the command that caused it
+  oneof kind {
+    Started started = 3;
+    Rebuilt rebuilt = 4;
+    Phrase phrase = 5;
+    NotHeard not_heard = 6;
+    Discarded discarded = 7;
+    Missing missing = 8;
+    LanguageSet language_set = 9;
+    Focus focus_set = 10;
+    Paused paused = 11;
+    Unpaused unpaused = 12;
+    Undone undone = 13;
+    EditedItems edited = 14;
+    Placement placed = 15;
+    Question asked = 16;
+    Answered answered = 17;
+    Stopping stopping = 18;
+    Finished finished = 19;
+    LeftNotPlaced left_not_placed = 20;
+    Spoken spoken = 21;
+  }
+}
+
+// The dictation started with these settings, as far as a client reads them.
+message Started {
+  uint32 sample_rate_hz = 1;
+  bool keeps_sound = 2;
+  string language = 3;
+  repeated RecogniserInfo recognisers = 4;
+  uint32 field_count = 5;
+  map<string, uint64> limits = 6; // by the core's names, such as "part_ms_max"
+  bool second_hearing = 7;
+  bool live_words = 8;
+  bool placement = 9;
+  uint32 low_confidence_permille = 10;
+}
+
+message RecogniserInfo {
+  string name = 1;
+  repeated string languages = 2; // empty: all
+  uint64 answer_budget_ms = 3;
+  bool fallback = 4;
+}
+
+// The dictation was rebuilt after a crash; wishes of earlier epochs are never taken.
+message Rebuilt {
+  uint32 epoch = 1;
+}
+
+// A part's final text, in the order spoken.
+message Phrase {
+  uint32 part = 1;
+  uint64 start = 2; // first sample on the dictation's clock
+  uint64 length = 3;
+  string text = 4;
+  string language = 5;
+  uint32 recogniser = 6;
+  optional uint32 confidence = 7; // thousandths
+  Doubt doubt = 8;
+  repeated Stretch gaps = 9; // sound that never arrived
+  repeated Stretch times = 10; // where each word was said; empty when not known
+}
+
+message Doubt {
+  bool provisional = 1; // written by a fallback recogniser
+  bool low_confidence = 2;
+  bool unchecked = 3; // the second hearing did not come
+  bool disputed = 4; // two hearings differ in a decisive word
+  bool unasked = 5; // disputed, but no question could be asked
+}
+
+// Samples from `from` up to, not including, `to`, on the dictation's clock.
+message Stretch {
+  uint64 from = 1;
+  uint64 to = 2;
+}
+
+enum NotHeardReason {
+  NOT_HEARD_REASON_UNSPECIFIED = 0;
+  NOT_HEARD_REASON_NO_RECOGNISER = 1;
+  NOT_HEARD_REASON_ALL_FAILED = 2;
+  NOT_HEARD_REASON_TOO_MANY_GAPS = 3;
+}
+
+message NotHeard {
+  uint32 part = 1;
+  uint64 start = 2;
+  uint64 length = 3;
+  NotHeardReason reason = 4;
+  repeated Stretch gaps = 5;
+}
+
+message Discarded {
+  uint32 part = 1;
+}
+
+// Parts `part` to `last` never arrived.
+message Missing {
+  uint32 part = 1;
+  uint32 last = 2;
+  uint64 from = 3;
+  optional uint64 to = 4; // unset when the end is not known
+}
+
+message LanguageSet {
+  uint32 from = 1; // the first part in the new language
+  string code = 2;
+}
+
+message Paused {}
+
+message Unpaused {}
+
+message Undone {
+  uint32 part = 1;
+  repeated uint64 kept = 2; // the person's items that keep its words
+}
+
+message EditedItems {
+  repeated uint64 items = 1;
+}
+
+// What changed on the page.
+message Placement {
+  uint64 revision = 1;
+  repeated Change changes = 2;
+}
+
+message Change {
+  oneof kind {
+    Item added = 1;
+    Item replaced = 2;
+    uint64 removed = 3; // an item's id
+  }
+}
+
+enum Owner {
+  OWNER_UNSPECIFIED = 0;
+  OWNER_ENGINE = 1;
+  OWNER_PERSON = 2;
+}
+
+enum Certainty {
+  CERTAINTY_UNSPECIFIED = 0;
+  CERTAINTY_CERTAIN = 1;
+  CERTAINTY_TO_CONFIRM = 2;
+}
+
+message Item {
+  uint64 id = 1;
+  Owner owner = 2;
+  Place place = 3;
+  Certainty certainty = 4;
+  repeated Span spans = 5; // the heard words it is made of; the engine builds its text from them
+  string text = 6;
+  repeated uint32 disputes = 7; // open questions about its words
+  repeated FormWritten forms = 8; // words written by a rule
+}
+
+message Place {
+  oneof kind {
+    FieldPlace field = 1;
+    NotPlaced not_placed = 2;
+  }
+}
+
+message FieldPlace {
+  string field = 1;
+  uint32 row = 2; // from 1 in a group's field; 0 otherwise
+}
+
+message NotPlaced {}
+
+message Span {
+  Source source = 1;
+  WordRange words = 2;
+}
+
+message Source {
+  oneof kind {
+    uint32 part = 1; // a phrase
+    uint32 amendment = 2; // text the person typed in answer to a question
+  }
+}
+
+// Words from `start` up to, not including, `end`.
+message WordRange {
+  uint32 start = 1;
+  uint32 end = 2;
+}
+
+enum Rule {
+  RULE_UNSPECIFIED = 0;
+  RULE_NUMBER = 1; // spoken numbers as digits
+  RULE_UNIT = 2; // a unit word as the language writes it
+}
+
+message FormWritten {
+  Rule rule = 1;
+  Span span = 2;
+  string written = 3;
+}
+
+enum QuestionKind {
+  QUESTION_KIND_UNSPECIFIED = 0;
+  QUESTION_KIND_HEARD_DIFFERENTLY = 1;
+  QUESTION_KIND_HEARD_ONCE = 2;
+}
+
+message Question {
+  uint32 id = 1;
+  QuestionKind kind = 2;
+  uint32 part = 3;
+  WordRange words = 4;
+  repeated string options = 5;
+}
+
+message Answered {
+  uint32 question = 1;
+  Reply reply = 2;
+}
+
+message Stopping {
+  uint32 next_part = 1;
+}
+
+message Finished {
+  uint32 phrases = 1;
+  uint64 revision = 2;
+}
+
+message LeftNotPlaced {
+  PlacementFault why = 1;
+}
+
+enum VoiceCommand {
+  VOICE_COMMAND_UNSPECIFIED = 0;
+  VOICE_COMMAND_UNDO_LAST = 1;
+}
+
+// A phrase was a spoken command; what it does follows in the same step.
+message Spoken {
+  uint32 part = 1;
+  VoiceCommand command = 2;
+}

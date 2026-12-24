@@ -3,6 +3,7 @@
 //! core computes the written form itself and keeps the link to the words heard (guarantee 8).
 
 use crate::base::spoken::Spoken;
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::words::Span;
 
@@ -53,6 +54,17 @@ impl Encode for Rule {
     }
 }
 
+impl Decode for Rule {
+    fn decode(input: &mut Decoder<'_>) -> Result<Rule, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Ok(Rule::Number),
+            2 => Ok(Rule::Unit),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for VoiceCommand {
     fn encode(&self, out: &mut Encoder) {
         out.tag(match self {
@@ -61,10 +73,33 @@ impl Encode for VoiceCommand {
     }
 }
 
+impl Decode for VoiceCommand {
+    fn decode(input: &mut Decoder<'_>) -> Result<VoiceCommand, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Ok(VoiceCommand::UndoLast),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for Form {
     fn encode(&self, out: &mut Encoder) {
         self.rule.encode(out);
         self.span.encode(out);
         self.written.encode(out);
+    }
+}
+
+impl Decode for Form {
+    fn decode(input: &mut Decoder<'_>) -> Result<Form, DecodeError> {
+        let rule = Rule::decode(input)?;
+        let span = Span::decode(input)?;
+        let written = Spoken::decode(input)?;
+        Ok(Form {
+            rule,
+            span,
+            written,
+        })
     }
 }

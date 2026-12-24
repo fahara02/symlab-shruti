@@ -2,6 +2,7 @@
 //! white space; spans count words, so a span always starts and ends on a word's edge.
 
 use crate::base::units::{AmendmentNo, PartNo};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 
 /// Where heard words come from: a committed part, or an amendment that replaced some of them.
@@ -78,6 +79,17 @@ impl Encode for Source {
     }
 }
 
+impl Decode for Source {
+    fn decode(input: &mut Decoder<'_>) -> Result<Source, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => PartNo::decode(input).map(Source::Part),
+            2 => AmendmentNo::decode(input).map(Source::Amendment),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
 impl Encode for WordRange {
     fn encode(&self, out: &mut Encoder) {
         out.u64(u64::from(self.start));
@@ -85,9 +97,25 @@ impl Encode for WordRange {
     }
 }
 
+impl Decode for WordRange {
+    fn decode(input: &mut Decoder<'_>) -> Result<WordRange, DecodeError> {
+        let start = input.narrow()?;
+        let end = input.narrow()?;
+        Ok(WordRange { start, end })
+    }
+}
+
 impl Encode for Span {
     fn encode(&self, out: &mut Encoder) {
         self.source.encode(out);
         self.words.encode(out);
+    }
+}
+
+impl Decode for Span {
+    fn decode(input: &mut Decoder<'_>) -> Result<Span, DecodeError> {
+        let source = Source::decode(input)?;
+        let words = WordRange::decode(input)?;
+        Ok(Span { source, words })
     }
 }

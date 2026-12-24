@@ -2,6 +2,7 @@
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{PartNo, Permille, RecogniserNo, SampleOffset, Samples};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 
 /// Samples `from` up to, not including, `to`, that never arrived.
@@ -126,10 +127,26 @@ impl Encode for Gap {
     }
 }
 
+impl Decode for Gap {
+    fn decode(input: &mut Decoder<'_>) -> Result<Gap, DecodeError> {
+        let from = SampleOffset::decode(input)?;
+        let to = SampleOffset::decode(input)?;
+        Ok(Gap { from, to })
+    }
+}
+
 impl Encode for Stretch {
     fn encode(&self, out: &mut Encoder) {
         self.from.encode(out);
         self.to.encode(out);
+    }
+}
+
+impl Decode for Stretch {
+    fn decode(input: &mut Decoder<'_>) -> Result<Stretch, DecodeError> {
+        let from = SampleOffset::decode(input)?;
+        let to = SampleOffset::decode(input)?;
+        Ok(Stretch { from, to })
     }
 }
 
@@ -140,6 +157,18 @@ impl Encode for Doubt {
         out.bool(self.unchecked);
         out.bool(self.disputed);
         out.bool(self.unasked);
+    }
+}
+
+impl Decode for Doubt {
+    fn decode(input: &mut Decoder<'_>) -> Result<Doubt, DecodeError> {
+        Ok(Doubt {
+            provisional: input.bool()?,
+            low_confidence: input.bool()?,
+            unchecked: input.bool()?,
+            disputed: input.bool()?,
+            unasked: input.bool()?,
+        })
     }
 }
 
@@ -158,6 +187,23 @@ impl Encode for Phrase {
     }
 }
 
+impl Decode for Phrase {
+    fn decode(input: &mut Decoder<'_>) -> Result<Phrase, DecodeError> {
+        Ok(Phrase {
+            part: PartNo::decode(input)?,
+            start: SampleOffset::decode(input)?,
+            length: Samples::decode(input)?,
+            text: Spoken::decode(input)?,
+            language: input.text()?,
+            recogniser: RecogniserNo::decode(input)?,
+            confidence: input.option()?,
+            doubt: Doubt::decode(input)?,
+            gaps: input.list()?,
+            times: input.list()?,
+        })
+    }
+}
+
 impl Encode for NotHeardReason {
     fn encode(&self, out: &mut Encoder) {
         out.tag(match self {
@@ -165,6 +211,18 @@ impl Encode for NotHeardReason {
             NotHeardReason::AllFailed => 2,
             NotHeardReason::TooManyGaps => 4,
         });
+    }
+}
+
+impl Decode for NotHeardReason {
+    fn decode(input: &mut Decoder<'_>) -> Result<NotHeardReason, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            1 => Ok(NotHeardReason::NoRecogniser),
+            2 => Ok(NotHeardReason::AllFailed),
+            4 => Ok(NotHeardReason::TooManyGaps),
+            _ => Err(DecodeError::BadTag { at }),
+        }
     }
 }
 
@@ -178,11 +236,34 @@ impl Encode for NotHeard {
     }
 }
 
+impl Decode for NotHeard {
+    fn decode(input: &mut Decoder<'_>) -> Result<NotHeard, DecodeError> {
+        Ok(NotHeard {
+            part: PartNo::decode(input)?,
+            start: SampleOffset::decode(input)?,
+            length: Samples::decode(input)?,
+            reason: NotHeardReason::decode(input)?,
+            gaps: input.list()?,
+        })
+    }
+}
+
 impl Encode for Missing {
     fn encode(&self, out: &mut Encoder) {
         self.part.encode(out);
         self.last.encode(out);
         self.from.encode(out);
         out.option(self.to.as_ref());
+    }
+}
+
+impl Decode for Missing {
+    fn decode(input: &mut Decoder<'_>) -> Result<Missing, DecodeError> {
+        Ok(Missing {
+            part: PartNo::decode(input)?,
+            last: PartNo::decode(input)?,
+            from: SampleOffset::decode(input)?,
+            to: input.option()?,
+        })
     }
 }

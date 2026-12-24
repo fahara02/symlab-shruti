@@ -1,5 +1,6 @@
 //! Writing systems, to tell an answer in a foreign script from one in the language's own.
 
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 
 /// A writing system. Letters outside every listed script count as `Other`.
@@ -71,6 +72,29 @@ impl Encode for Script {
         out.tag(self.tag());
     }
 }
+
+impl Decode for Script {
+    fn decode(input: &mut Decoder<'_>) -> Result<Script, DecodeError> {
+        let at = input.position();
+        let tag = input.tag()?;
+        SCRIPTS
+            .into_iter()
+            .find(|script| script.tag() == tag)
+            .ok_or(DecodeError::BadTag { at })
+    }
+}
+
+/// Every script, so that a tag can be read back.
+const SCRIPTS: [Script; 8] = [
+    Script::Latin,
+    Script::Bengali,
+    Script::Devanagari,
+    Script::Arabic,
+    Script::Cyrillic,
+    Script::Greek,
+    Script::Han,
+    Script::Other,
+];
 
 #[cfg(test)]
 mod tests {

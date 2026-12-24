@@ -229,7 +229,12 @@ impl World {
     }
 
     /// Runs until the queue is empty; checks that the dictation finished and every part ended.
-    pub fn run(mut self) -> Outcome {
+    pub fn run(self) -> Outcome {
+        self.run_keeping().0
+    }
+
+    /// Runs as `run` does, and gives back the finished dictation too.
+    pub fn run_keeping(mut self) -> (Outcome, Dictation) {
         let mut guard = 0;
         while let Some(((when, _), delivery)) = self.queue.pop_first() {
             guard += 1;
@@ -265,13 +270,14 @@ impl World {
             .iter()
             .filter(|(_, kind)| *kind == "phrase")
             .count() as u32;
-        Outcome {
+        let outcome = Outcome {
             digest: self.dictation.encoded().digest(),
             steps: self.observer.steps,
             phrases,
             parts: self.parts.len() as u32,
             seen: self.observer.seen.clone(),
-        }
+        };
+        (outcome, self.dictation)
     }
 
     /// Delivers a command and reacts to what it caused.

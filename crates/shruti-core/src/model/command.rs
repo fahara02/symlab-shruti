@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::base::units::{ItemId, PartNo, QuestionId, SampleOffset, Samples, WishId};
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::answer::WishAnswer;
 use crate::model::layout::FieldId;
@@ -113,5 +114,14 @@ impl Encode for Focus {
         out.option(self.field.as_ref());
         out.u64(u64::from(self.row));
         out.bool(self.only);
+    }
+}
+
+impl Decode for Focus {
+    fn decode(input: &mut Decoder<'_>) -> Result<Focus, DecodeError> {
+        let field = input.option()?;
+        let row = input.narrow()?;
+        let only = input.bool()?;
+        Ok(Focus { field, row, only })
     }
 }

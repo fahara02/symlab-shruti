@@ -1,0 +1,239 @@
+//! The messages of a session, both ways, as Rust values. Every transport (gRPC, WebSocket,
+//! server-sent events with HTTP, plain HTTP) carries these same messages; `proto/shruti/v1` and
+//! `docs/protocol.md` give their forms on the wire.
+
+use shruti_core::{
+    Answer, Board, Command, Event, Failure, Focus, Frame, ItemId, LiveWords, Note, PartNo,
+    QuestionId, Reply, SampleOffset, Samples, Seq,
+};
+
+use crate::id::DictationId;
+use crate::role::Role;
+
+/// A command a client may send. The hub sends ticks and the answers to wishes itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClientCommand {
+    /// Sound of a part.
+    Sound(Frame),
+    /// The part is complete with this many samples.
+    Cut {
+        /// The part.
+        part: PartNo,
+        /// The part's first sample on the dictation's clock.
+        part_start: SampleOffset,
+        /// Its length.
+        length: Samples,
+    },
+    /// The part was no speech.
+    Discard {
+        /// The part.
+        part: PartNo,
+    },
+    /// Sound is refused until unpause.
+    Pause,
+    /// Sound is taken again.
+    Unpause,
+    /// Parts not yet seen are heard in this language.
+    Language {
+        /// The language's code.
+        code: String,
+    },
+    /// The person's cursor moved.
+    Focus(Focus),
+    /// Takes a phrase out; `None`: the last one.
+    Undo {
+        /// The phrase's part.
+        part: Option<PartNo>,
+    },
+    /// The person's reply to a question.
+    Answer {
+        /// The question.
+        question: QuestionId,
+        /// The reply.
+        reply: Reply,
+    },
+    /// The person changed these items.
+    Edited {
+        /// The items.
+        items: Vec<ItemId>,
+    },
+    /// The dictation ends once the parts before `next_part` are done.
+    Stop {
+        /// The number after the last part the client sent.
+        next_part: PartNo,
+    },
+}
+
+impl ClientCommand {
+    /// True for the person's commands, which an editor may send: language, focus, undo, answer
+    /// and edited. Sound, cut, discard, pause, unpause and stop belong to the speaker.
+    #[must_use]
+    pub const fn is_persons(&self) -> bool {
+        match self {
+            ClientCommand::Language { .. }
+            | ClientCommand::Focus(_)
+            | ClientCommand::Undo { .. }
+            | ClientCommand::Answer { .. }
+            | ClientCommand::Edited { .. } => true,
+            ClientCommand::Sound(_)
+            | ClientCommand::Cut { .. }
+            | ClientCommand::Discard { .. }
+            | ClientCommand::Pause
+            | ClientCommand::Unpause
+            | ClientCommand::Stop { .. } => false,
+        }
+    }
+
+    /// The core's command, unchanged.
+    #[must_use]
+    pub fn into_command(self) -> Command {
+        match self {
+            ClientCommand::Sound(frame) => Command::Sound(frame),
+            ClientCommand::Cut {
+                part,
+                part_start,
+                length,
+            } => Command::Cut {
+                part,
+                part_start,
+                length,
+            },
+            ClientCommand::Discard { part } => Command::Discard { part },
+            ClientCommand::Pause => Command::Pause,
+            ClientCommand::Unpause => Command::Unpause,
+            ClientCommand::Language { code } => Command::Language { code },
+            ClientCommand::Focus(focus) => Command::Focus(focus),
+            ClientCommand::Undo { part } => Command::Undo { part },
+            ClientCommand::Answer { question, reply } => Command::Answer { question, reply },
+            ClientCommand::Edited { items } => Command::Edited { items },
+            ClientCommand::Stop { next_part } => Command::Stop { next_part },
+        }
+    }
+}
+
+/// One message from a client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientMessage {
+    /// A number the client chooses; the answer to this message carries it back.
+    pub ask: u64,
+    /// The command.
+    pub command: ClientCommand,
+}
+
+/// How a client begins a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hello {
+    /// Open a new dictation from one of the host's profiles, attached with this role.
+    Open {
+        /// The profile's name.
+        profile: String,
+        /// The role.
+        role: Role,
+    },
+    /// Attach to a dictation that exists, after the events the client already has.
+    Attach {
+        /// The dictation.
+        dictation: DictationId,
+        /// The role.
+        role: Role,
+        /// The last event the client has; `Seq(0)`: none.
+        received: Seq,
+    },
+}
+
+/// One message to a client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerMessage {
+    /// The first message of a session.
+    Welcome {
+        /// The dictation.
+        dictation: DictationId,
+        /// The session's role.
+        role: Role,
+        /// The number of the dictation's last event now.
+        latest: Seq,
+    },
+    /// A numbered event. Every session gets every event of its dictation once, in order.
+    Event(Event),
+    /// The client asked for events the hub no longer sends one by one: start again from this
+    /// board; the events after `latest` follow as usual.
+    Snapshot {
+        /// Items, questions and words as they stand.
+        board: Box<Board>,
+        /// The number of the last event the board holds.
+        latest: Seq,
+    },
+    /// The core's answer to the client's message `ask`. Only the sender gets it.
+    Answer {
+        /// The message's number.
+        ask: u64,
+        /// The answer.
+        answer: Answer,
+    },
+    /// The message `ask` is not allowed for the session's role; it changed nothing.
+    NotAllowed {
+        /// The message's number.
+        ask: u64,
+    },
+    /// Live words of an open part. Not numbered and not sent again after a resume.
+    Live(LiveWords),
+    /// Something the client should know that is not an event, such as where to send sound again
+    /// from after a rebuild.
+    Note(Note),
+    /// A fault of the world met during a step; the step went on.
+    Failure(Failure),
+    /// The last message of a session.
+    Closed(CloseReason),
+}
+
+/// Why a session ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseReason {
+    /// The client left.
+    Left,
+    /// The client did not read its messages fast enough and its queue filled. It may attach
+    /// again from the last event it has.
+    TooSlow,
+    /// Another speaker took over the dictation.
+    Replaced,
+    /// The host withdrew the caller's right.
+    Revoked,
+    /// The dictation had no client for too long; it and its journal are gone.
+    Expired,
+    /// The journal could not be written; the dictation ended, as it could not be resumed.
+    JournalFailed,
+}
+
+/// Why a session was not begun. Nothing changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The host's hook does not allow it.
+    NotAllowed,
+    /// The host has no profile of that name.
+    UnknownProfile,
+    /// No such dictation: it never existed, ended or expired. Start a new one.
+    Gone,
+    /// The dictation has a speaker, and this hub does not let a second one take over.
+    SpeakerPresent,
+    /// A limit of the hub is reached.
+    OverLimit {
+        /// The limit's name.
+        limit: &'static str,
+    },
+    /// No new id could be made.
+    NoId,
+    /// The journal could not be written.
+    JournalFailed,
+}
+
+/// Why a message was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendError {
+    /// The session's role may not send it; it changed nothing, and the session goes on.
+    NotAllowed {
+        /// The session's role.
+        role: Role,
+    },
+    /// The session has ended.
+    Closed(CloseReason),
+}

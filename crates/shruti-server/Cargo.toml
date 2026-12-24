@@ -1,0 +1,26 @@
+[package]
+name = "shruti-server"
+description = "The transport-neutral server core of Symlab Shruti: a hub that runs dictations for several clients with roles, journals their events, resumes clients and rebuilds after a crash; any transport hooks in through sessions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["random-ids"]
+# Dictation ids from the operating system's random source, so they cannot be guessed.
+random-ids = ["dep:getrandom"]
+# A journal of files on the server's own disk, written with fsync per step. Off by default: the
+# journal holds spoken text, so a host must choose to keep it on disk.
+file-journal = []
+
+[dependencies]
+shruti-core = { path = "../shruti-core" }
+shruti-hear = { path = "../shruti-hear" }
+# The operating system's random source, for dictation ids nobody can guess. MIT OR Apache-2.0.
+getrandom = { version = "=0.4.4", optional = true }
+
+[lints]
+workspace = true
