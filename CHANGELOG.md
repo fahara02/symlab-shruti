@@ -6,7 +6,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
-The first version, 0.1.0.
+## [0.1.0] - 2026-12-25
+
+The first version.
 
 ### Added: the parts
 
@@ -98,3 +100,6 @@ The first version, 0.1.0.
 - Privacy: `Debug` of heard text, sound and frames shows lengths only.
 - The thirteen guarantee attack files, the seeded simulator, numbered requirements with a trace from requirement to
   test, and `cargo xtask check`, which runs format, clippy, tests and the code standard's own checks.
+
+[Unreleased]: https://github.com/fahara02/symlab-shruti/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/fahara02/symlab-shruti/releases/tag/v0.1.0
