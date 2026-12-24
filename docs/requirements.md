@@ -119,6 +119,16 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-TYPE-002 | Sample offsets, sample counts, moments, durations, part numbers, event numbers and revisions are types of their own and do not mix. |
 | REQ-TYPE-003 | A proposed placement has no field for text. |
 
+## Traced to the sound
+| Id | Requirement |
+|---|---|
+| REQ-TRACE-001 | When a recogniser gives word times, the core checks them (one per word, never running backwards, inside the part) and keeps them; any placed words can be traced to the stretch of sound they were said in. Times that do not fit refuse the answer, and the next recogniser is asked. |
+
+## Spoken commands
+| Id | Requirement |
+|---|---|
+| REQ-VOICE-001 | A phrase that is, as a whole, one of the language's command phrases is a command: "scratch that" takes out the phrase before it and itself, as an event, leaving the person's items theirs. The same words inside a longer phrase are just words. |
+
 ## Live words
 | Id | Requirement |
 |---|---|

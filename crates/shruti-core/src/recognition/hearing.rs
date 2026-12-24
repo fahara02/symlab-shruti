@@ -6,6 +6,7 @@
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{Permille, RecogniserNo, TimeMs, WishId};
+use crate::model::answer::WordTime;
 use crate::model::phrase::NotHeardReason;
 
 /// What one asked recogniser has done.
@@ -19,6 +20,8 @@ pub enum AskState {
         text: Spoken,
         /// Its confidence.
         confidence: Option<Permille>,
+        /// When each word was said; empty when the recogniser gave no times.
+        times: Vec<WordTime>,
     },
     /// It failed, timed out, or its answer was refused.
     Failed,
@@ -46,6 +49,8 @@ pub struct Heard {
     pub text: Spoken,
     /// Its confidence.
     pub confidence: Option<Permille>,
+    /// When each of its words was said; empty when unknown.
+    pub times: Vec<WordTime>,
     /// The second hearing's text, when one came.
     pub second: Option<Spoken>,
 }
@@ -201,17 +206,22 @@ impl Hearing {
     /// part, and the next one's as the second hearing. Ties cannot happen: the order is total.
     pub fn outcome(&self) -> Result<Heard, NotHeardReason> {
         let mut heard = self.asks.iter().filter_map(|ask| match &ask.state {
-            AskState::Heard { text, confidence } => Some((ask.recogniser, text, *confidence)),
+            AskState::Heard {
+                text,
+                confidence,
+                times,
+            } => Some((ask.recogniser, text, *confidence, times)),
             AskState::Waiting | AskState::Failed => None,
         });
-        let Some((recogniser, text, confidence)) = heard.next() else {
+        let Some((recogniser, text, confidence, times)) = heard.next() else {
             return Err(self.reason_for_nothing());
         };
-        let second = heard.next().map(|(_, text, _)| text.clone());
+        let second = heard.next().map(|(_, text, _, _)| text.clone());
         Ok(Heard {
             recogniser,
             text: text.clone(),
             confidence,
+            times: times.clone(),
             second,
         })
     }

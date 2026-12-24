@@ -24,10 +24,12 @@ impl Stepper<'_> {
             if let Some(resolution) = self.work.done.remove(&next) {
                 self.commit_resolution(next, resolution);
             } else if self.is_missing(next) {
+                let last = self.missing_run_end(next);
                 let missing = Missing {
                     part: next,
+                    last,
                     from: self.durable.last_end,
-                    to: self.next_known_start(next),
+                    to: self.next_known_start(last),
                 };
                 self.emit(EventKind::Missing(missing));
             } else {
@@ -40,19 +42,53 @@ impl Stepper<'_> {
     /// Emits a part's ending and, for a phrase, its questions.
     fn commit_resolution(&mut self, part: PartNo, resolution: Resolution) {
         match resolution {
-            Resolution::Heard(mut phrase, disputes) => {
-                let has_words = !phrase.text.as_str().trim().is_empty();
-                let asked = u64::from(self.durable.board.questions_asked);
-                let room = self.settings.limits().questions_max.saturating_sub(asked);
-                let count = u64::try_from(disputes.len()).unwrap_or(u64::MAX);
-                phrase.doubt.unasked = count > room;
-                self.emit(EventKind::Phrase(phrase));
-                self.ask_disputes(part, disputes);
-                self.work.place_needed |= has_words;
-                self.work.refusal_retried &= !has_words;
-            }
+            Resolution::Heard(phrase, disputes) => self.commit_phrase(part, phrase, disputes),
             Resolution::NotHeard(not_heard) => self.emit(EventKind::NotHeard(not_heard)),
             Resolution::Discarded => self.emit(EventKind::Discarded { part }),
+        }
+    }
+
+    /// Emits a phrase and its questions; a phrase that is a spoken command does what it says.
+    fn commit_phrase(
+        &mut self,
+        part: PartNo,
+        mut phrase: Box<crate::model::phrase::Phrase>,
+        disputes: Vec<Dispute>,
+    ) {
+        let language = self.settings.language(&phrase.language);
+        if let Some(command) = language.and_then(|language| language.command(phrase.text.as_str()))
+        {
+            self.emit(EventKind::Phrase(phrase));
+            return self.obey(part, command);
+        }
+        let has_words = !phrase.text.as_str().trim().is_empty();
+        let asked = u64::from(self.durable.board.questions_asked);
+        let room = self.settings.limits().questions_max.saturating_sub(asked);
+        let count = u64::try_from(disputes.len()).unwrap_or(u64::MAX);
+        phrase.doubt.unasked = count > room;
+        self.emit(EventKind::Phrase(phrase));
+        self.ask_disputes(part, disputes);
+        self.work.place_needed |= has_words;
+        self.work.refusal_retried &= !has_words;
+    }
+
+    /// Does a spoken command: "scratch that" takes out the phrase before and the command itself.
+    fn obey(&mut self, part: PartNo, command: crate::model::form::VoiceCommand) {
+        self.emit(EventKind::Spoken { part, command });
+        match command {
+            crate::model::form::VoiceCommand::UndoLast => {
+                let before = self
+                    .durable
+                    .phrases
+                    .iter()
+                    .rev()
+                    .find(|phrase| **phrase != part)
+                    .copied();
+                if let Some(before) = before {
+                    self.undo_phrase(before);
+                }
+                self.undo_phrase(part);
+            }
         }
     }
 
@@ -117,6 +153,24 @@ impl Stepper<'_> {
                 wait.0 == 0
             }
         }
+    }
+
+    /// The last part of a run of missing parts that starts at `first`: the run ends before the
+    /// first part known again, or at the last part the dictation can still expect.
+    fn missing_run_end(&self, first: PartNo) -> PartNo {
+        let open_max = u32::try_from(self.settings.limits().open_parts_max).unwrap_or(u32::MAX);
+        let mut last = first;
+        for _ in 0..open_max {
+            let next = last.next();
+            let known = self.work.sound.get(next).is_some() || self.work.is_in_hand(next);
+            let later_seen = self.work.highest_seen.is_some_and(|high| high > next);
+            let stop_counts = self.durable.stopping.is_some_and(|stop| stop > next);
+            if known || !(later_seen || stop_counts) {
+                break;
+            }
+            last = next;
+        }
+        last
     }
 
     /// The first sample of the nearest known part after `part`.

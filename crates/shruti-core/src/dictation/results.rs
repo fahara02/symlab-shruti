@@ -7,7 +7,7 @@ use crate::base::spoken::Spoken;
 use crate::base::units::{PartNo, Samples, WishId};
 use crate::dictation::stepper::Stepper;
 use crate::dictation::work::LiveAsk;
-use crate::model::answer::{Proposal, WishAnswer};
+use crate::model::answer::{Proposal, WishAnswer, WordTime};
 use crate::model::event::EventKind;
 use crate::model::item::{Change, Placement};
 use crate::model::outcome::{Answer, AnswerFault, Failure, Ignored, PlacementFault};
@@ -59,20 +59,14 @@ impl Stepper<'_> {
             return self.answer(Answer::Ignored(Ignored::LateAnswer));
         };
         let state = match answer {
-            WishAnswer::Heard { text, confidence } => match self.check_heard(part, text) {
-                Ok(()) => AskState::Heard {
-                    text: text.clone(),
-                    confidence: *confidence,
-                },
-                Err(why) => {
-                    self.failure(Failure::AnswerRefused {
-                        part,
-                        recogniser,
-                        why,
-                    });
-                    AskState::Failed
-                }
-            },
+            WishAnswer::Heard { text, confidence } => {
+                self.judge_heard((part, recogniser), (text, *confidence, &[]))
+            }
+            WishAnswer::HeardTimed {
+                text,
+                confidence,
+                times,
+            } => self.judge_heard((part, recogniser), (text, *confidence, times)),
             WishAnswer::Failed(why) => {
                 self.failure(Failure::HearingFailed {
                     part,
@@ -89,6 +83,61 @@ impl Stepper<'_> {
             let _recorded = work.hearing.record(wish, state);
         }
         self.answer(Answer::Taken);
+    }
+
+    /// The state an answer puts its ask in: heard when text and times pass the checks.
+    fn judge_heard(
+        &mut self,
+        (part, recogniser): (PartNo, crate::base::units::RecogniserNo),
+        (text, confidence, times): (&Spoken, Option<crate::base::units::Permille>, &[WordTime]),
+    ) -> AskState {
+        let checked = self
+            .check_heard(part, text)
+            .and_then(|()| self.check_times(part, text, times));
+        match checked {
+            Ok(()) => AskState::Heard {
+                text: text.clone(),
+                confidence,
+                times: times.to_vec(),
+            },
+            Err(why) => {
+                self.failure(Failure::AnswerRefused {
+                    part,
+                    recogniser,
+                    why,
+                });
+                AskState::Failed
+            }
+        }
+    }
+
+    /// Word times, when given, are one per word, never run backwards, and lie inside the part.
+    fn check_times(
+        &self,
+        part: PartNo,
+        text: &Spoken,
+        times: &[WordTime],
+    ) -> Result<(), AnswerFault> {
+        if times.is_empty() {
+            return Ok(());
+        }
+        let length = self
+            .work
+            .hearings
+            .get(&part)
+            .map_or(Samples(0), |work| work.length);
+        let part_ms = self.settings.sample_rate().duration_of(length).0;
+        let words = usize::try_from(crate::model::words::word_count(text.as_str())).unwrap_or(0);
+        let inside = times
+            .iter()
+            .all(|time| time.start_ms <= time.end_ms && u64::from(time.end_ms) <= part_ms);
+        let ordered = times
+            .windows(2)
+            .all(|pair| matches!(pair, [one, next] if one.start_ms <= next.start_ms));
+        if times.len() != words || !inside || !ordered {
+            return Err(AnswerFault::BadTimes);
+        }
+        Ok(())
     }
 
     /// Checks a recogniser's text against the part's language and length.
@@ -129,7 +178,7 @@ impl Stepper<'_> {
                 self.failure(Failure::LiveFailed { part: live.part });
                 return self.answer(Answer::Taken);
             }
-            WishAnswer::Heard { .. } | WishAnswer::Placed(_) => {
+            WishAnswer::Heard { .. } | WishAnswer::HeardTimed { .. } | WishAnswer::Placed(_) => {
                 return self.answer(Answer::Ignored(Ignored::WrongKind));
             }
         };
@@ -165,7 +214,7 @@ impl Stepper<'_> {
                 self.placement_failed(Failure::PlacementFailed { wish: place.wish });
                 return self.answer(Answer::Taken);
             }
-            WishAnswer::Heard { .. } | WishAnswer::Live { .. } => {
+            WishAnswer::Heard { .. } | WishAnswer::HeardTimed { .. } | WishAnswer::Live { .. } => {
                 self.work.place = Some(place);
                 return self.answer(Answer::Ignored(Ignored::WrongKind));
             }

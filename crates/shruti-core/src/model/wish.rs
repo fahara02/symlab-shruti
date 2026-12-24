@@ -26,6 +26,10 @@ pub struct HearWish {
     pub sample_rate: SampleRate,
     /// After this moment the answer is no longer waited for.
     pub until: TimeMs,
+    /// The same for the same part, recogniser, language and sound, also after a rebuild: a host
+    /// joins it with its own id of the dictation and sends it to a provider that takes a key for
+    /// repeated requests, so a request made again after a crash is not billed twice.
+    pub request_key: u64,
     /// Another recogniser's answer for this part is already in hand or awaited: this is the
     /// second hearing, made to check the first.
     pub second: bool,

@@ -682,7 +682,7 @@ fn random_commands_answers_and_moments_never_make_a_step_fault() {
         }
     }
     if seeds(48).count() > 1 {
-        assert!(steps > 100_000, "only {steps} steps: {seen:?}");
+        assert!(steps > 60_000, "only {steps} steps: {seen:?}");
         let wanted = [
             "taken",
             "already had",

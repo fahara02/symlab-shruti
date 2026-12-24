@@ -6,7 +6,7 @@ use crate::base::units::{DurationMs, PartNo, SampleOffset, Samples};
 use crate::dictation::stepper::Stepper;
 use crate::dictation::work::{PartHearing, Resolution};
 use crate::model::outcome::Failure;
-use crate::model::phrase::{Doubt, Gap, NotHeard, NotHeardReason, Phrase};
+use crate::model::phrase::{Doubt, Gap, NotHeard, NotHeardReason, Phrase, Stretch};
 use crate::model::wish::{HearWish, Wish};
 use crate::recognition::compare::disputes;
 use crate::recognition::hearing::{Heard, Hearing};
@@ -175,6 +175,7 @@ impl Stepper<'_> {
             sound: work.clip.clone(),
             sample_rate: self.settings.sample_rate(),
             until,
+            request_key: request_key(part, asked, (&work.language, &work.clip)),
             second,
         }));
         true
@@ -228,6 +229,7 @@ impl Stepper<'_> {
             disputed: !found.is_empty(),
             unasked: false,
         };
+        let times = times_on_clock(work, &heard.times, self.settings.sample_rate());
         let phrase = Phrase {
             part,
             start: work.start,
@@ -238,6 +240,7 @@ impl Stepper<'_> {
             confidence: heard.confidence,
             doubt,
             gaps: gaps_of(work),
+            times,
         };
         Resolution::Heard(Box::new(phrase), found)
     }
@@ -246,4 +249,40 @@ impl Stepper<'_> {
 /// The gaps of a part being heard.
 fn gaps_of(work: &PartHearing) -> Vec<Gap> {
     work.gaps.clone()
+}
+
+/// A key that stays the same for the same part, recogniser, language and sound, whatever the
+/// epoch or the wish number: an FNV-1a digest of their encoding.
+fn request_key(
+    part: PartNo,
+    recogniser: crate::base::units::RecogniserNo,
+    (language, clip): (&str, &crate::base::clip::Clip),
+) -> u64 {
+    let mut out = crate::encoding::writer::Encoder::new();
+    out.u64(u64::from(part.0));
+    out.u64(u64::from(recogniser.0));
+    out.text(language);
+    for sample in clip.samples() {
+        out.i64(i64::from(*sample));
+    }
+    out.digest()
+}
+
+/// Word times from the start of a part, moved onto the dictation's clock.
+fn times_on_clock(
+    work: &PartHearing,
+    times: &[crate::model::answer::WordTime],
+    rate: crate::base::units::SampleRate,
+) -> Vec<Stretch> {
+    let at = |ms: u32| {
+        let offset = rate.samples_in(crate::base::units::DurationMs(u64::from(ms)));
+        work.start.plus(offset).unwrap_or(work.start)
+    };
+    times
+        .iter()
+        .map(|time| Stretch {
+            from: at(time.start_ms),
+            to: at(time.end_ms),
+        })
+        .collect()
 }

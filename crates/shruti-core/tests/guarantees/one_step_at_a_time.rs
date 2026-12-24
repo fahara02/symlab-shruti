@@ -694,6 +694,7 @@ fn a_part_that_never_arrives_is_reported_with_its_samples_once_its_wait_is_over(
         missing(&watched.dictation),
         vec![Missing {
             part: PartNo(1),
+            last: PartNo(1),
             from: SampleOffset(16_000),
             to: Some(SampleOffset(40_000)),
         }]
@@ -728,6 +729,7 @@ fn a_last_part_that_never_arrives_is_reported_at_stop_from_the_end_of_the_sound(
         missing(&watched.dictation),
         vec![Missing {
             part: PartNo(1),
+            last: PartNo(1),
             from: SampleOffset(19_000),
             to: None,
         }]
@@ -751,7 +753,7 @@ fn a_part_that_arrives_within_its_wait_is_heard_not_reported() {
 
 // covers: REQ-ORDER-004
 #[test]
-fn several_missing_parts_are_each_reported_once_in_order() {
+fn a_run_of_missing_parts_is_reported_once_in_order() {
     let mut watched = Watched::new(plain(), "parts 1 and 2 never sent".to_owned());
     let first = hear_wishes(&watched.speak(0, 0, 0, SECOND));
     let last = hear_wishes(&watched.speak(0, 3, 80_000, SECOND));
@@ -761,16 +763,10 @@ fn several_missing_parts_are_each_reported_once_in_order() {
         watched.step(at, &Command::Tick);
     }
     let found = missing(&watched.dictation);
-    assert_eq!(found.len(), 2);
-    assert_eq!(found[0].part, PartNo(1));
+    assert_eq!(found.len(), 1, "one event for the whole run");
+    assert_eq!((found[0].part, found[0].last), (PartNo(1), PartNo(2)));
     assert_eq!(found[0].from, SampleOffset(16_000));
-    assert_eq!(found[1].part, PartNo(2));
-    assert_eq!(
-        found[1].from,
-        SampleOffset(16_000),
-        "nothing arrived between them"
-    );
-    assert!(found.iter().all(|m| m.to == Some(SampleOffset(80_000))));
+    assert_eq!(found[0].to, Some(SampleOffset(80_000)));
     assert_eq!(texts(&watched.dictation), vec!["water", "dust"]);
 }
 

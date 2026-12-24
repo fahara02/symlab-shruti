@@ -13,6 +13,15 @@ pub struct Gap {
     pub to: SampleOffset,
 }
 
+/// A stretch of sound on the dictation's clock: samples `from` up to, not including, `to`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stretch {
+    /// The first sample.
+    pub from: SampleOffset,
+    /// The sample after the last.
+    pub to: SampleOffset,
+}
+
 /// What keeps a phrase from being settled (guarantee 10).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Doubt {
@@ -66,6 +75,9 @@ pub struct Phrase {
     pub doubt: Doubt,
     /// Sound that never arrived, at its exact samples.
     pub gaps: Vec<Gap>,
+    /// Where each word was said on the dictation's clock, when the recogniser gave word times;
+    /// empty otherwise.
+    pub times: Vec<Stretch>,
 }
 
 /// Why no phrase could be written for a part.
@@ -97,8 +109,10 @@ pub struct NotHeard {
 /// A part that never arrived, with the samples where it would have been.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Missing {
-    /// The part.
+    /// The first part of the run that never arrived.
     pub part: PartNo,
+    /// The last part of the run; the same as `part` when one part is missing.
+    pub last: PartNo,
     /// The end of the part before it, or 0.
     pub from: SampleOffset,
     /// The start of the part after it, when one is known.
@@ -106,6 +120,13 @@ pub struct Missing {
 }
 
 impl Encode for Gap {
+    fn encode(&self, out: &mut Encoder) {
+        self.from.encode(out);
+        self.to.encode(out);
+    }
+}
+
+impl Encode for Stretch {
     fn encode(&self, out: &mut Encoder) {
         self.from.encode(out);
         self.to.encode(out);
@@ -133,6 +154,7 @@ impl Encode for Phrase {
         out.option(self.confidence.as_ref());
         self.doubt.encode(out);
         out.list(&self.gaps);
+        out.list(&self.times);
     }
 }
 
@@ -159,6 +181,7 @@ impl Encode for NotHeard {
 impl Encode for Missing {
     fn encode(&self, out: &mut Encoder) {
         self.part.encode(out);
+        self.last.encode(out);
         self.from.encode(out);
         out.option(self.to.as_ref());
     }

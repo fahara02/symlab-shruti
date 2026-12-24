@@ -87,6 +87,12 @@ impl Stepper<'_> {
             };
             return self.answer(answer);
         }
+        self.undo_phrase(target);
+        self.answer(Answer::Taken);
+    }
+
+    /// Takes a phrase out: the engine's items built from it go, the person's stay theirs.
+    pub(crate) fn undo_phrase(&mut self, target: PartNo) {
         let (engine, person) = self.durable.board.items_touching(target);
         self.emit(EventKind::Undone {
             part: target,
@@ -95,7 +101,6 @@ impl Stepper<'_> {
         self.remove_items(engine);
         self.refresh_disputes();
         self.work.place_needed = true;
-        self.answer(Answer::Taken);
     }
 
     /// Removes the engine's items in one placement.

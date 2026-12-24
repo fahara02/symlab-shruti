@@ -68,5 +68,9 @@ path = "tests/guarantees/disputed_words.rs"
 name = "named_forms"
 path = "tests/guarantees/named_forms.rs"
 
+[[test]]
+name = "spoken"
+path = "tests/guarantees/spoken.rs"
+
 [lints]
 workspace = true

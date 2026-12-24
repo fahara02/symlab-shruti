@@ -122,7 +122,11 @@ impl Observer {
             }
             EventKind::NotHeard(not_heard) => self.ending(not_heard.part, "not heard"),
             EventKind::Discarded { part } => self.ending(*part, "discarded"),
-            EventKind::Missing(missing) => self.ending(missing.part, "missing"),
+            EventKind::Missing(missing) => {
+                for part in missing.part.0..=missing.last.0 {
+                    self.ending(PartNo(part), "missing");
+                }
+            }
             EventKind::Edited { items } => {
                 for id in items {
                     self.persons.insert(*id);
@@ -242,6 +246,7 @@ fn situation_of_event(kind: &EventKind) -> &'static str {
         EventKind::Started(_) | EventKind::FocusSet(_) => "a start or focus",
         EventKind::Stopping { .. } | EventKind::Finished { .. } => "the end",
         EventKind::LeftNotPlaced { .. } => "words left not placed by the core",
+        EventKind::Spoken { .. } => "a spoken command",
     }
 }
 

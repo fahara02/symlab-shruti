@@ -4,6 +4,7 @@
 use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, Seq, TimeMs};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::command::Focus;
+use crate::model::form::VoiceCommand;
 use crate::model::item::Placement;
 use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
@@ -89,6 +90,13 @@ pub enum EventKind {
         /// Why the last placement was refused.
         why: PlacementFault,
     },
+    /// A phrase was a spoken command; what it does follows in the same step.
+    Spoken {
+        /// The command's own part.
+        part: PartNo,
+        /// The command.
+        command: VoiceCommand,
+    },
     /// Nothing more follows.
     Finished {
         /// Phrases written.
@@ -135,6 +143,10 @@ impl Encode for EventKind {
             }
             EventKind::Stopping { next_part } => next_part.encode(out),
             EventKind::LeftNotPlaced { why } => why.encode(out),
+            EventKind::Spoken { part, command } => {
+                part.encode(out);
+                command.encode(out);
+            }
             EventKind::Finished { phrases, revision } => {
                 out.u64(u64::from(*phrases));
                 revision.encode(out);
@@ -166,6 +178,7 @@ impl EventKind {
             EventKind::Stopping { .. } => 16,
             EventKind::Finished { .. } => 17,
             EventKind::LeftNotPlaced { .. } => 18,
+            EventKind::Spoken { .. } => 19,
         }
     }
 }

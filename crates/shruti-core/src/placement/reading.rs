@@ -50,4 +50,25 @@ impl Board {
             into.extend(live.map(|index| (*source, index)));
         }
     }
+
+    /// The stretch of sound the words of `spans` were said in, when their phrases have word times:
+    /// from the first word's start to the last word's end. `None` when any word has no time.
+    #[must_use]
+    pub fn sound_of(
+        &self,
+        spans: &[crate::model::words::Span],
+    ) -> Option<crate::model::phrase::Stretch> {
+        let mut found: Option<crate::model::phrase::Stretch> = None;
+        for span in spans {
+            let times = &self.sources.get(span.source)?.times;
+            for word in span.words.start..span.words.end {
+                let time = *times.get(usize::try_from(word).ok()?)?;
+                found = Some(found.map_or(time, |all| crate::model::phrase::Stretch {
+                    from: all.from.min(time.from),
+                    to: all.to.max(time.to),
+                }));
+            }
+        }
+        found
+    }
 }

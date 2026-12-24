@@ -17,12 +17,38 @@ const THOUSAND: u64 = 1_000;
 #[must_use]
 pub fn apply(rule: Rule, words: &[&str], language: &Language) -> Option<String> {
     match rule {
-        Rule::Number => number(words, language).map(|value| value.to_string()),
+        Rule::Number => decimal(words, language),
         Rule::Unit => match words {
             [word] => language.unit(word).map(str::to_owned),
             _ => None,
         },
     }
+}
+
+/// A spoken number with an optional decimal part: the whole number before a decimal-point
+/// word, then each digit word after it.
+fn decimal(words: &[&str], language: &Language) -> Option<String> {
+    let point = words
+        .iter()
+        .position(|word| language.is_decimal_point(word));
+    let Some(point) = point else {
+        return number(words, language).map(|value| value.to_string());
+    };
+    let whole = number(words.get(..point)?, language)?;
+    let fraction = words.get(point.checked_add(1)?..)?;
+    if fraction.is_empty() {
+        return None;
+    }
+    let digits: Option<String> = fraction
+        .iter()
+        .map(|word| {
+            language
+                .number_value(word)
+                .filter(|value| *value < TEN)
+                .map(|value| value.to_string())
+        })
+        .collect();
+    Some(format!("{whole}.{}", digits?))
 }
 
 /// The value of spoken number words, by the language's number words. Words must form a number
@@ -100,6 +126,7 @@ mod tests {
         ];
         draft.number_words = numbers.iter().map(|(w, v)| ((*w).to_owned(), *v)).collect();
         draft.number_joiners = vec!["and".to_owned()];
+        draft.decimal_points = vec!["point".to_owned()];
         draft.units = vec![("millimetres".to_owned(), "mm".to_owned())];
         Language::check(&draft, &mut Vec::new())
     }
@@ -120,18 +147,39 @@ mod tests {
             Some("2020".to_owned())
         );
         assert_eq!(number(&["zero"]), Some("0".to_owned()));
+        assert_eq!(
+            number(&["eighteen", "point", "five"]),
+            Some("18.5".to_owned())
+        );
+        assert_eq!(
+            number(&["zero", "point", "zero", "five"]),
+            Some("0.05".to_owned())
+        );
     }
 
     // covers: REQ-WORD-003
     #[test]
     fn words_that_are_not_a_number_are_refused() {
         let language = english();
-        let number = |words: &[&str]| apply(Rule::Number, words, &language);
-        assert_eq!(number(&["five", "five"]), None);
-        assert_eq!(number(&["eighteen", "five"]), None);
-        assert_eq!(number(&["and", "five"]), None);
-        assert_eq!(number(&["left"]), None);
-        assert_eq!(number(&[]), None);
+        let cases: [&[&str]; 8] = [
+            &["five", "five"],
+            &["eighteen", "five"],
+            &["and", "five"],
+            &["left"],
+            &[],
+            &["point", "five"],
+            &["five", "point"],
+            &["five", "point", "twenty"],
+        ];
+        for words in cases {
+            assert_eq!(apply(Rule::Number, words, &language), None, "{words:?}");
+        }
+    }
+
+    // covers: REQ-WORD-003
+    #[test]
+    fn units_are_written_by_the_language() {
+        let language = english();
         assert_eq!(
             apply(Rule::Unit, &["millimetres"], &language),
             Some("mm".to_owned())

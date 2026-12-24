@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::base::units::Permille;
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{FOREIGN_SHARE_PERMILLE, NAME_CHARS_MAX, WORD_LIST_MAX};
+use crate::model::form::VoiceCommand;
 use crate::model::problem::SettingsProblem;
 use crate::model::script::Script;
 
@@ -33,9 +34,15 @@ pub struct LanguageDraft {
     pub number_words: Vec<(String, u64)>,
     /// Words that may stand inside a spoken number and add nothing, such as "and".
     pub number_joiners: Vec<String>,
+    /// Words that start the decimal part of a spoken number, such as "point": the digit words
+    /// after it are written one by one ("twelve point five" as "12.5").
+    pub decimal_points: Vec<String>,
     /// Unit words and how a unit is written, for the rule that writes units: `("millimetres",
     /// "mm")`.
     pub units: Vec<(String, String)>,
+    /// Phrases that are commands when said as a phrase of their own, such as
+    /// `("scratch that", VoiceCommand::UndoLast)`.
+    pub commands: Vec<(String, VoiceCommand)>,
     /// Groups of words that mean the same when two hearings are compared, such as
     /// `["18", "eighteen"]` or `["l", "left"]`: a difference within a group raises no question.
     pub equivalents: Vec<Vec<String>>,
@@ -56,7 +63,7 @@ impl LanguageDraft {
 }
 
 /// A checked language.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Language {
     code: String,
     scripts: BTreeSet<Script>,
@@ -68,7 +75,9 @@ pub struct Language {
     phantoms: BTreeSet<String>,
     numbers: BTreeMap<String, u64>,
     joiners: BTreeSet<String>,
+    points: BTreeSet<String>,
     units: BTreeMap<String, String>,
+    commands: BTreeMap<String, VoiceCommand>,
 }
 
 impl Language {
@@ -95,6 +104,12 @@ impl Language {
                 .map(|(word, value)| (normal_form(word), *value))
                 .collect(),
             joiners: normal(&draft.number_joiners),
+            points: normal(&draft.decimal_points),
+            commands: draft
+                .commands
+                .iter()
+                .map(|(phrase, command)| (normal_phrase(phrase), *command))
+                .collect(),
             units: draft
                 .units
                 .iter()
@@ -167,10 +182,22 @@ impl Language {
         self.joiners.contains(&normal_form(word))
     }
 
+    /// True when the word starts the decimal part of a spoken number.
+    #[must_use]
+    pub fn is_decimal_point(&self, word: &str) -> bool {
+        self.points.contains(&normal_form(word))
+    }
+
     /// How a unit word is written, if it is one.
     #[must_use]
     pub fn unit(&self, word: &str) -> Option<&str> {
         self.units.get(&normal_form(word)).map(String::as_str)
+    }
+
+    /// The command a whole phrase is, if it is one.
+    #[must_use]
+    pub fn command(&self, text: &str) -> Option<VoiceCommand> {
+        self.commands.get(&normal_phrase(text)).copied()
     }
 
     /// True when a whole answer is one of the phrases recognisers invent over silence.
@@ -242,6 +269,7 @@ fn check_draft(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) {
     check_list_length("phantoms", draft.phantoms.len(), problems);
     check_list_length("number words", draft.number_words.len(), problems);
     check_list_length("units", draft.units.len(), problems);
+    check_list_length("commands", draft.commands.len(), problems);
     let equivalent_words: usize = draft.equivalents.iter().map(Vec::len).sum();
     check_list_length("equivalent words", equivalent_words, problems);
     if !FOREIGN_SHARE_PERMILLE.allows(u64::from(draft.foreign_share_permille)) {
@@ -284,11 +312,31 @@ impl Encode for Language {
             .collect();
         out.list(&numbers);
         out.list(&self.joiners.iter().cloned().collect::<Vec<_>>());
+        out.list(&self.points.iter().cloned().collect::<Vec<_>>());
         let units: Vec<String> = self
             .units
             .iter()
             .map(|(word, written)| format!("{word}={written}"))
             .collect();
         out.list(&units);
+        for (phrase, command) in &self.commands {
+            out.text(phrase);
+            command.encode(out);
+        }
+    }
+}
+
+impl std::fmt::Debug for Language {
+    /// The code and the sizes of the lists only: a vocabulary may itself be private.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Language")
+            .field("code", &self.code)
+            .field("words", &self.words.len())
+            .field("decisive", &self.decisive.len())
+            .field("phantoms", &self.phantoms.len())
+            .field("number_words", &self.numbers.len())
+            .field("units", &self.units.len())
+            .finish()
     }
 }

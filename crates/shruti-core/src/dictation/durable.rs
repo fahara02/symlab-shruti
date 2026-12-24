@@ -103,7 +103,8 @@ impl Durable {
             | EventKind::Answered { .. }
             | EventKind::Stopping { .. }
             | EventKind::Finished { .. }
-            | EventKind::LeftNotPlaced { .. } => self.apply_person(&event.kind)?,
+            | EventKind::LeftNotPlaced { .. }
+            | EventKind::Spoken { .. } => self.apply_person(&event.kind)?,
         }
         Ok(())
     }
@@ -132,6 +133,7 @@ impl Durable {
             EventKind::Asked(question) => self.board.ask(question),
             EventKind::Answered { question, reply } => self.apply_answer(*question, reply)?,
             EventKind::LeftNotPlaced { why } => self.left_not_placed = Some(*why),
+            EventKind::Spoken { .. } => {}
             EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
             EventKind::Finished { .. } => self.finished = true,
             EventKind::Started(_) | EventKind::Rebuilt { .. } | EventKind::Phrase(_) => {}
@@ -194,6 +196,9 @@ impl Durable {
         self.board
             .add_phrase(phrase.part, &phrase.text, phrase.doubt.lasts());
         self.mark_decisive(Source::Part(phrase.part), &phrase.language);
+        if let Some(text) = self.board.sources.get_mut(Source::Part(phrase.part)) {
+            text.times = phrase.times.clone();
+        }
         self.phrases.push(phrase.part);
         self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())
@@ -204,8 +209,11 @@ impl Durable {
         self.commit(not_heard.part, not_heard.start.plus(not_heard.length))
     }
 
-    /// Commits a part that never arrived.
+    /// Commits a run of parts that never arrived.
     fn commit_missing(&mut self, missing: &Missing) -> Result<(), InternalFault> {
-        self.commit(missing.part, None)
+        ensure(missing.last >= missing.part, "missing-run-in-order")?;
+        let count = missing.last.0.saturating_sub(missing.part.0);
+        (0..=count)
+            .try_for_each(|offset| self.commit(PartNo(missing.part.0.saturating_add(offset)), None))
     }
 }

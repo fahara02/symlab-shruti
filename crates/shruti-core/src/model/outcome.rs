@@ -80,6 +80,8 @@ pub enum AnswerFault {
     ForeignScript,
     /// Control characters other than white space.
     ControlCharacters,
+    /// Word times that are not one per word, run backwards, or lie outside the part.
+    BadTimes,
     /// A phrase recognisers are known to invent over silence, and nothing else.
     Phantom,
     /// One run of words following itself more often than a person says it: a decoding loop.

@@ -26,6 +26,8 @@ pub struct SourceText {
     pub words: Vec<Spoken>,
     /// What became of each.
     pub states: Vec<WordState>,
+    /// Where each word was said, when the recogniser gave word times; empty otherwise.
+    pub times: Vec<crate::model::phrase::Stretch>,
     /// The code of the source's language, once known.
     pub language: String,
     /// Which words are decisive in the source's language: a decisive word stays in one item
@@ -56,6 +58,7 @@ impl SourceText {
             words,
             states,
             decisive,
+            times: Vec::new(),
             language: String::new(),
             doubtful,
             persons,

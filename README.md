@@ -22,6 +22,41 @@ in, each with its moment; numbered events and wishes come out (hear this part, r
 The core has no clock, thread, network, file or dependency, so the same commands give the same bytes on every system,
 and a whole dictation with every fault can be replayed from a seed.
 
+## Why use it
+
+Calling a speech recogniser is easy. Building dictation people can rely on is not. The trouble starts after the
+recogniser answers:
+
+- **Words get lost quietly.** A dropped connection, a frame that arrives late, a phrase recognised out of order, a
+  placement that leaves a word out: each loses words without an error anywhere.
+- **The meaning flips.** A model that tidies text turns "left" into "right", drops a "not", or rounds a number. A
+  recogniser in noise writes a sentence nobody said, or repeats itself.
+- **The person's work is undone.** A late answer overwrites a field the person has just corrected.
+- **One fault stops everything.** A native model that crashes takes the server down with it; a cloud recogniser that
+  hangs blocks the next phrase.
+
+Shruti is the layer that deals with all of this, the same way every time, so a product team does not have to find
+these failures one incident at a time. It keeps the words, the order and the person's text; it shows doubt instead
+of hiding it; it never writes a word of its own; it survives crashes and replays them exactly. Every one of those
+promises is a test that tries to break it.
+
+**Use it when** people dictate into structured forms and a wrong word costs something, for example:
+
+| Who | What they dictate | Why Shruti fits |
+|---|---|---|
+| Field inspectors and surveyors | Inspection reports with sides, measures and defects | "left", "no" and "12 mm" are decisive words: a disagreement between two recognisers becomes a question, never a guess |
+| Maintenance and repair crews | Work orders and checklists, hands busy | Phrases land in the right fields; words that fit nowhere are shown as "not placed", never dropped |
+| Warehouse, logistics, order entry | Item rows with counts and units | Fields that repeat in rows; "twenty five millimetres" written as "25 mm" by a named rule, linked to what was said |
+| Teams that take notes and minutes | Meeting notes, decisions, action items | Spoken headings send words to sections; the person's own edits are never overwritten |
+| Accessibility and hands-free work | Any form, by voice | Live words settle without flicker; every word can be traced back to the sound it came from |
+| Products that must work offline or on site | Any of the above, without the cloud | Local models through ONNX Runtime and C++ runtimes, in a supervised process; the browser package runs locally too |
+
+It suits products that need evidence as well as features: every requirement is numbered and traced to a test, and a
+whole dictation can be replayed from its events. It does not make a product certified; regulated uses need their own assessment.
+
+**Look elsewhere when** you need captions or subtitles, a voice assistant or chatbot (voice-agent frameworks fit
+better), one-off transcription of a recording, or speaker separation: Shruti does none of these.
+
 ## Use it
 
 A whole dictation, with a recogniser and a placer played by a few lines: [`examples/first_dictation.rs`](crates/shruti-core/examples/first_dictation.rs).

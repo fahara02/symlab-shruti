@@ -15,6 +15,13 @@ pub enum Rule {
     Unit,
 }
 
+/// A command spoken as a phrase of its own, by the language's command phrases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum VoiceCommand {
+    /// Take out the phrase before, and the command itself, as if neither had been said.
+    UndoLast,
+}
+
 /// A form a placer asks for: a rule for a span of one of its items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProposedForm {
@@ -42,6 +49,14 @@ impl Encode for Rule {
         out.tag(match self {
             Rule::Number => 1,
             Rule::Unit => 2,
+        });
+    }
+}
+
+impl Encode for VoiceCommand {
+    fn encode(&self, out: &mut Encoder) {
+        out.tag(match self {
+            VoiceCommand::UndoLast => 1,
         });
     }
 }

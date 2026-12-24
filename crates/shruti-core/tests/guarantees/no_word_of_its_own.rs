@@ -200,7 +200,8 @@ fn heard_words(dictation: &Dictation) -> BTreeMap<Source, Vec<String>> {
             | EventKind::Placed(_)
             | EventKind::Stopping { .. }
             | EventKind::Finished { .. }
-            | EventKind::LeftNotPlaced { .. } => {}
+            | EventKind::LeftNotPlaced { .. }
+            | EventKind::Spoken { .. } => {}
         }
     }
     words

@@ -41,6 +41,15 @@ pub struct Proposal {
     pub forms: Vec<ProposedForm>,
 }
 
+/// When a word was said, in milliseconds from the start of the part's sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WordTime {
+    /// When the word begins.
+    pub start_ms: u32,
+    /// When it ends.
+    pub end_ms: u32,
+}
+
 /// The answer to a wish.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WishAnswer {
@@ -50,6 +59,16 @@ pub enum WishAnswer {
         text: Spoken,
         /// Its confidence, when the recogniser gives one.
         confidence: Option<Permille>,
+    },
+    /// A recogniser's final text with the time of every word, so that each placed word can be
+    /// traced to the sound it came from. One time per word, in order, inside the part.
+    HeardTimed {
+        /// The text.
+        text: Spoken,
+        /// Its confidence, when the recogniser gives one.
+        confidence: Option<Permille>,
+        /// When each word was said.
+        times: Vec<WordTime>,
     },
     /// Live words of an open part.
     Live {
