@@ -116,7 +116,10 @@ fn dictation_with_words(phrases: u32, words: usize) -> (Dictation, WishId) {
         draft.limits.part_words_max = 4_000;
         draft.limits.words_per_second_max = 100;
     });
-    let text = vec!["word"; words].join(" ");
+    let text = (0..words)
+        .map(|index| format!("w{index}"))
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut place = None;
     for part in 0..phrases {
         let start = u64::from(part) * 64_000;
@@ -158,7 +161,14 @@ fn placement_check_per_thousand_words_and_at_the_largest_dictation() {
 #[ignore = "measurement"]
 fn memory_per_dictation_with_sixty_seconds_of_waiting_sound() {
     let before = IN_USE.load(Ordering::Relaxed);
-    let mut dictation = quiet();
+    let (mut dictation, _) = start_with(|draft| {
+        draft.live_words = false;
+        draft.placement = false;
+        draft.limits.part_budget_ms = 120_000;
+        for recogniser in &mut draft.recognisers {
+            recogniser.answer_budget_ms = Some(120_000);
+        }
+    });
     let started = IN_USE.load(Ordering::Relaxed) - before;
     let mut at = 0;
     for part in 0..4_u32 {

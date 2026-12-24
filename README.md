@@ -112,9 +112,17 @@ and runs again alone with `SHRUTI_SEED`.
 ## How fast is it?
 
 Measured with `cargo test --release -p shruti-core --test measure -- --ignored --nocapture`, on a server with an AMD
-EPYC 9355P (the container limited to 2 CPUs and 3 GB), Rust 1.100.1, Linux. One run; the numbers vary with load.
+EPYC (the container limited to 4 CPUs and 3 GB, the machine shared with another build at the time), Rust 1.100.1,
+Linux. One run; the numbers vary with load, the maxima most.
 
-MEASUREMENTS_TABLE
+| What | Result |
+|---|---|
+| One sound frame (1600 samples, 100 ms) | p50 0.30 µs, p99 0.80 µs |
+| One cut (a part of 2 s; the hearing wish is made) | p50 4.8 µs, p99 85 µs |
+| One tick | p50 0.25 µs, p99 1.3 µs |
+| Checking a placement | 0.5 to 0.75 ms per 1000 words; 139 ms for the largest dictation (200,000 words) |
+| Memory of one dictation | 1.98 MB, reserved at start; 3.42 MB with 60 s of sound waiting to be heard |
+| The simulator | about 1,300 whole dictations, 134,000 checked steps a second, on one CPU |
 
 ## What the guarantees do not check
 
