@@ -113,7 +113,7 @@ A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may b
 | `switchLanguageByScript` | boolean | false | An answer refused for its script whose letters fit another language has the part heard again in that language, once per part. |
 
 `LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, nearHeadingPermille? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
 `"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
 out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
@@ -124,7 +124,12 @@ are commands when said on their own; `patterns` are commands with heard words in
 decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
 occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
 the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
-`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`).
+`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`). `nearHeadingPermille` (0 to 500,
+default 300; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language (the
+field's `names`) and still be asked about as that heading misheard: a question of kind `"nearHeading"` whose option
+1 is the name, never a silent guess. It is counted in letter edits per thousand letters of the longer of the two. A
+phrase with a decisive word the name lacks ("no", "left"), a name inside a longer sentence, and the exact name are
+never asked about; a second hearing that wrote the name exactly settles it with no question.
 
 `RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }`. `languages` empty or left out: all.
 `shortestMs` (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
@@ -289,9 +294,14 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 - An item: `{ id, owner, place, certainty, spans, text, disputes, forms }`; `owner` is `"engine"` or `"person"`,
   `disputes` the ids of the questions about its words, `forms` the words written by a rule:
   `[{ rule, span, written }]`, with `text` holding what the rule wrote.
-- A question: `{ id, kind, part, words, options, recommended }`; `kind` is `"heardDifferently"` or `"heardOnce"`,
-  `options` the texts to choose from, `recommended` the option two of three hearings agree on (a third hearing was
-  asked and agreed with one of them), or `null`. It is a hint: nothing is settled without the person's reply.
+- A question: `{ id, kind, part, words, options, recommended }`; `kind` is `"heardDifferently"`, `"heardOnce"` or
+  `"nearHeading"`, `options` the texts to choose from, `recommended` the option two of three hearings agree on (a
+  third hearing was asked and agreed with one of them), or `null`. It is a hint: nothing is settled without the
+  person's reply. A `"nearHeading"` question holds every word of a phrase said alone that is close to a field's
+  spoken name, such as `{ "id": 0, "kind": "nearHeading", "part": 2, "words": { "start": 0, "end": 1 }, "options":
+  ["Sommery.", "summary"], "recommended": null }`; option 1 is the name in normal form. While it is open, every
+  item holding words said after it names it in `disputes` and is shown to confirm; choosing 1 makes the name the
+  phrase's words, and the next placement places everything again.
 
 The `started` event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to `Dictation.start`.

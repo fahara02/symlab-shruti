@@ -133,11 +133,12 @@ fn asked_json(what: &Happened) -> Option<Value> {
     }))
 }
 
-/// `"heardDifferently"` or `"heardOnce"`.
+/// `"heardDifferently"`, `"heardOnce"` or `"nearHeading"`.
 fn question_kind(kind: shruti_core::QuestionKind) -> &'static str {
     match kind {
         shruti_core::QuestionKind::HeardDifferently => "heardDifferently",
         shruti_core::QuestionKind::HeardOnce => "heardOnce",
+        shruti_core::QuestionKind::NearHeading => "nearHeading",
     }
 }
 

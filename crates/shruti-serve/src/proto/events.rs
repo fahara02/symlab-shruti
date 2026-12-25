@@ -302,6 +302,7 @@ fn question_of(question: &Question) -> wire::Question {
     let kind = match question.kind {
         QuestionKind::HeardDifferently => wire::QuestionKind::HeardDifferently,
         QuestionKind::HeardOnce => wire::QuestionKind::HeardOnce,
+        QuestionKind::NearHeading => wire::QuestionKind::NearHeading,
     };
     wire::Question {
         id: question.id.0,

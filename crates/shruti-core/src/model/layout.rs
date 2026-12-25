@@ -189,6 +189,15 @@ impl Layout {
         self.names.get(&(code.to_owned(), normal_phrase(name)))
     }
 
+    /// The spoken names of fields in one language, in normal form, with their fields.
+    pub(crate) fn names_in<'a>(
+        &'a self,
+        code: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a FieldId)> + 'a {
+        let in_language = self.names.iter().filter(move |((at, _), _)| at == code);
+        in_language.map(|((_, name), field)| (name.as_str(), field))
+    }
+
     /// The language codes the spoken names of fields are given in.
     #[must_use]
     pub fn name_languages(&self) -> BTreeSet<&str> {

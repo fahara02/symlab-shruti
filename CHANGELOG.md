@@ -6,6 +6,27 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Headings misheard: a phrase that, as a whole and said alone, is close to a field's spoken name in its language
+  (`FieldDraft::names`) but not equal to it ("Sommery." for "Summary") raises a question of the new kind
+  `QuestionKind::NearHeading` (JSON `"nearHeading"`), option 0 the words as heard, option 1 the name; never a silent
+  guess. While it is open, every engine item holding words said after it names the question in `disputes` and is
+  shown to confirm; choosing the name makes it the phrase's words and everything is placed again. A second hearing
+  that wrote the name exactly settles it with no question. A phrase with a decisive word the name lacks ("Not
+  cracked.", "No.", "Left."), a name inside a longer sentence and the exact name stay text.
+- Setting `LanguageDraft::near_heading_permille` (JSON `nearHeadingPermille`): how far, in letter edits per
+  thousand letters, such a phrase may be from the name; 0 to 500, 0 never asks, default 300, measured on a table of
+  misheard headings and ordinary short answers (`recognition/heading.rs`). Left out, it takes the default, so 0.1.0
+  settings load unchanged.
+- `shruti-place`: the rule placer shows a phrase waiting in a `NearHeading` question as not placed, to confirm, and
+  routes the sentences after it to confirm until the next heading.
+
+### Changed
+
+- Encoding version 6: a language carries its near-heading limit. Journals of version 5 still read; their languages
+  read with the limit at 0, as they ran.
+
 ## [0.1.0] - 2026-12-25
 
 The first version.

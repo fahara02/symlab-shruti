@@ -149,7 +149,7 @@ recogniser is in <code>step.failures</code>. Nothing the core says is thrown.</l
 </tbody>
 </table></div>
 <p><code>LanguageDraft</code>: <code>{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, nearHeadingPermille? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
 <code>&quot;greek&quot;</code>, <code>&quot;han&quot;</code>, <code>&quot;other&quot;</code>. <code>digitsAreDecisive</code> is <code>true</code> and <code>foreignSharePermille</code> the core's default when left
 out. <code>phantoms</code> are phrases recognisers write over silence; <code>numberWords</code> (<code>[{ word: &quot;eighteen&quot;, value: 18 }]</code>),
 <code>numberJoiners</code> (<code>[&quot;and&quot;]</code>) and <code>units</code> (<code>[{ word: &quot;millimetres&quot;, written: &quot;mm&quot; }]</code>) serve the <code>number</code> and <code>unit</code>
@@ -160,7 +160,12 @@ are commands when said on their own; <code>patterns</code> are commands with hea
 decisive word), <code>{ command: &quot;change&quot;, prefix: &quot;change&quot;, middle: &quot;to&quot; }</code> (&quot;change left to right&quot;: the last
 occurrence of the heard words in the recent phrases) and <code>{ command: &quot;goTo&quot;, prefix: &quot;go to&quot; }</code> (&quot;go to comments&quot;:
 the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
-<code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>).</p>
+<code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>). <code>nearHeadingPermille</code> (0 to 500,
+default 300; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language (the
+field's <code>names</code>) and still be asked about as that heading misheard: a question of kind <code>&quot;nearHeading&quot;</code> whose option
+1 is the name, never a silent guess. It is counted in letter edits per thousand letters of the longer of the two. A
+phrase with a decisive word the name lacks (&quot;no&quot;, &quot;left&quot;), a name inside a longer sentence, and the exact name are
+never asked about; a second hearing that wrote the name exactly settles it with no question.</p>
 <p><code>RecogniserDraft</code>: <code>{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }</code>. <code>languages</code> empty or left out: all.
 <code>shortestMs</code> (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
 next recogniser that takes it, and when none does, it is not heard (see <code>cut</code> and <code>notHeard</code>).</p>
@@ -319,9 +324,14 @@ the same clock, one per word; empty when the recogniser gave no word times.</li>
 <li>An item: <code>{ id, owner, place, certainty, spans, text, disputes, forms }</code>; <code>owner</code> is <code>&quot;engine&quot;</code> or <code>&quot;person&quot;</code>,
 <code>disputes</code> the ids of the questions about its words, <code>forms</code> the words written by a rule:
 <code>[{ rule, span, written }]</code>, with <code>text</code> holding what the rule wrote.</li>
-<li>A question: <code>{ id, kind, part, words, options, recommended }</code>; <code>kind</code> is <code>&quot;heardDifferently&quot;</code> or <code>&quot;heardOnce&quot;</code>,
-<code>options</code> the texts to choose from, <code>recommended</code> the option two of three hearings agree on (a third hearing was
-asked and agreed with one of them), or <code>null</code>. It is a hint: nothing is settled without the person's reply.</li>
+<li>A question: <code>{ id, kind, part, words, options, recommended }</code>; <code>kind</code> is <code>&quot;heardDifferently&quot;</code>, <code>&quot;heardOnce&quot;</code> or
+<code>&quot;nearHeading&quot;</code>, <code>options</code> the texts to choose from, <code>recommended</code> the option two of three hearings agree on (a
+third hearing was asked and agreed with one of them), or <code>null</code>. It is a hint: nothing is settled without the
+person's reply. A <code>&quot;nearHeading&quot;</code> question holds every word of a phrase said alone that is close to a field's
+spoken name, such as <code>{ &quot;id&quot;: 0, &quot;kind&quot;: &quot;nearHeading&quot;, &quot;part&quot;: 2, &quot;words&quot;: { &quot;start&quot;: 0, &quot;end&quot;: 1 }, &quot;options&quot;:
+[&quot;Sommery.&quot;, &quot;summary&quot;], &quot;recommended&quot;: null }</code>; option 1 is the name in normal form. While it is open, every
+item holding words said after it names it in <code>disputes</code> and is shown to confirm; choosing 1 makes the name the
+phrase's words, and the next placement places everything again.</li>
 </ul>
 <p>The <code>started</code> event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to <code>Dictation.start</code>.</p>

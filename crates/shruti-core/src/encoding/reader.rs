@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::encoding::writer::ENCODING_VERSION;
+use crate::encoding::writer::{ENCODING_VERSION, ENCODING_VERSION_OLDEST};
 
 /// Why bytes could not be read as the canonical encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub enum DecodeError {
         /// The byte where the entry starts.
         at: u64,
     },
-    /// The encoding's version is not `ENCODING_VERSION`.
+    /// The encoding's version is neither `ENCODING_VERSION` nor an older one still read.
     UnknownVersion {
         /// The version found.
         found: u64,
@@ -89,6 +89,7 @@ pub trait Decode: Sized {
 pub struct Decoder<'bytes> {
     bytes: &'bytes [u8],
     position: usize,
+    version: u32,
 }
 
 /// Bits of a number read per LEB128 byte.
@@ -103,10 +104,20 @@ const LEB_BYTES_MAX: u32 = 10;
 const LEB_LAST_MAX: u8 = 1;
 
 impl<'bytes> Decoder<'bytes> {
-    /// A reader at the first byte. The version is not read: see `version`.
+    /// A reader at the first byte. The version is not read: see `version`. Until it is, the
+    /// bytes are read as `ENCODING_VERSION` writes them.
     #[must_use]
     pub fn new(bytes: &'bytes [u8]) -> Decoder<'bytes> {
-        Decoder { bytes, position: 0 }
+        Decoder {
+            bytes,
+            position: 0,
+            version: ENCODING_VERSION,
+        }
+    }
+
+    /// The version the bytes are read as: the one `version` read, else `ENCODING_VERSION`.
+    pub(crate) fn version_read(&self) -> u32 {
+        self.version
     }
 
     /// The position of the next byte to read.
@@ -121,16 +132,20 @@ impl<'bytes> Decoder<'bytes> {
         self.bytes.len().saturating_sub(self.position)
     }
 
-    /// Reads the version and refuses any but `ENCODING_VERSION`.
+    /// Reads the version and refuses any but `ENCODING_VERSION` and the older ones still read
+    /// (from version 5); what follows is read as that version wrote it.
     ///
     /// # Errors
     /// `UnknownVersion`, or the errors of `u64`.
     pub fn version(&mut self) -> Result<(), DecodeError> {
         let found = self.u64()?;
-        if found == u64::from(ENCODING_VERSION) {
-            Ok(())
-        } else {
-            Err(DecodeError::UnknownVersion { found })
+        let known = u64::from(ENCODING_VERSION_OLDEST)..=u64::from(ENCODING_VERSION);
+        match u32::try_from(found) {
+            Ok(version) if known.contains(&found) => {
+                self.version = version;
+                Ok(())
+            }
+            Ok(_) | Err(_) => Err(DecodeError::UnknownVersion { found }),
         }
     }
 

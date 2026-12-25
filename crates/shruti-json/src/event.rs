@@ -212,6 +212,7 @@ pub fn question_json(question: &Question) -> Value {
     let kind = match question.kind {
         QuestionKind::HeardDifferently => "heardDifferently",
         QuestionKind::HeardOnce => "heardOnce",
+        QuestionKind::NearHeading => "nearHeading",
     };
     let options = question.options.iter().map(|option| option.as_str());
     json!({

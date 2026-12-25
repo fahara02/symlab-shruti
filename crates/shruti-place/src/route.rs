@@ -6,8 +6,14 @@
 //! 4. Otherwise a sentence goes to the field whose terms it holds most often; a tie goes to the
 //!    field that stands first on the page.
 //! 5. Otherwise it goes to the cursor's field, to be confirmed; with no cursor it is not placed.
+//!
+//! A sentence that waits in the core's question about a heading misheard is shown, not placed,
+//! and every sentence after it is routed to be confirmed until the next heading: where it goes
+//! depends on the person's answer.
 
-use shruti_core::{Certainty, FieldId, FieldShape, Focus, Layout, Place};
+use std::collections::BTreeSet;
+
+use shruti_core::{Certainty, FieldId, FieldShape, Focus, Layout, Place, Source};
 
 use crate::describe::{Description, Field};
 use crate::words::Word;
@@ -32,30 +38,67 @@ pub struct RouteContext<'a> {
     pub layout: &'a Layout,
     /// The person's cursor.
     pub focus: &'a Focus,
+    /// Words of open questions about a heading misheard.
+    pub near_headings: &'a BTreeSet<(Source, u32)>,
 }
 
 /// Sends every sentence to its place.
 #[must_use]
 pub fn route<'a>(sentences: &[&'a [Word]], context: RouteContext<'_>) -> Vec<Routed<'a>> {
-    let mut current: Option<&Field> = None;
-    let mut routed = Vec::with_capacity(sentences.len());
-    for sentence in sentences {
+    let mut walk = Walk {
+        current: None,
+        in_doubt: false,
+    };
+    sentences
+        .iter()
+        .map(|sentence| walk.route(sentence, context))
+        .collect()
+}
+
+/// What the sentences before have set: the current heading, and whether a heading misheard
+/// waits for the person's answer.
+struct Walk<'d> {
+    current: Option<&'d Field>,
+    in_doubt: bool,
+}
+
+impl<'d> Walk<'d> {
+    /// Where one sentence goes, after the sentences before it.
+    fn route<'a>(&mut self, sentence: &'a [Word], context: RouteContext<'d>) -> Routed<'a> {
         if let Some(only) = context.focus.field.as_ref().filter(|_| context.focus.only) {
-            routed.push(to_field(sentence, only, Certainty::Certain, context));
-            continue;
+            return to_field(sentence, only, Certainty::Certain, context);
+        }
+        if is_asked_heading(sentence, context.near_headings) {
+            self.in_doubt = true;
+            return Routed {
+                words: sentence,
+                place: Place::NotPlaced,
+                certainty: Certainty::ToConfirm,
+            };
         }
         if let Some(field) = heading_of(sentence, context.description) {
-            current = Some(field);
-            routed.push(Routed {
+            self.current = Some(field);
+            self.in_doubt = false;
+            return Routed {
                 words: sentence,
                 place: Place::Instruction,
                 certainty: Certainty::Certain,
-            });
-            continue;
+            };
         }
-        routed.push(route_one(sentence, current, context));
+        let mut routed = route_one(sentence, self.current, context);
+        if self.in_doubt {
+            routed.certainty = Certainty::ToConfirm;
+        }
+        routed
     }
-    routed
+}
+
+/// True when every word of the sentence waits in a question about a heading misheard.
+fn is_asked_heading(sentence: &[Word], near_headings: &BTreeSet<(Source, u32)>) -> bool {
+    !sentence.is_empty()
+        && sentence
+            .iter()
+            .all(|word| near_headings.contains(&(word.source, word.index)))
 }
 
 /// Where one sentence goes when it is not a heading.

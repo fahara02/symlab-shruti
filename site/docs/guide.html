@@ -36,6 +36,7 @@
           <li><a href="#rebuild-after-a-crash">Rebuild after a crash</a></li>
           <li><a href="#show-questions-and-doubt">Show questions and doubt</a></li>
           <li><a href="#corrections-by-voice">Corrections by voice</a></li>
+          <li><a href="#headings-misheard">Headings misheard</a></li>
           <li><a href="#words-per-field">Words per field</a></li>
           <li><a href="#two-languages-in-one-dictation">Two languages in one dictation</a></li>
           <li><a href="#a-third-hearing">A third hearing</a></li>
@@ -184,7 +185,9 @@ to recognisers only with parts of this language; <code>decisive</code> words, co
 <code>phantoms</code>, phrases recognisers are known to write over silence or noise (an answer that is nothing but one of them is
 refused); <code>number_words</code> (such as <code>(&quot;twelve&quot;, 12)</code>, <code>(&quot;hundred&quot;, 100)</code>), <code>number_joiners</code> (such as &quot;and&quot;) and
 <code>units</code> (such as <code>(&quot;millimetres&quot;, &quot;mm&quot;)</code>), for the rules of form; and <code>equivalents</code>, groups of words that mean the same when two hearings are compared, such as <code>[&quot;18&quot;, &quot;eighteen&quot;]</code>. A
-group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal.</p>
+group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal. <code>near_heading_permille</code> (300 from
+<code>new</code>; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language and still be
+put to the person as that heading misheard (see <a href="#headings-misheard">Headings misheard</a>).</p>
 <p><strong>A recogniser</strong> (<code>RecogniserDraft::new(name)</code>): <code>languages</code> it serves (empty: all), its own <code>answer_budget_ms</code>
 (<code>None</code>: the default), <code>fallback</code>, which marks its text as provisional, and <code>shortest_ms</code> (0 to 10,000; 0: none),
 the shortest part it is sent. A shorter part goes to the next recogniser in the order that takes it.</p>
@@ -211,7 +214,7 @@ confirm&quot;, whatever the placer said.</p>
 its fields repeat in rows, from 1. <code>FieldDraft::alone(id)</code> is a field that takes a decisive word by itself, such as a
 side or a yes or no; only there may a decisive word stand apart from the word after it.</p>
 <h3 id="settings-reference"><a class="anchor" href="#settings-reference">Settings reference</a></h3>
-<p>33 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
+<p>34 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
 outside its range is a <code>SettingsProblem::OutOfRange</code> naming the setting. A &quot;fixed&quot; limit is not a setting: the
 default is the limit.</p>
 <div class="table"><table>
@@ -245,6 +248,7 @@ default is the limit.</p>
 <tr><td><code>word_list_max</code></td><td>100</td><td>not a setting</td><td>fixed: words in each of a language's <code>words</code>, <code>decisive</code> and <code>equivalents</code></td><td>Words in one language's word list. Some cloud recognisers bill more above 100.</td></tr>
 <tr><td><code>correction_reach_phrases</code></td><td>5</td><td>not a setting</td><td>fixed: phrases a spoken &quot;change … to …&quot; looks back over</td><td>Phrases, counted back from the last, in which &quot;change &lt;a&gt; to &lt;b&gt;&quot; looks for the words <code>a</code>. A person correcting by voice means what they just said; reaching further back would let a common word be changed in a phrase they no longer see.</td></tr>
 <tr><td><code>foreign_share_permille</code></td><td>300 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>LanguageDraft::foreign_share_permille</code></td><td>Share of letters from scripts the language does not allow, above which an answer is refused.</td></tr>
+<tr><td><code>near_heading_permille</code></td><td>300 ‰</td><td>0 ‰ to 500 ‰</td><td><code>LanguageDraft::near_heading_permille</code></td><td>How far a phrase said alone may be from a field's spoken name and still be asked about as that heading misheard: edits of letters per thousand letters of the longer of the two. 300 is measured: misheard headings (&quot;sommery&quot; for &quot;summary&quot;, &quot;note&quot; for &quot;notes&quot;) lie at 285 or below, ordinary short answers (&quot;no&quot;, &quot;none&quot;, &quot;sorry&quot;, &quot;left&quot;) at 400 or above; see the table in <code>recognition/heading.rs</code>. 0: never asked. Above 500, half the letters could differ.</td></tr>
 <tr><td><code>low_confidence_permille</code></td><td>0 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>SettingsDraft::low_confidence_permille</code></td><td>Confidence below which a phrase is shown as low. 0: never.</td></tr>
 <tr><td><code>part_gaps_max</code></td><td>32</td><td>1 to 1,024</td><td><code>limits.part_gaps_max</code></td><td>Gaps remembered in one part; a part with more is not heard.</td></tr>
 <tr><td><code>recognisers_max</code></td><td>16</td><td>not a setting</td><td>fixed: recognisers in <code>SettingsDraft::recognisers</code></td><td>Recognisers in the settings.</td></tr>
@@ -695,6 +699,22 @@ word. A correction is made of heard words, keeps the place of the word it replac
 the person's own word, a word inside an open question, no such field) stays as words, shown, never dropped. A
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like &quot;scratch that&quot;.</p>
+<h2 id="headings-misheard"><a class="anchor" href="#headings-misheard">Headings misheard</a></h2>
+<p>A spoken heading decides where everything after it goes, so a misheard one (&quot;Sommery.&quot; for &quot;Summary&quot;) would send
+every later phrase to the wrong field. When a whole phrase, said alone, is close to a field's spoken name in its
+language (<code>FieldDraft::names</code>) but not equal to it, the core asks: a question of kind <code>QuestionKind::NearHeading</code>,
+option 0 the phrase as heard, option 1 the name. While it is open, every item holding words said after it names the
+question in <code>disputes</code> and is shown to confirm; the rule placer shows the phrase itself as not placed. Choosing 1
+makes the name the phrase's words (a heading, then), and the next placement places everything again; choosing 0 or
+dismissing keeps the words as text. It is never a silent guess.</p>
+<p>Closeness is counted in letter edits (insert, delete, replace) per thousand letters of the longer of the phrase and
+the name, both in normal form, marks that combine with a letter counted as letters; the limit is the language's
+<code>near_heading_permille</code>, 300 by default. The default is measured: misheard headings such as &quot;sommery&quot; for &quot;summary&quot;
+(285) and &quot;note&quot; for &quot;notes&quot; (200) lie at or below it, ordinary short answers such as &quot;none&quot; (400), &quot;sorry&quot; (571) and
+&quot;no&quot; (600) above it; the table is in <code>crates/shruti-core/src/recognition/heading.rs</code>. Never asked about: a phrase
+with a decisive word the name does not hold (&quot;Not cracked.&quot;, &quot;No.&quot;, &quot;Left.&quot;), a phrase of more words than the name
+and one more (a name inside a sentence), and the exact name. When a second hearing wrote the name exactly, that
+settles it: the second hearing's words are the phrase, with no question.</p>
 <h2 id="words-per-field"><a class="anchor" href="#words-per-field">Words per field</a></h2>
 <p>A field may carry words recognisers should expect while the cursor stands in it, <code>FieldDraft.words</code>: &quot;millimetres&quot;
 for a measurement, &quot;left&quot; and &quot;right&quot; for a side. Each hearing's word list is the language's words plus the focused

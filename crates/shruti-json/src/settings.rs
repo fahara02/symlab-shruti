@@ -62,7 +62,7 @@ pub fn read_settings(value: &Value, path: &str) -> Result<SettingsDraft, JsonPro
 }
 
 /// The keys of a language.
-const LANGUAGE_KEYS: [&str; 14] = [
+const LANGUAGE_KEYS: [&str; 15] = [
     "patterns",
     "code",
     "scripts",
@@ -77,6 +77,7 @@ const LANGUAGE_KEYS: [&str; 14] = [
     "decimalPoints",
     "commands",
     "equivalents",
+    "nearHeadingPermille",
 ];
 
 /// Reads a language: `code` and `scripts` are needed, the rest take `LanguageDraft::new`'s.
@@ -102,6 +103,8 @@ fn read_language(value: &Value, path: &str) -> Result<LanguageDraft, JsonProblem
     language.digits_are_decisive = object.bool_or("digitsAreDecisive", true)?;
     let share = language.foreign_share_permille;
     language.foreign_share_permille = object.whole_or("foreignSharePermille", share)?;
+    let near = language.near_heading_permille;
+    language.near_heading_permille = object.whole_or("nearHeadingPermille", near)?;
     let numbers = object.array("numberWords")?.into_iter();
     language.number_words = numbers
         .map(|(number, at)| read_number_word(number, &at))
@@ -408,6 +411,7 @@ mod tests {
         english.decisive = vec!["left".to_owned(), "no".to_owned()];
         english.digits_are_decisive = false;
         english.foreign_share_permille = 300;
+        english.near_heading_permille = 250;
         english.phantoms = vec!["thank you".to_owned()];
         english.number_words = vec![("eighteen".to_owned(), 18), ("hundred".to_owned(), 100)];
         english.number_joiners = vec!["and".to_owned()];
@@ -471,7 +475,7 @@ mod tests {
                 "numberJoiners": ["and"], "decimalPoints": ["point"],
                 "commands": [{ "phrase": "scratch that", "command": "undoLast" }],
                 "units": [{ "word": "millimetres", "written": "mm" }],
-                "equivalents": [["18", "eighteen"]],
+                "equivalents": [["18", "eighteen"]], "nearHeadingPermille": 250,
             }],
             "recognisers": [
                 { "name": "cloud" },

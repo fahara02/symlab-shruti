@@ -690,6 +690,7 @@ enum QuestionKind {
   QUESTION_KIND_UNSPECIFIED = 0;
   QUESTION_KIND_HEARD_DIFFERENTLY = 1;
   QUESTION_KIND_HEARD_ONCE = 2;
+  QUESTION_KIND_NEAR_HEADING = 3; // a phrase alone close to a field's spoken name; option 1 is the name
 }
 
 message Question {

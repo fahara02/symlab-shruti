@@ -15,6 +15,7 @@ const SET_ELSEWHERE = {
   sample_rate_hz: { owner: "SettingsDraft", field: "sample_rate_hz" },
   low_confidence_permille: { owner: "SettingsDraft", field: "low_confidence_permille" },
   foreign_share_permille: { owner: "LanguageDraft", field: "foreign_share_permille" },
+  near_heading_permille: { owner: "LanguageDraft", field: "near_heading_permille" },
   answer_budget_ms: { owner: "RecogniserDraft", field: "answer_budget_ms" },
   shortest_ms: { owner: "RecogniserDraft", field: "shortest_ms" },
 };

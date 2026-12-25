@@ -163,6 +163,16 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-VOICE-004 | "next row" moves the cursor to the next row of the group its field is in; "go to <name>" moves it to the field the language calls so (spoken names per language and field, from the settings). Each move is an event. |
 | REQ-VOICE-005 | Command phrases and patterns are settings, checked as a whole (a fixed phrase takes no heard words; a pattern has a prefix, and a middle exactly when it is a change; spoken names of fields name a language of the settings and a field that takes words, once per language). A phrase is a command only when all of it fits; a command's own words are withdrawn in the same step. A command that cannot act, or a correction whose words two hearings heard differently, stays as words. |
 
+## Headings misheard
+| Id | Requirement |
+|---|---|
+| REQ-HEAD-001 | A phrase that, as a whole and said alone, is close to a spoken name of a field in its language (`FieldDraft::names`) but not equal to it raises a question of kind `NearHeading`, holding all its words, with the phrase as heard as option 0 and the name as option 1; never a silent guess. While it is open, every engine item holding a word of a later phrase (or of an answer standing in one) names it and is shown to confirm; choosing the name makes it the phrase's words, and everything is placed again. |
+| REQ-HEAD-002 | Closeness is letter edits per thousand letters of the longer of the phrase and the name, in normal form; the limit is a setting per language, `near_heading_permille` (0 to 500, 0 never asks), with a measured default (300) that separates misheard headings from ordinary short answers, held by a table in a test. |
+| REQ-HEAD-003 | Stays text, with no question: a phrase holding a decisive word the name does not hold ("Not cracked.", "No.", "Left."), a phrase of more words than the name and one more (a name inside a longer sentence), and the exact name. |
+| REQ-HEAD-004 | The limit is read from settings with a default when left out, so earlier settings load unchanged; a journal of encoding version 5 still reads, with the limit at 0, as it ran. |
+| REQ-HEAD-005 | When the first hearing is close to a name and the second hearing wrote that name exactly, the second hearing's answer is the phrase, with no question. |
+| REQ-HEAD-006 | The rule placer shows a phrase waiting in a `NearHeading` question as not placed, to confirm, and routes the sentences after it to confirm until the next heading. |
+
 ## Live words
 | Id | Requirement |
 |---|---|

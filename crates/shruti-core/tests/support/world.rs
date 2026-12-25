@@ -57,14 +57,17 @@ const ENGLISH: [&str; 12] = [
 ];
 const BANGLA: [&str; 4] = ["বাম", "ডান", "না", "আছে"];
 
-/// Parts that are spoken commands when the settings have them, and words otherwise.
-const COMMANDS: [&[&str]; 6] = [
+/// Parts that are spoken commands when the settings have them, and words otherwise; the last
+/// two are headings misheard when fields have spoken names, and questions then.
+const COMMANDS: [&[&str]; 8] = [
     &["no", "left"],
     &["no", "right"],
     &["change", "water", "to", "dust"],
     &["next", "row"],
     &["go", "to", "amount"],
     &["scratch", "that"],
+    &["sommery."],
+    &["note"],
 ];
 
 /// The simulated world of one run.
@@ -668,7 +671,8 @@ fn settings_for(rng: &mut Rng) -> Settings {
 /// script, which must never go with an English hearing.
 const FIELD_WORDS: [&str; 3] = ["dust", "seen", "বাম"];
 
-/// Spoken commands, patterns, field words and spoken names of fields, in English.
+/// Spoken commands, patterns, field words and spoken names of fields, in English: the names
+/// make phrases close to them headings misheard.
 fn add_spoken_commands(draft: &mut SettingsDraft) {
     let english = &mut draft.languages[0];
     english.commands = vec![
@@ -689,6 +693,8 @@ fn add_spoken_commands(draft: &mut SettingsDraft) {
     fields[1].words = FIELD_WORDS.iter().map(|word| (*word).to_owned()).collect();
     fields[2].fields[0].words = vec!["seen".to_owned()];
     fields[2].fields[1].names = vec![("en".to_owned(), "amount".to_owned())];
+    fields[0].names = vec![("en".to_owned(), "notes".to_owned())];
+    fields[1].names = vec![("en".to_owned(), "summary".to_owned())];
 }
 
 /// One item of a structured placement.

@@ -54,6 +54,12 @@ export interface LanguageDraft {
   patterns?: { command: VoiceCommand; prefix: string; middle?: string }[];
   /** Groups of words that mean the same when two hearings are compared. Default: none. */
   equivalents?: string[][];
+  /**
+   * How far a phrase said alone may be from a field's spoken name (the layout's `names`) and
+   * still be asked about as that heading misheard (question kind "nearHeading"), in letter
+   * edits per thousand letters, 0 to 500; 0 never asks. Default: 300.
+   */
+  nearHeadingPermille?: number;
 }
 
 /** A recogniser as the host writes it. */
@@ -185,6 +191,9 @@ export type Reply =
 
 /** A command spoken as a phrase of its own. */
 export type VoiceCommand = "undoLast" | "correctLast" | "change" | "nextRow" | "goTo";
+
+/** Why a question was raised. */
+export type QuestionKind = "heardDifferently" | "heardOnce" | "nearHeading";
 
 /** A rule of the engine that writes heard words another way. */
 export type Rule = "number" | "unit";
@@ -460,7 +469,8 @@ export interface Placement {
 
 export interface Question {
   id: number;
-  kind: "heardDifferently" | "heardOnce";
+  /** "nearHeading": a phrase alone close to a field's spoken name; option 1 is the name. */
+  kind: QuestionKind;
   part: number;
   words: WordRange;
   options: string[];
@@ -577,7 +587,7 @@ export type HistoryEntry = { seq: number; at: number } & (
   | {
       kind: "asked";
       question: number;
-      questionKind: "heardDifferently" | "heardOnce";
+      questionKind: QuestionKind;
       part: number;
       options: string[];
       recommended: number | null;

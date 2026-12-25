@@ -15,6 +15,7 @@ use crate::model::script::Script;
 use crate::model::settings::Settings;
 use crate::model::wish::{HearWish, Wish};
 use crate::recognition::compare::{Dispute, disputes, recommend};
+use crate::recognition::heading::{near_heading, second_settles};
 use crate::recognition::hearing::{Heard, Hearing};
 
 impl Stepper<'_> {
@@ -322,24 +323,31 @@ impl Stepper<'_> {
         }
     }
 
-    /// The phrase of a heard part, with the disputes of its two hearings.
+    /// The phrase of a heard part, with the disputes of its two hearings and, for a heading
+    /// misheard, its question. A second hearing that wrote the heading's name exactly is chosen.
     fn phrase_of(&self, part: PartNo, work: &PartHearing, heard: Heard) -> Resolution {
         let low = self.settings.low_confidence();
         let language = self.settings.language(&work.language);
-        let found = match (&heard.second, language) {
+        let heard = self.settle_heading(heard, language);
+        let mut found = match (&heard.second, language) {
             (Some(second), Some(language)) => {
                 let found = disputes(heard.text.as_str(), second.as_str(), language);
                 with_recommendations(found, &heard, language)
             }
             (Some(_) | None, _) => Vec::new(),
         };
+        let disputed = !found.is_empty();
+        let layout = self.settings.layout();
+        found.extend(language.and_then(|language| {
+            near_heading(heard.text.as_str(), language, layout).filter(|_| !disputed)
+        }));
         let fallback = self.settings.recogniser(heard.recogniser);
         let silent = heard.text.as_str().is_empty();
         let doubt = Doubt {
             provisional: heard.provisional || fallback.is_some_and(|r| r.is_fallback()),
             low_confidence: heard.confidence.is_some_and(|value| value < low),
             unchecked: work.hearing.wants_second() && heard.second.is_none() && !silent,
-            disputed: !found.is_empty(),
+            disputed,
             unasked: false,
         };
         let times = times_on_clock(work, &heard.times, self.settings.sample_rate());
@@ -356,6 +364,25 @@ impl Stepper<'_> {
             times,
         };
         Resolution::Heard(Box::new(phrase), found)
+    }
+}
+
+impl Stepper<'_> {
+    /// The hearing with the second hearing's answer chosen when the first is close to a field's
+    /// spoken name and the second wrote that name exactly; unchanged otherwise.
+    fn settle_heading(&self, heard: Heard, language: Option<&Language>) -> Heard {
+        let layout = self.settings.layout();
+        let settles = match (&heard.second, language) {
+            (Some(second), Some(language)) => {
+                second_settles(heard.text.as_str(), second.as_str(), language, layout)
+            }
+            (Some(_) | None, _) => false,
+        };
+        if settles {
+            heard.second_chosen()
+        } else {
+            heard
+        }
     }
 }
 

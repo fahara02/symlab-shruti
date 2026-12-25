@@ -6,7 +6,9 @@ use std::sync::Arc;
 use crate::base::units::Permille;
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
-use crate::model::defaults::{FOREIGN_SHARE_PERMILLE, NAME_CHARS_MAX, WORD_LIST_MAX};
+use crate::model::defaults::{
+    Bound, FOREIGN_SHARE_PERMILLE, NAME_CHARS_MAX, NEAR_HEADING_PERMILLE, WORD_LIST_MAX,
+};
 use crate::model::form::{CommandPattern, VoiceCommand};
 use crate::model::pattern::{CheckedPattern, Matched, match_patterns};
 use crate::model::problem::SettingsProblem;
@@ -51,6 +53,10 @@ pub struct LanguageDraft {
     /// Groups of words that mean the same when two hearings are compared, such as
     /// `["18", "eighteen"]` or `["l", "left"]`: a difference within a group raises no question.
     pub equivalents: Vec<Vec<String>>,
+    /// How far a phrase said alone may be from a field's spoken name in this language and still
+    /// be asked about as that heading misheard, in edits per thousand letters; 0 never asks.
+    /// `LanguageDraft::new` sets `defaults::NEAR_HEADING_PERMILLE`.
+    pub near_heading_permille: u16,
 }
 
 impl LanguageDraft {
@@ -62,6 +68,7 @@ impl LanguageDraft {
             scripts: scripts.to_vec(),
             digits_are_decisive: true,
             foreign_share_permille: u16::try_from(FOREIGN_SHARE_PERMILLE.default).unwrap_or(0),
+            near_heading_permille: u16::try_from(NEAR_HEADING_PERMILLE.default).unwrap_or(0),
             ..LanguageDraft::default()
         }
     }
@@ -84,6 +91,7 @@ pub struct Language {
     units: BTreeMap<String, String>,
     commands: BTreeMap<String, VoiceCommand>,
     patterns: Vec<CheckedPattern>,
+    near_heading: Permille,
 }
 
 impl Language {
@@ -117,6 +125,7 @@ impl Language {
                 .map(|(phrase, command)| (normal_phrase(phrase), *command))
                 .collect(),
             patterns: draft.patterns.iter().map(CheckedPattern::of).collect(),
+            near_heading: Permille::new(draft.near_heading_permille).unwrap_or_default(),
             units: draft
                 .units
                 .iter()
@@ -222,6 +231,12 @@ impl Language {
         !self.phantoms.is_empty() && self.phantoms.contains(&normal_phrase(text))
     }
 
+    /// How far a phrase alone may be from a field's spoken name to be asked about; 0: never.
+    #[must_use]
+    pub fn near_heading(&self) -> Permille {
+        self.near_heading
+    }
+
     /// True when a change of this word changes the meaning.
     #[must_use]
     pub fn is_decisive(&self, word: &str) -> bool {
@@ -290,9 +305,19 @@ fn check_draft(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) {
     check_commands(draft, problems);
     let equivalent_words: usize = draft.equivalents.iter().map(Vec::len).sum();
     check_list_length("equivalent words", equivalent_words, problems);
-    if !FOREIGN_SHARE_PERMILLE.allows(u64::from(draft.foreign_share_permille)) {
-        let value = u64::from(draft.foreign_share_permille);
-        let name = FOREIGN_SHARE_PERMILLE.name;
+    check_permille(
+        FOREIGN_SHARE_PERMILLE,
+        draft.foreign_share_permille,
+        problems,
+    );
+    check_permille(NEAR_HEADING_PERMILLE, draft.near_heading_permille, problems);
+}
+
+/// Reports a value outside its bound.
+fn check_permille(bound: Bound, value: u16, problems: &mut Vec<SettingsProblem>) {
+    let value = u64::from(value);
+    if !bound.allows(value) {
+        let name = bound.name;
         problems.push(SettingsProblem::OutOfRange { name, value });
     }
 }
@@ -355,7 +380,23 @@ impl Encode for Language {
         let written: Vec<CommandPattern> =
             self.patterns.iter().map(CheckedPattern::written).collect();
         out.list(&written);
+        self.near_heading.encode(out);
     }
+}
+
+/// The encoding version that first wrote a language's near-heading limit.
+const NEAR_HEADING_SINCE: u32 = 6;
+
+/// A value written from encoding version `first` on; `None` in bytes of an older version.
+fn since<T>(
+    input: &mut Decoder<'_>,
+    first: u32,
+    read: fn(&mut Decoder<'_>) -> Result<T, DecodeError>,
+) -> Result<Option<T>, DecodeError> {
+    if input.version_read() < first {
+        return Ok(None);
+    }
+    read(input).map(Some)
 }
 
 /// Writes a map as a list of its keys and values, in the order of its keys.
@@ -389,6 +430,7 @@ impl Language {
                 .iter()
                 .map(CheckedPattern::raw)
                 .collect(),
+            near_heading: since(input, NEAR_HEADING_SINCE, Permille::decode)?.unwrap_or_default(),
         })
     }
 
@@ -417,11 +459,8 @@ impl Language {
         check_patterns(&self.patterns, problems);
         self.check_patterns_read(problems);
         check_list_length("equivalent words", self.same.len(), problems);
-        let value = u64::from(self.foreign_share.get());
-        if !FOREIGN_SHARE_PERMILLE.allows(value) {
-            let name = FOREIGN_SHARE_PERMILLE.name;
-            problems.push(SettingsProblem::OutOfRange { name, value });
-        }
+        check_permille(FOREIGN_SHARE_PERMILLE, self.foreign_share.get(), problems);
+        check_permille(NEAR_HEADING_PERMILLE, self.near_heading.get(), problems);
         let groups: Vec<Vec<String>> = self
             .same
             .iter()

@@ -96,5 +96,9 @@ path = "tests/guarantees/sign_off.rs"
 name = "silence"
 path = "tests/guarantees/silence.rs"
 
+[[test]]
+name = "headings_misheard"
+path = "tests/guarantees/headings_misheard.rs"
+
 [lints]
 workspace = true
