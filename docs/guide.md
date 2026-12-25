@@ -807,14 +807,14 @@ VoiceCommand::NextRow)]`. **Patterns** take heard words: a `CommandPattern { com
 |---|---|---|
 | "scratch that" | fixed, `UndoLast` | The phrase before and the command itself are taken out, as if never said. |
 | "next row" | fixed, `NextRow` | The cursor moves to the next row of its group. |
-| "no, right" | pattern `CorrectLast`, prefix "no" | The last decisive word of the phrase before becomes the heard word, which must itself be decisive. |
-| "change twelve to fifteen" | pattern `Change`, prefix "change", middle "to" | The last occurrence of the heard "twelve" in the last five phrases becomes the heard "fifteen". |
+| "no, right" | pattern `CorrectLast`, prefix "no" | The one decisive word of the phrase before becomes the heard word, which must itself be decisive. |
+| "change twelve to fifteen" | pattern `Change`, prefix "change", middle "to" | The heard "twelve", found once in the newest of the last five phrases that holds it, becomes the heard "fifteen". |
 | "go to notes" | pattern `GoTo`, prefix "go to" | The cursor moves to the field the language names "notes" (`FieldDraft.names`). |
 
 A phrase is a command only when all of it fits, so "no crack seen" stays words: "no" is followed by more than one
 word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,
-`Corrected`; the replaced word is marked replaced and still counted. A command that cannot act (nothing to correct,
-the person's own word, a word inside an open question, no such field) stays as words, shown, never dropped. A
+`Corrected`; the replaced word is marked replaced and still counted. A command that cannot act (no such field, no
+row) stays as words, shown, never dropped; a change that cannot be carried out for certain also says why (below). A
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like "scratch that".
 
@@ -837,6 +837,38 @@ dictation.step(now, &Command::LateText { part: PartNo(1), text: Spoken::new("Cra
 Its words become part 1's phrase, and the waiting change is carried out on part 1 in the same step, by events (a
 `LateText`, then `Spoken` and `Corrected` or `Undone`), so a replay of the journal gives the same result. If the change
 is still uncertain on part 1, a new `NotCarriedOut` says why and it waits no more. 0.1.0 changed part 0.
+
+**Uncertain changes.** Each of these keeps its words and says why:
+
+| Before | Said | Reason |
+|---|---|---|
+| nothing, or "A wooden door." | "No, right." | `NoTarget` |
+| "Left window and right door." | "No, right." | `SeveralTargets` (which side was meant?) |
+| "Left window and left door." | "Change left to right." | `SeveralTargets` |
+| "Right window." | "No, right." | `AlreadyThatValue` |
+| "A left-to-right crack." | "No, right." | `HiddenInLongerWord { word: "left-to-right" }` |
+| "বাম জানালা আর ডান দরজা।" | "না, ডান।" | `SeveralTargets` |
+| "ডান জানালা।" | "না, ডান।" | `AlreadyThatValue` |
+| "বামপাশে ফাটল।" | "না, ডান।" | `HiddenInLongerWord { word: "বামপাশে" }` |
+
+"No, right." after "Crack in the left window." (one decisive word, another value) is carried out.
+
+**Decisive words hidden in longer words.** A recogniser may write a side or a negation inside a longer word; a change
+near one could mean a part of it. List such words per language in `hidden_decisive` (JSON `hiddenDecisive`, default
+none). The lists tested in `spoken_changes.rs`:
+
+| Language | `hidden_decisive` |
+|---|---|
+| English | `"left-to-right"`, `"rightward"`, `"leftward"` |
+| Bangla | `"ডানদিকটা"` (the right side), `"বামপাশে"` (on the left side) |
+
+Without the list, such a word is no decisive word, and "No, left." after "The rightward frame is loose." says
+`NoTarget`.
+
+**Agreement is no change.** "No, that's right." agrees. A language's `agreements` (JSON `agreements`) lists its phrases
+of agreement; left out (`None`), English has "that's right", "that is right" and "correct", other languages none. A
+typographic apostrophe counts as a plain one. Set `Some(vec![])` to have none at all; for Bangla, for example,
+`Some(vec!["ঠিক আছে".into()])`.
 
 ## Words per field
 

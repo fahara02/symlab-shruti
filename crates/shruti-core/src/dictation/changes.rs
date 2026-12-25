@@ -125,9 +125,13 @@ impl Stepper<'_> {
     }
 
     /// "no, <word>": one heard decisive word for the decisive word of the phrase before. `None`
-    /// when the words are no correction ("no crack"): they stay words.
+    /// when the words are no correction ("no crack") or agree ("no, that's right"): they stay
+    /// words.
     fn correct_last_verdict(&self, said: Said<'_>, with: WordRange) -> Option<Verdict> {
         let heard = said.range(with);
+        if said.language.is_agreement(&heard.join(" ")) {
+            return None;
+        }
         let [word] = heard.as_slice() else {
             return None;
         };
@@ -140,43 +144,71 @@ impl Stepper<'_> {
                 if let Some(missing_part) = self.gap_before(said.part) {
                     return Some(Err(NotCarriedOut::TargetUnknown { missing_part }));
                 }
-                self.phrase_before(said.part)?
+                let Some(before) = self.phrase_before(said.part) else {
+                    return Some(Err(NotCarriedOut::NoTarget));
+                };
+                before
             }
         };
-        self.correct_in(before, said.part, with)
+        self.correct_in(before, said, (with, word))
     }
 
-    /// The correction of the last decisive word of phrase `before`.
-    fn correct_in(&self, before: PartNo, part: PartNo, with: WordRange) -> Option<Verdict> {
+    /// The correction of the one decisive word of phrase `before` by the heard `word`. Not
+    /// carried out when a listed longer word may hide a decisive word, when there is no decisive
+    /// word or more than one, or when it already reads the heard word.
+    fn correct_in(
+        &self,
+        before: PartNo,
+        said: Said<'_>,
+        (with, word): (WordRange, &str),
+    ) -> Option<Verdict> {
         let board = &self.durable.board;
         let keys = self.reading_of(before);
-        let last = keys
+        if let Some(word) = hidden_word(board, &keys, said.language, None) {
+            return Some(Err(NotCarriedOut::HiddenInLongerWord { word }));
+        }
+        let decisive: Vec<WordKey> = keys
             .into_iter()
-            .rev()
-            .find(|key| is_decisive(board, *key))?;
+            .filter(|key| is_decisive(board, *key))
+            .collect();
+        let target = match decisive.as_slice() {
+            [] => return Some(Err(NotCarriedOut::NoTarget)),
+            [one] => *one,
+            _ => return Some(Err(NotCarriedOut::SeveralTargets)),
+        };
         let (persons, asked) = board.reserved_words();
-        if persons.contains(&last) || asked.contains(&last) {
+        if persons.contains(&target) || asked.contains(&target) {
             return None;
+        }
+        if compared(board, target, said.language) == Some(said.language.compared_form(word)) {
+            return Some(Err(NotCarriedOut::AlreadyThatValue));
         }
         Some(Ok(VoiceAction::Correct {
             command: VoiceCommand::CorrectLast,
-            target: one_word(last)?,
+            target: one_word(target)?,
             with: Span {
-                source: Source::Part(part),
+                source: Source::Part(said.part),
                 words: with,
             },
         }))
     }
 
     /// "change <a> to <b>": the words `a` in the recent phrases, newest first, never past a part
-    /// not heard; `late`: in that part alone.
+    /// not heard; `late`: in that part alone. The newest phrase that holds them must hold them
+    /// once, and no listed longer word there may hide them.
     fn change_verdict_of(&self, said: Said<'_>, matched: &Matched) -> Option<Verdict> {
         let language = said.language;
-        let wanted: Vec<String> = said
-            .range(matched.first)
-            .iter()
-            .map(|word| language.compared_form(word))
-            .collect();
+        let forms = |range: WordRange| -> Vec<String> {
+            let words = said.range(range);
+            words
+                .iter()
+                .map(|word| language.compared_form(word))
+                .collect()
+        };
+        let wanted = forms(matched.first);
+        if wanted == forms(matched.second) {
+            return Some(Err(NotCarriedOut::AlreadyThatValue));
+        }
         let reach = usize::try_from(CORRECTION_REACH_PHRASES.default).unwrap_or(usize::MAX);
         let gap = match said.late {
             Some(_) => None,
@@ -195,36 +227,54 @@ impl Stepper<'_> {
             source: Source::Part(said.part),
             words: matched.second,
         };
-        let found = parts
-            .iter()
-            .find_map(|part| self.last_occurrence(*part, &wanted, language));
-        if let Some(target) = found {
-            let command = VoiceCommand::Change;
-            return Some(Ok(VoiceAction::Correct {
-                command,
-                target,
-                with,
-            }));
+        if let Some(verdict) = self.change_in(&parts, (&wanted, with), language) {
+            return Some(verdict);
         }
         let reached_gap = parts.len() < reach;
-        let gap = gap.filter(|_| reached_gap);
-        gap.map(|missing_part| Err(NotCarriedOut::TargetUnknown { missing_part }))
+        Some(Err(match gap.filter(|_| reached_gap) {
+            Some(missing_part) => NotCarriedOut::TargetUnknown { missing_part },
+            None => NotCarriedOut::NoTarget,
+        }))
     }
 
-    /// The last run of a phrase's words, in its reading order, that reads `wanted`: in one
-    /// source, one word after the other, none held by the person or a question.
-    fn last_occurrence(
+    /// The change of the words `wanted` in the newest of `parts` that holds them, by the heard
+    /// words `with`; `None` when none holds them.
+    fn change_in(
         &self,
-        part: PartNo,
-        wanted: &[String],
+        parts: &[PartNo],
+        (wanted, with): (&[String], Span),
         language: &Language,
-    ) -> Option<Span> {
+    ) -> Option<Verdict> {
         let board = &self.durable.board;
-        let keys = self.reading_of(part);
+        for part in parts {
+            let keys = self.reading_of(*part);
+            if let Some(word) = hidden_word(board, &keys, language, Some(wanted)) {
+                return Some(Err(NotCarriedOut::HiddenInLongerWord { word }));
+            }
+            match self.occurrences(&keys, wanted, language).as_slice() {
+                [] => {}
+                [target] => {
+                    let (command, target) = (VoiceCommand::Change, *target);
+                    return Some(Ok(VoiceAction::Correct {
+                        command,
+                        target,
+                        with,
+                    }));
+                }
+                _ => return Some(Err(NotCarriedOut::SeveralTargets)),
+            }
+        }
+        None
+    }
+
+    /// Every run of words, in reading order, that reads `wanted`: in one source, one word after
+    /// the other, none held by the person or a question.
+    fn occurrences(&self, keys: &[WordKey], wanted: &[String], language: &Language) -> Vec<Span> {
+        let board = &self.durable.board;
         let (persons, asked) = board.reserved_words();
         let length = wanted.len();
-        let starts = (0..=keys.len().saturating_sub(length)).rev();
-        starts.filter(|_| length > 0).find_map(|start| {
+        let starts = (0..=keys.len().saturating_sub(length)).filter(|_| length > 0);
+        let runs = starts.filter_map(|start| {
             let run = keys.get(start..start.checked_add(length)?)?;
             let reads = run
                 .iter()
@@ -234,7 +284,8 @@ impl Stepper<'_> {
                 .iter()
                 .all(|key| !persons.contains(key) && !asked.contains(key));
             (reads && free).then(|| run_span(run)).flatten()
-        })
+        });
+        runs.collect()
     }
 
     /// The text of a part not heard, come later. A spoken change waiting on the part is carried
@@ -326,6 +377,24 @@ fn is_decisive(board: &crate::placement::board::Board, (source, index): WordKey)
         .ok()
         .and_then(|index| marks.get(index).copied())
         .unwrap_or(false)
+}
+
+/// The first word that the language lists as a longer word holding a decisive word; with
+/// `holding`, only one that holds one of those compared forms in its own.
+fn hidden_word(
+    board: &crate::placement::board::Board,
+    keys: &[WordKey],
+    language: &Language,
+    holding: Option<&[String]>,
+) -> Option<Spoken> {
+    keys.iter().find_map(|(source, index)| {
+        let text = board.sources.get(*source)?;
+        let word = text.words.get(usize::try_from(*index).ok()?)?;
+        let normal = crate::model::language::normal_form(word.as_str());
+        let holds =
+            holding.is_none_or(|forms| forms.iter().any(|form| normal.contains(form.as_str())));
+        (language.hides_decisive(word.as_str()) && holds).then(|| word.clone())
+    })
 }
 
 /// A word's compared form in a language.

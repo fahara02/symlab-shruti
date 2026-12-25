@@ -16,6 +16,13 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - A spoken change never reaches past a part that ended not heard or missing: "scratch that", "no, <word>" and
   "change <a> to <b>" after one come back as `TargetUnknown { missing_part }` and wait, their words kept. 0.1.0 changed
   the phrase before the part not heard.
+- A spoken change that cannot be carried out for certain says why, with a test for each in English and Bangla: no
+  target, several targets ("Left window and right door." / "No, right."), the same value already ("Right window." /
+  "No, right."), a decisive word hidden in a longer one. `LanguageDraft::hidden_decisive` (JSON `hiddenDecisive`,
+  default none) lists those longer words ("left-to-right", "rightward", "ডানদিকটা", "বামপাশে"; the tested lists are
+  in the guide). `LanguageDraft::agreements` (JSON `agreements`) lists phrases of agreement, by default for English
+  "that's right", "that is right" and "correct": "No, that's right." is never a change. Both are written behind a new
+  bit of the language's `digits_are_decisive` byte only when set, so earlier journals and digests stay the same.
 - `Command::LateText { part, text }` (JSON `{ kind: "lateText", part, text }`) gives the text of a part that ended not
   heard or missing: a `LateText` event (tag 22) makes it the part's phrase, the part leaves `readiness().not_heard`, and
   a change waiting on it is carried out on that part, in the same step and journalled. The server does not take it
@@ -57,6 +64,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
   typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
+
+- "no, <word>" replaces the decisive word of the phrase before only when it has exactly one: "The left door is not
+  open." / "No, right." no longer replaces "not" (0.1.0 took the last decisive word) but says `SeveralTargets`.
+  "change <a> to <b>" changes the words only when the newest phrase holding them holds them once.
 
 - With `number_words` set, number words are decisive (they compare as digits): "twelve" / "thirteen" now raises a
   question, as a number must.

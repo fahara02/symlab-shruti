@@ -71,6 +71,16 @@ export interface LanguageDraft {
    * whole phrase.
    */
   undoLastSentence?: boolean;
+  /**
+   * Longer words that hold a decisive word ("rightward", "left-to-right", "ডানদিকটা"): a spoken
+   * change near one is not carried out (`hiddenInLongerWord`). Default: none.
+   */
+  hiddenDecisive?: string[];
+  /**
+   * Phrases of agreement: "no, that's right" is never a change. Left out or `null`: the
+   * language's defaults, for English "that's right", "that is right" and "correct".
+   */
+  agreements?: string[] | null;
 }
 
 /** A recogniser as the host writes it. */

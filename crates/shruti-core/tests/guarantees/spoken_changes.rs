@@ -385,3 +385,203 @@ fn a_change_after_a_part_not_heard_with_a_phrase_between_acts_on_that_phrase() {
     assert_eq!(corrections(&step), 1);
     still_whole(&dictation);
 }
+
+/// English and Bangla with the longer words that hide a decisive word, from the guide.
+fn with_hidden(draft: &mut SettingsDraft) {
+    with_commands(draft);
+    draft.languages[0].hidden_decisive = ["left-to-right", "rightward", "leftward"]
+        .map(str::to_owned)
+        .to_vec();
+    draft.languages[1].hidden_decisive = ["ডানদিকটা", "বামপাশে"].map(str::to_owned).to_vec();
+}
+
+/// Says `before` (when given) as part 0 and `said` after it; the command's step.
+fn after(
+    change: fn(&mut SettingsDraft),
+    code: &str,
+    before: &[&str],
+    said: &str,
+) -> (Dictation, Step) {
+    let (mut dictation, _) = start_with(change);
+    if code != "en" {
+        dictation.step(
+            TimeMs(1),
+            &Command::Language {
+                code: code.to_owned(),
+            },
+        );
+    }
+    for (part, text) in before.iter().enumerate() {
+        say(&mut dictation, part as u32, text);
+    }
+    let step = say(&mut dictation, before.len() as u32, said);
+    (dictation, step)
+}
+
+/// The reason a change was not carried out, and that its words stayed.
+fn reason_of(dictation: &Dictation, step: &Step, said: &str) -> NotCarriedOut {
+    let changes = not_carried_out(step);
+    assert_eq!(changes.len(), 1, "{said}: one change not carried out");
+    assert_eq!(corrections(step), 0, "{said}: no silent guess");
+    let part = changes[0].part;
+    assert!(
+        dictation.durable().phrases.contains(&part),
+        "{said}: its words never vanish"
+    );
+    assert!(reading(dictation).ends_with(said), "{said}: its words stay");
+    assert_eq!(dictation.board().unmade.get(&part), Some(&changes[0]));
+    still_whole(dictation);
+    changes[0].reason.clone()
+}
+
+// covers: REQ-FIX-001, REQ-FIX-004
+#[test]
+fn a_change_with_no_target_says_so() {
+    for (code, before, said) in [
+        ("en", &[][..], "No, right."),
+        ("en", &["A wooden door."][..], "No, right."),
+        ("en", &["A wooden door."][..], "Change left to right."),
+        ("bn", &[][..], "না, ডান।"),
+        ("bn", &["কাঠের দরজা।"][..], "না, ডান।"),
+        ("bn", &["কাঠের দরজা।"][..], "বদলাও বাম কে ডান।"),
+    ] {
+        let (dictation, step) = after(with_commands, code, before, said);
+        assert_eq!(
+            reason_of(&dictation, &step, said),
+            NotCarriedOut::NoTarget,
+            "{said}"
+        );
+    }
+}
+
+// covers: REQ-FIX-001, REQ-FIX-004
+#[test]
+fn a_change_with_several_targets_says_so() {
+    for (code, before, said) in [
+        ("en", "Left window and right door.", "No, right."),
+        ("en", "Left window and left door.", "Change left to right."),
+        ("bn", "বাম জানালা আর ডান দরজা।", "না, ডান।"),
+        ("bn", "বাম জানালা আর বাম দরজা।", "বদলাও বাম কে ডান।"),
+    ] {
+        let (dictation, step) = after(with_commands, code, &[before], said);
+        let reason = reason_of(&dictation, &step, said);
+        assert_eq!(reason, NotCarriedOut::SeveralTargets, "{said}");
+    }
+}
+
+// covers: REQ-FIX-001, REQ-FIX-004
+#[test]
+fn a_change_to_the_same_value_says_so() {
+    for (code, before, said) in [
+        ("en", "Right window.", "No, right."),
+        ("en", "Right window.", "Change right to right."),
+        ("bn", "ডান জানালা।", "না, ডান।"),
+        ("bn", "ডান জানালা।", "বদলাও ডান কে ডান।"),
+    ] {
+        let (dictation, step) = after(with_commands, code, &[before], said);
+        let reason = reason_of(&dictation, &step, said);
+        assert_eq!(reason, NotCarriedOut::AlreadyThatValue, "{said}");
+    }
+}
+
+// covers: REQ-FIX-001, REQ-FIX-004, REQ-FIX-005
+#[test]
+fn a_decisive_word_hidden_in_a_longer_one_says_so() {
+    for (code, before, said, hidden) in [
+        (
+            "en",
+            "A left-to-right crack.",
+            "No, right.",
+            "left-to-right",
+        ),
+        (
+            "en",
+            "The rightward frame is loose.",
+            "No, left.",
+            "rightward",
+        ),
+        (
+            "en",
+            "A left-to-right crack.",
+            "Change left to right.",
+            "left-to-right",
+        ),
+        ("bn", "জানালার ডানদিকটা ফাটা।", "না, বাম।", "ডানদিকটা"),
+        ("bn", "বামপাশে ফাটল।", "না, ডান।", "বামপাশে"),
+        ("bn", "বামপাশে ফাটল।", "বদলাও বাম কে ডান।", "বামপাশে"),
+    ] {
+        let (dictation, step) = after(with_hidden, code, &[before], said);
+        let word = Spoken::new(hidden.to_owned());
+        let reason = reason_of(&dictation, &step, said);
+        assert_eq!(reason, NotCarriedOut::HiddenInLongerWord { word }, "{said}");
+    }
+}
+
+// covers: REQ-FIX-005
+#[test]
+fn without_the_list_a_longer_word_is_no_target() {
+    let (dictation, step) = after(
+        with_commands,
+        "en",
+        &["The rightward frame is loose."],
+        "No, left.",
+    );
+    let reason = reason_of(&dictation, &step, "No, left.");
+    assert_eq!(reason, NotCarriedOut::NoTarget);
+}
+
+// covers: REQ-FIX-005
+#[test]
+fn agreement_is_never_a_change() {
+    fn with_bangla_agreement(draft: &mut SettingsDraft) {
+        with_commands(draft);
+        // "ঠিক" is decisive here, so only the agreement keeps "না, ঠিক।" from being a change.
+        draft.languages[1].decisive.push("ঠিক".to_owned());
+        draft.languages[1].agreements = Some(vec!["ঠিক আছে".to_owned(), "ঠিক".to_owned()]);
+    }
+    for (code, before, said) in [
+        ("en", "Crack in the left window.", "No, that's right."),
+        (
+            "en",
+            "Crack in the left window.",
+            "No, that\u{2019}s right.",
+        ),
+        ("en", "Crack in the left window.", "No, that is right."),
+        ("en", "Crack in the left window.", "No, correct."),
+        ("bn", "বাম জানালায় ফাটল।", "না, ঠিক আছে।"),
+        ("bn", "বাম জানালায় ফাটল।", "না, ঠিক।"),
+    ] {
+        let (dictation, step) = after(with_bangla_agreement, code, &[before], said);
+        assert!(not_carried_out(&step).is_empty(), "{said}: agreement");
+        assert_eq!(corrections(&step), 0, "{said}: never a change");
+        assert_eq!(reading(&dictation), format!("{before} {said}"), "{said}");
+        still_whole(&dictation);
+    }
+}
+
+// covers: REQ-FIX-004
+#[test]
+fn a_certain_change_is_still_carried_out() {
+    for (code, before, said, now) in [
+        (
+            "en",
+            "Crack in the left window.",
+            "No, right.",
+            "Crack in the right. window.",
+        ),
+        (
+            "en",
+            "Crack in the left window.",
+            "Change left to right.",
+            "Crack in the right. window.",
+        ),
+        ("bn", "বাম জানালায় ফাটল।", "না, ডান।", "ডান। জানালায় ফাটল।"),
+        ("bn", "বাম জানালায় ফাটল।", "বদলাও বাম কে ডান।", "ডান। জানালায় ফাটল।"),
+    ] {
+        let (dictation, step) = after(with_hidden, code, &[before], said);
+        assert!(not_carried_out(&step).is_empty(), "{said}");
+        assert_eq!(corrections(&step), 1, "{said}");
+        assert_eq!(reading(&dictation), now, "{said}");
+        still_whole(&dictation);
+    }
+}

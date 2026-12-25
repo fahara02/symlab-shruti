@@ -141,23 +141,35 @@ fn still_whole(dictation: &Dictation) {
 
 // covers: REQ-VOICE-002, REQ-VOICE-005
 #[test]
-fn no_word_replaces_the_last_decisive_word_of_the_phrase_before() {
+fn no_word_replaces_the_one_decisive_word_of_the_phrase_before() {
     let mut dictation = dictation();
-    say(&mut dictation, 0, "the left door is not open");
+    say(&mut dictation, 0, "the left door is open");
     let step = say(&mut dictation, 1, "No, right.");
     assert_eq!(spoken_commands(&step), vec![VoiceCommand::CorrectLast]);
-    let target = span(Source::Part(PartNo(0)), 4, 5);
+    let target = span(Source::Part(PartNo(0)), 1, 2);
     let with = span(Source::Part(PartNo(1)), 1, 2);
     assert_eq!(
         corrections(&step),
         vec![(target, with)],
-        "the last decisive word, 'not', is replaced by the heard word"
+        "the decisive word, 'left', is replaced by the heard word"
     );
-    assert_eq!(reading(&dictation), "the left door is right. open");
+    assert_eq!(reading(&dictation), "the right. door is open");
     let tally = dictation.tally().unwrap();
     assert_eq!(tally.replaced, 1, "the old word is marked replaced");
     assert_eq!(tally.withdrawn, 2, "the command's own words are withdrawn");
     assert_eq!(dictation.durable().phrases, vec![PartNo(0)]);
+    still_whole(&dictation);
+}
+
+// covers: REQ-VOICE-002, REQ-FIX-004
+#[test]
+fn no_word_after_two_decisive_words_is_not_a_guess() {
+    let mut dictation = dictation();
+    say(&mut dictation, 0, "the left door is not open");
+    let step = say(&mut dictation, 1, "No, right.");
+    assert!(spoken_commands(&step).is_empty(), "0.1.0 replaced 'not'");
+    assert!(corrections(&step).is_empty());
+    assert_eq!(reading(&dictation), "the left door is not open No, right.");
     still_whole(&dictation);
 }
 
@@ -301,9 +313,9 @@ fn a_correction_heard_differently_is_not_obeyed_and_asks() {
 
 // covers: REQ-VOICE-003, REQ-VOICE-005
 #[test]
-fn change_replaces_the_last_occurrence_of_the_heard_words() {
+fn change_replaces_the_heard_words_in_the_newest_phrase_holding_them() {
     let mut dictation = dictation();
-    say(&mut dictation, 0, "the left door and the left window");
+    say(&mut dictation, 0, "the old door and the left window");
     say(&mut dictation, 1, "a small dust");
     let step = say(&mut dictation, 2, "change the left to the right");
     assert_eq!(spoken_commands(&step), vec![VoiceCommand::Change]);
@@ -312,10 +324,19 @@ fn change_replaces_the_last_occurrence_of_the_heard_words() {
     assert_eq!(corrections(&step), vec![(target, with)]);
     assert_eq!(
         reading(&dictation),
-        "the left door and the right window a small dust"
+        "the old door and the right window a small dust"
     );
     assert_eq!(dictation.tally().unwrap().withdrawn, 6);
     still_whole(&dictation);
+
+    let mut twice = self::dictation();
+    say(&mut twice, 0, "the left door and the left window");
+    let step = say(&mut twice, 1, "change the left to the right");
+    assert!(
+        spoken_commands(&step).is_empty(),
+        "words said twice are not a guess (0.1.0 took the last)"
+    );
+    still_whole(&twice);
 }
 
 // covers: REQ-VOICE-003

@@ -56,16 +56,7 @@ fn happened_json(what: &Happened) -> Value {
 /// The entries that carry heard or placed text; `None` for the others.
 fn text_json(what: &Happened) -> Option<Value> {
     match what {
-        Happened::Heard {
-            part,
-            language,
-            recogniser,
-            text,
-            doubt,
-        } => Some(json!({
-            "kind": "heard", "part": part.0, "language": language, "recogniser": recogniser.0,
-            "text": text.as_str(), "doubt": doubt_json(*doubt),
-        })),
+        Happened::Heard { .. } => heard_json(what),
         Happened::Placed {
             item,
             place,
@@ -97,6 +88,24 @@ fn text_json(what: &Happened) -> Option<Value> {
         | Happened::Stopping { .. }
         | Happened::Finished { .. } => None,
     }
+}
+
+/// A heard phrase; `None` for any other entry.
+fn heard_json(what: &Happened) -> Option<Value> {
+    let Happened::Heard {
+        part,
+        language,
+        recogniser,
+        text,
+        doubt,
+    } = what
+    else {
+        return None;
+    };
+    Some(json!({
+        "kind": "heard", "part": part.0, "language": language, "recogniser": recogniser.0,
+        "text": text.as_str(), "doubt": doubt_json(*doubt),
+    }))
 }
 
 /// A spoken correction, the late text of a part not heard, or a spoken change not carried out
