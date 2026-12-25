@@ -859,6 +859,7 @@ part 2 means may be in part 1, so "no, right", "change left to right" and "scrat
 `TargetUnknown { missing_part: PartNo(1) }`, and wait. If the text of part 1 comes later (heard again by the host, or
 typed for it), send it:
 
+<!-- sketch -->
 ```rust
 dictation.step(now, &Command::LateText { part: PartNo(1), text: Spoken::new("Crack in the left window.".into()) });
 ```
