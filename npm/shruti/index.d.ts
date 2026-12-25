@@ -173,7 +173,7 @@ export interface Span {
 }
 
 /** Where an item goes. `row` is 0 for a plain field and from 1 in a group's field. */
-export type Place = { kind: "field"; field: string; row: number } | { kind: "notPlaced" };
+export type Place = { kind: "field"; field: string; row: number } | { kind: "instruction" } | { kind: "notPlaced" };
 
 export type Certainty = "certain" | "toConfirm";
 

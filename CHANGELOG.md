@@ -17,6 +17,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti-wasm`: `Engine::place_by_rules`, `rule_answer`, `read_description` and `read_place_wish` behind it, and a
   dependency on `shruti-place`.
 
+### Fixed
+
+- npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
+
 ## [0.1.0] - 2026-12-25
 
 The first version.
