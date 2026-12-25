@@ -125,7 +125,7 @@ fn hear_id(steps: &[&Step]) -> WishId {
     let wishes = steps.iter().flat_map(|step| step.wishes.iter());
     let mut found = wishes.filter_map(|wish| match wish {
         Wish::Hear(hear) => Some(hear.id),
-        _ => None,
+        Wish::ReadLive(_) | Wish::Place(_) | Wish::Forget(_) => None,
     });
     found.next().expect("a hear wish")
 }
@@ -133,7 +133,7 @@ fn hear_id(steps: &[&Step]) -> WishId {
 fn place_id(step: &Step) -> Option<WishId> {
     step.wishes.iter().find_map(|wish| match wish {
         Wish::Place(place) => Some(place.id),
-        _ => None,
+        Wish::Hear(_) | Wish::ReadLive(_) | Wish::Forget(_) => None,
     })
 }
 

@@ -144,14 +144,12 @@ mod tests {
         let mut pool = BlockPool::new(10, 100);
         assert_eq!(pool.room(), 0);
         assert_eq!(pool.free_count(), 10);
-        let first = pool.take();
-        assert_eq!(first, Some(0));
-        assert!(pool.room() >= 100 && pool.room() < 1_000);
-        let taken: Vec<Option<u32>> = (0..9).map(|_| pool.take()).collect();
-        assert_eq!(taken, (1..10).map(Some).collect::<Vec<_>>());
-        assert_eq!(pool.take(), None);
-        assert_eq!(pool.free_count(), 0);
-        assert!(pool.room() <= 1_000, "room {} past the bound", pool.room());
+        assert_eq!(pool.take(), Some(0));
+        assert!((100..1_000).contains(&pool.room()), "room {}", pool.room());
+        let taken: Vec<Option<u32>> = (0..10).map(|_| pool.take()).collect();
+        let expected: Vec<Option<u32>> = (1..10).map(Some).chain([None]).collect();
+        assert_eq!(taken, expected);
+        assert_eq!((pool.free_count(), pool.room()), (0, 1_000));
     }
 
     // covers: REQ-PERF-004
