@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Dictation } from "../index.js";
+import { Dictation } from "./subject.js";
 import { tone } from "./settings.js";
 
 const SETTINGS = {

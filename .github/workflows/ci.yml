@@ -28,3 +28,34 @@ jobs:
         run: cargo xtask check
       - name: Same in, same out
         run: cargo xtask same
+
+  # The native Node.js addon on Linux x86-64: built as the release builds it, then the tests of
+  # the WebAssembly package through both packages, the parity test and the loader's tests.
+  node-addon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build the WebAssembly package
+        run: |
+          set -eu
+          cargo install --locked wasm-bindgen-cli --version 0.2.130
+          cargo build --release --locked --target wasm32-unknown-unknown -p shruti-wasm
+          wasm-bindgen --target web --no-typescript --out-dir npm/shruti/pkg --out-name shruti_wasm \
+            target/wasm32-unknown-unknown/release/shruti_wasm.wasm
+          (cd npm/shruti && node scripts/after-build.js && npm test)
+      - name: Build the addon and test both packages
+        working-directory: npm/shruti-node
+        run: |
+          set -eu
+          cli=$(node -p "require('./package.json').devDependencies['@napi-rs/cli']")
+          npm install --no-progress --prefix "$RUNNER_TEMP/napi" "@napi-rs/cli@$cli"
+          export PATH="$RUNNER_TEMP/napi/node_modules/.bin:$PATH"
+          npm run build
+          npm test
+          npm run bench -- 10,100

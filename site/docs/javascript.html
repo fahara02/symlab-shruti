@@ -40,6 +40,7 @@
           <li><a href="#history">History</a></li>
           <li><a href="#a-whole-dictation">A whole dictation</a></li>
           <li><a href="#placing-by-rules">Placing by rules</a></li>
+          <li><a href="#native-addon-for-nodejs">Native addon for Node.js</a></li>
           <li><a href="#building-and-testing">Building and testing</a></li>
         </ol>
       </nav>
@@ -75,6 +76,7 @@ dictation.free();</code></pre>
 <li><a href="#the-board">The board</a></li>
 <li><a href="#a-whole-dictation">A whole dictation</a></li>
 <li><a href="#placing-by-rules">Placing by rules</a></li>
+<li><a href="#native-addon-for-nodejs">Native addon for Node.js</a></li>
 <li><a href="#building-and-testing">Building and testing</a></li>
 </ol>
 <h2 id="loading"><a class="anchor" href="#loading">Loading</a></h2>
@@ -442,6 +444,23 @@ placed; an engine's item that starts with the same word in the same place keeps 
 that does not fit the layout, naming every fault at once: <code>description: not valid: fields[0]: not a field of the
 layout that takes words; fields[2]: the field is described twice</code>. A group's own id takes no words; describe its
 fields.</p>
+<h2 id="native-addon-for-nodejs"><a class="anchor" href="#native-addon-for-nodejs">Native addon for Node.js</a></h2>
+<p><code>@fhr-den/symlab-shruti-node</code> (folder <code>npm/shruti-node</code>, Rust crate <code>crates/shruti-node</code>) is the same dictation as a
+native Node.js addon built with napi-rs, for Node 22 or newer, Bun, Deno and Electron's main process. It has the same
+API and the same <code>index.d.ts</code> as this package, so everything on this page holds for it too and switching is one
+import:</p>
+<pre><code class="language-js">import { Dictation, checkSettings } from &quot;@fhr-den/symlab-shruti-node&quot;;</code></pre>
+<p>Both packages wrap one engine, the crate <code>shruti-engine-json</code> (a dictation driven by JSON text, with the rule
+placer); <code>shruti-wasm</code> and <code>shruti-node</code> are thin edges over it with one shape, and one JavaScript file,
+<code>npm/shruti/dictation.js</code>, turns either into the API. The same commands give the same JSON from both, byte for byte:
+the native package's parity test drives a long dictation through both and compares every step, and the tests of
+<code>npm/shruti</code> run through both packages.</p>
+<p>Choose the WebAssembly package for browsers and wherever one portable file matters; choose the native one on a server
+or desktop host where speed counts. Sound goes to the addon without a copy at the edge, where WebAssembly copies each
+frame into its memory. The addon is prebuilt for linux-x64 and linux-arm64 (glibc), win32-x64, darwin-x64 and
+darwin-arm64, one npm package per platform, installed as optional dependencies; elsewhere, importing it throws an
+<code>Error</code> that names the platform and what it tried. <code>npm/shruti-node/README.md</code> has the details, and
+<code>npm run bench</code> there compares the two.</p>
 <h2 id="building-and-testing"><a class="anchor" href="#building-and-testing">Building and testing</a></h2>
 <p>The package is built with <code>wasm-pack</code> (target <code>web</code>, release, no generated TypeScript: <code>index.d.ts</code> is written by
 hand) into <code>npm/shruti/pkg</code>, which is not committed:</p>

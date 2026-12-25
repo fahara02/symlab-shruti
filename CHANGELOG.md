@@ -32,6 +32,21 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - Every question kind has the same shape: JSON questions (and `asked` history entries) carry `text`, the words to
   show (option 0), beside `options`; `Question::text()` in Rust; `QuestionBase` in `index.d.ts`. A page may ignore an
   unknown event or wish kind, never a question.
+- `@fhr-den/symlab-shruti-node`: the dictation as a native Node.js addon (napi-rs, crate `shruti-node`), for Node,
+  Bun, Deno and Electron without WebAssembly. The same API and `index.d.ts` as `@fhr-den/symlab-shruti`, so
+  switching is one import, and the same JSON for the same commands, byte for byte (a parity test compares every
+  step). Sound is read in place from the `Int16Array`. Prebuilt for linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc,
+  darwin-x64 and darwin-arm64 as optional platform packages `@fhr-den/symlab-shruti-node-<platform>`; elsewhere the
+  import throws an `Error` naming the platform and what it tried. The release workflow builds the five and publishes
+  them after the WebAssembly package; CI builds and tests the Linux x86-64 addon.
+- `shruti-engine-json`: the JSON engine (`Engine`, `SoundFrame`, `check_settings` and the rule placer's
+  `rule_answer`, `read_description`, `read_place_wish`) moved out of `shruti-wasm` into a crate of its own,
+  shared by `shruti-wasm` and `shruti-node`. `shruti-wasm` re-exports the same names, so its API is unchanged.
+- `npm/shruti/dictation.js`: the API over a raw binding, shared by both packages; its JSON methods are one table, so
+  a new engine method is one row there. `npm/shruti`'s tests import the package under test from `test/subject.js`
+  (`SHRUTI_SUBJECT` picks another).
+- Release builds use `lto = "fat"`, `codegen-units = 1` and `opt-level = 3`; the addon is stripped of symbols.
+
 - `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
   `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
   no longer writes its own placer. The description lists the fields in page order as
@@ -94,6 +109,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
   of questions gains `text`.
 
 ### Fixed
+
+- `shruti-wasm` builds again: the rule placer's messages no longer match `DescriptionProblem` exhaustively, which
+  the 1.0 freeze made `non_exhaustive`; a fault it does not know yet is named by its debug form.
 
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.

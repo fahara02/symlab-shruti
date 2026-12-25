@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "crates/shruti-json", "crates/shruti-serve", "crates/shruti-bench", "crates/shruti-place-ai", "xtask"]
+members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "crates/shruti-json", "crates/shruti-serve", "crates/shruti-bench", "crates/shruti-place-ai", "crates/shruti-engine-json", "crates/shruti-node", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,17 @@ publish = false
 homepage = "https://fahara02.github.io/symlab-shruti/"
 keywords = ["dictation", "speech", "speech-recognition", "forms", "state-machine"]
 categories = ["multimedia::audio", "accessibility", "text-processing"]
+
+# One codegen unit and whole-program optimisation: slower builds, faster and smaller code for
+# every binary, the WebAssembly module and the Node.js addon.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+# The Node.js addon ships without symbols: smaller, and nothing in it needs them.
+[profile.release.package.shruti-node]
+strip = "symbols"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

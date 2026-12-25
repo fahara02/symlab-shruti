@@ -54,8 +54,10 @@ is at the edges, and most of it only behind a cargo feature you turn on.</p>
 <tr><td></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>Reading a model's <code>tokenizer.json</code>.</td><td><code>tflite</code></td></tr>
 <tr><td></td><td><code>rustix =1.1.7</code></td><td>Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT</td><td>Process groups and signals for the supervised worker, without <code>unsafe</code>.</td><td>Unix</td></tr>
 <tr><td><code>shruti-json</code></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>The JSON forms, written by hand per type.</td><td></td></tr>
+<tr><td><code>shruti-engine-json</code></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>JSON in and out: the engine both JavaScript packages wrap.</td><td></td></tr>
 <tr><td><code>shruti-wasm</code></td><td><code>wasm-bindgen =0.2.130</code></td><td>MIT OR Apache-2.0</td><td>The bridge to JavaScript.</td><td></td></tr>
-<tr><td></td><td><code>serde_json =1.0.157</code></td><td>MIT OR Apache-2.0</td><td>JSON in and out.</td><td></td></tr>
+<tr><td><code>shruti-node</code></td><td><code>napi =3.18.0</code>, <code>napi-derive =3.9.0</code></td><td>MIT</td><td>The bridge to Node.js (Node-API), with Node's functions found at load time.</td><td></td></tr>
+<tr><td></td><td>build: <code>napi-build =2.8.0</code></td><td>MIT</td><td>The linker flags an addon needs on each platform.</td><td></td></tr>
 <tr><td><code>shruti-server</code></td><td><code>getrandom =0.4.4</code></td><td>MIT OR Apache-2.0</td><td>Dictation ids nobody can guess.</td><td><code>random-ids</code> (default)</td></tr>
 <tr><td><code>shruti-serve</code></td><td><code>tokio =1.55.0</code></td><td>MIT</td><td>The async runtime, and the blocking pool the hub's calls run on.</td><td></td></tr>
 <tr><td></td><td><code>axum =0.8.9</code>, <code>hyper =1.13.1</code>, <code>hyper-util =0.1.22</code>, <code>tower =0.5.3</code></td><td>MIT</td><td>HTTP/1.1 and HTTP/2, WebSocket and server-sent events on one listener.</td><td></td></tr>

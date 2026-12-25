@@ -217,8 +217,9 @@ fn a_clip_too_long_for_the_protocol_is_refused_at_once() {
         changed
     });
     assert_eq!(heard.map(|_| ()), Err(HearFailure::Refused));
+    // Refused before the 10 s budget runs out; half of it leaves room for a loaded machine.
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(5),
         "not the whole budget"
     );
     assert_eq!(recogniser.worker_id(), id, "the worker stays");

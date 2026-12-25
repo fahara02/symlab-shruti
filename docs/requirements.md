@@ -377,3 +377,11 @@ language. See [bench.md](bench.md).
 |---|---|
 | REQ-HEAR-001 | The driver gives a placer the time the core still gives its wish (`Place::propose(dictation, wish, left)`), so a placer never answers later than the core waits. |
 | REQ-HEAR-002 | The recogniser contract suite checks the keyed hearing (`hear_keyed`) as well: it hears the speech in time, and word times, when given, are one per word, never backwards, and inside the clip. |
+
+# Requirements of the native Node.js package
+
+| Id | Requirement |
+|---|---|
+| REQ-NODE-001 | `@fhr-den/symlab-shruti-node` has the same JavaScript API and the same `index.d.ts` as `@fhr-den/symlab-shruti`, so switching between them is one import: the tests of `npm/shruti` pass through both packages. |
+| REQ-NODE-002 | The native addon (`crates/shruti-node`) and the WebAssembly module (`crates/shruti-wasm`) wrap one engine, `shruti-engine-json`: the same commands at the same moments give the same JSON from both, at every step, and the same wrong input throws an `Error` with the same message. |
+| REQ-NODE-003 | The native package loads the prebuilt addon of its platform package on linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc, darwin-x64 and darwin-arm64; anywhere else, or when that package is missing, it throws an `Error` that names the platform, each place it tried and why, and the WebAssembly package as the way out. |

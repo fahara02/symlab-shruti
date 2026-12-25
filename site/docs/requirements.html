@@ -489,6 +489,15 @@ language. See <a href="bench.html">bench.md</a>.</p>
 <tr><td>REQ-HEAR-002</td><td>The recogniser contract suite checks the keyed hearing (<code>hear_keyed</code>) as well: it hears the speech in time, and word times, when given, are one per word, never backwards, and inside the clip.</td></tr>
 </tbody>
 </table></div>
+<h1 id="requirements-of-the-native-nodejs-package"><a class="anchor" href="#requirements-of-the-native-nodejs-package">Requirements of the native Node.js package</a></h1>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-NODE-001</td><td><code>@fhr-den/symlab-shruti-node</code> has the same JavaScript API and the same <code>index.d.ts</code> as <code>@fhr-den/symlab-shruti</code>, so switching between them is one import: the tests of <code>npm/shruti</code> pass through both packages.</td></tr>
+<tr><td>REQ-NODE-002</td><td>The native addon (<code>crates/shruti-node</code>) and the WebAssembly module (<code>crates/shruti-wasm</code>) wrap one engine, <code>shruti-engine-json</code>: the same commands at the same moments give the same JSON from both, at every step, and the same wrong input throws an <code>Error</code> with the same message.</td></tr>
+<tr><td>REQ-NODE-003</td><td>The native package loads the prebuilt addon of its platform package on linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc, darwin-x64 and darwin-arm64; anywhere else, or when that package is missing, it throws an <code>Error</code> that names the platform, each place it tried and why, and the WebAssembly package as the way out.</td></tr>
+</tbody>
+</table></div>
         </article>
         <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/requirements.md">Read docs/requirements.md on GitHub</a></p>
       </main>

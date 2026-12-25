@@ -1,0 +1,25 @@
+{
+  "name": "@fhr-den/symlab-shruti-node-win32-x64-msvc",
+  "version": "0.1.0",
+  "description": "The native addon of @fhr-den/symlab-shruti-node for x86_64-pc-windows-msvc. Install @fhr-den/symlab-shruti-node instead; it picks this package itself.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti-node/npm/win32-x64-msvc"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "main": "shruti-node.win32-x64-msvc.node",
+  "files": [
+    "shruti-node.win32-x64-msvc.node",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
