@@ -818,6 +818,26 @@ the person's own word, a word inside an open question, no such field) stays as w
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like "scratch that".
 
+### Changes not carried out
+
+A spoken change ("scratch that", "no, right", "change left to right") is carried out only when what it means is
+certain. When it is not, an event `NotCarriedOut` says why, by one reason of a closed list (`NotCarriedOut`), the
+command's words stay as words, to be placed like any other, and the board lists the change (`Board::unmade`, JSON
+`changesNotMade`) until its phrase is undone. Show the person the reason: nothing was guessed, and nothing vanished.
+
+**Never past a part not heard.** Parts 0, 1, 2: "Crack in the left window." / part 1 not heard / "No, right." What
+part 2 means may be in part 1, so "no, right", "change left to right" and "scratch that" all come back as
+`TargetUnknown { missing_part: PartNo(1) }`, and wait. If the text of part 1 comes later (heard again by the host, or
+typed for it), send it:
+
+```rust
+dictation.step(now, &Command::LateText { part: PartNo(1), text: Spoken::new("Crack in the left window.".into()) });
+```
+
+Its words become part 1's phrase, and the waiting change is carried out on part 1 in the same step, by events (a
+`LateText`, then `Spoken` and `Corrected` or `Undone`), so a replay of the journal gives the same result. If the change
+is still uncertain on part 1, a new `NotCarriedOut` says why and it waits no more. 0.1.0 changed part 0.
+
 ## Words per field
 
 A field may carry words recognisers should expect while the cursor stands in it, `FieldDraft.words`: "millimetres"

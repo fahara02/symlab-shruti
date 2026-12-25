@@ -264,6 +264,11 @@ export type Command =
   | { kind: "undo"; part?: number | null }
   | { kind: "answer"; question: number; reply: Reply }
   | { kind: "edited"; items: number[] }
+  /**
+   * The text of a part that ended not heard or missing, come later; a spoken change waiting on
+   * the part is carried out on it. Once per part, only for such a part.
+   */
+  | { kind: "lateText"; part: number; text: string }
   | { kind: "stop"; nextPart: number }
   | { kind: "tick" }
   | { kind: "result"; wish: WishId; answer: WishAnswer };
@@ -521,7 +526,32 @@ export type EventKind =
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "spoken"; part: number; command: VoiceCommand }
   | { kind: "corrected"; target: Span; with: Span }
+  | { kind: "notCarriedOut"; change: UnmadeChange }
+  | { kind: "lateText"; part: number; text: string }
   | { kind: "finished"; phrases: number; revision: number };
+
+/** Why a spoken change was not carried out. */
+export type NotCarriedOut =
+  /** What it means may be in a part not heard; it waits for that part's text (`lateText`). */
+  | { kind: "targetUnknown"; missingPart: number }
+  | { kind: "noTarget" }
+  | { kind: "severalTargets" }
+  | { kind: "alreadyThatValue" }
+  /** A decisive word may be hidden in this longer word (`hiddenDecisive`). */
+  | { kind: "hiddenInLongerWord"; word: string }
+  /** The person's item holding the words; `null` for text they typed in answer. */
+  | { kind: "belongsToPerson"; item: number | null }
+  | { kind: "waitsOnQuestion"; question: number };
+
+/** A spoken change not carried out: its phrase stays as words. */
+export interface UnmadeChange {
+  /** The command's part. */
+  part: number;
+  command: VoiceCommand;
+  reason: NotCarriedOut;
+  /** The part not heard it waits on, or `null`. */
+  waitsFor: number | null;
+}
 
 /** A numbered event: its number from 1, its moment, its kind and what the kind carries. */
 export type Event = { seq: number; at: number } & EventKind;
@@ -555,6 +585,11 @@ export interface Board {
    * after an item the person typed on.
    */
   spokenOrder: number[];
+  /**
+   * Spoken changes not carried out, by part, each with why; their words stay. One that waits
+   * on a part not heard names it in `waitsFor`.
+   */
+  changesNotMade: UnmadeChange[];
 }
 
 /** A run of parts, first and last. */
@@ -608,6 +643,8 @@ export type HistoryEntry = { seq: number; at: number } & (
   | { kind: "answered"; question: number; reply: Reply }
   | { kind: "spoken"; part: number; command: VoiceCommand }
   | { kind: "corrected"; target: Span; replaced: string; with: string }
+  | { kind: "notCarriedOut"; part: number; command: VoiceCommand; reason: NotCarriedOut }
+  | { kind: "lateText"; part: number; text: string }
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "stopping"; nextPart: number }
   | { kind: "finished"; phrases: number; revision: number }

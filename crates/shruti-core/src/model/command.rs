@@ -97,6 +97,15 @@ pub enum Command {
         /// The items.
         items: Vec<ItemId>,
     },
+    /// The text of a part that ended not heard or missing, come later (heard again by the host,
+    /// or typed by the person for it): its words become the part's phrase, and a spoken change
+    /// waiting on the part is carried out on them.
+    LateText {
+        /// The part.
+        part: PartNo,
+        /// Its text.
+        text: crate::base::spoken::Spoken,
+    },
     /// The dictation ends once parts `0` up to `next_part` are done.
     Stop {
         /// The number after the last part the client sent.

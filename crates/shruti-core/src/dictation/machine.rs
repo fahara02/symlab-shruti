@@ -142,6 +142,7 @@ impl Dictation {
                     | EventKind::Asked(_)
                     | EventKind::Rebuilt { .. }
                     | EventKind::Corrected { .. }
+                    | EventKind::LateText { .. }
             )
         });
         if !changes_holders {
@@ -285,6 +286,7 @@ impl Stepper<'_> {
             Command::Undo { part } => self.on_undo(*part),
             Command::Answer { question, reply } => self.on_answer(*question, reply),
             Command::Edited { items } => self.on_edited(items),
+            Command::LateText { part, text } => self.on_late_text(*part, text),
             Command::Stop { next_part } => self.on_stop(*next_part),
             Command::Tick => self.answer(Answer::Taken),
             Command::Result { wish, answer } => self.on_result(*wish, answer),

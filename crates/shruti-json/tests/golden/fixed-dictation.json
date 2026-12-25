@@ -1,5 +1,6 @@
 {
   "board": {
+    "changesNotMade": [],
     "focus": {
       "field": "findings",
       "only": false,

@@ -77,7 +77,9 @@ fn text_json(what: &Happened) -> Option<Value> {
             "certainty": certainty_json(*certainty), "new": new,
         })),
         Happened::Asked { .. } => asked_json(what),
-        Happened::Corrected { .. } => corrected_json(what),
+        Happened::Corrected { .. } | Happened::LateText { .. } | Happened::NotCarriedOut { .. } => {
+            change_json(what)
+        }
         Happened::Started { .. }
         | Happened::Rebuilt { .. }
         | Happened::NotHeard { .. }
@@ -95,6 +97,29 @@ fn text_json(what: &Happened) -> Option<Value> {
         | Happened::Stopping { .. }
         | Happened::Finished { .. } => None,
     }
+}
+
+/// A spoken correction, the late text of a part not heard, or a spoken change not carried out
+/// with why; `None` for any other entry.
+fn change_json(what: &Happened) -> Option<Value> {
+    if let Some(corrected) = corrected_json(what) {
+        return Some(corrected);
+    }
+    if let Happened::LateText { part, text } = what {
+        return Some(json!({ "kind": "lateText", "part": part.0, "text": text.as_str() }));
+    }
+    let Happened::NotCarriedOut {
+        part,
+        command,
+        reason,
+    } = what
+    else {
+        return None;
+    };
+    Some(json!({
+        "kind": "notCarriedOut", "part": part.0, "command": voice_command_json(*command),
+        "reason": crate::event::not_carried_out_json(reason),
+    }))
 }
 
 /// A spoken correction with both texts; `None` for any other entry.
@@ -167,6 +192,7 @@ fn plain_json(what: &Happened) -> Option<Value> {
             return None;
         }
         Happened::Stopping { .. } | Happened::Finished { .. } => return None,
+        Happened::LateText { .. } | Happened::NotCarriedOut { .. } => return None,
     })
 }
 
@@ -202,6 +228,7 @@ fn person_json(what: &Happened) -> Option<Value> {
         Happened::FocusSet(_) | Happened::Paused(_) | Happened::Removed { .. } => return None,
         Happened::Heard { .. } | Happened::Placed { .. } | Happened::Asked { .. } => return None,
         Happened::Corrected { .. } => return None,
+        Happened::LateText { .. } | Happened::NotCarriedOut { .. } => return None,
     })
 }
 

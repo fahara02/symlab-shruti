@@ -12,6 +12,7 @@ use crate::dictation::work::{LiveAsk, PlaceAsk, Resolution};
 use crate::model::event::EventKind;
 use crate::model::phrase::Missing;
 use crate::model::question::Question;
+use crate::model::unmade::UnmadeChange;
 use crate::model::wish::{LiveWish, PlaceWish, Wish};
 use crate::recognition::compare::Dispute;
 use crate::recognition::live::LiveReading;
@@ -56,9 +57,25 @@ impl Stepper<'_> {
         mut phrase: Box<crate::model::phrase::Phrase>,
         disputes: Vec<Dispute>,
     ) {
-        if let Some(action) = self.voice_action(&phrase, !disputes.is_empty()) {
-            self.emit(EventKind::Phrase(phrase));
-            return self.obey(part, action);
+        let mut unmade = None;
+        match self.change_verdict(&phrase, !disputes.is_empty()) {
+            Some((_, Ok(action))) => {
+                self.emit(EventKind::Phrase(phrase));
+                return self.obey(part, action);
+            }
+            Some((command, Err(reason))) => {
+                unmade = Some(UnmadeChange {
+                    part,
+                    command,
+                    reason,
+                });
+            }
+            None => {
+                if let Some(action) = self.voice_action(&phrase, !disputes.is_empty()) {
+                    self.emit(EventKind::Phrase(phrase));
+                    return self.obey(part, action);
+                }
+            }
         }
         let trailing = self.trailing_action(&phrase, &disputes);
         let disputes = disputes_left(trailing, disputes);
@@ -69,6 +86,9 @@ impl Stepper<'_> {
         phrase.doubt.unasked = count > room;
         self.emit(EventKind::Phrase(phrase));
         self.ask_disputes(part, disputes);
+        if let Some(change) = unmade {
+            self.emit(EventKind::NotCarriedOut(change));
+        }
         if let Some(found) = trailing {
             self.obey_trailing(part, found);
         }

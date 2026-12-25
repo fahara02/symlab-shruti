@@ -16,9 +16,9 @@ use crate::shapes::{
 };
 
 /// The kinds of command, as their `kind` tags.
-const COMMAND_KINDS: [&str; 13] = [
+const COMMAND_KINDS: [&str; 14] = [
     "sound", "cut", "discard", "pause", "unpause", "language", "focus", "undo", "answer", "edited",
-    "stop", "tick", "result",
+    "lateText", "stop", "tick", "result",
 ];
 
 /// Reads a command.
@@ -84,6 +84,12 @@ fn read_persons_command(value: &Value, path: &str, kind: &str) -> Result<Command
             let object = Object::open(value, path, &["kind", "items"])?;
             let items = object.wholes("items")?.into_iter().map(ItemId).collect();
             Ok(Command::Edited { items })
+        }
+        "lateText" => {
+            let object = Object::open(value, path, &["kind", "part", "text"])?;
+            let part = PartNo(object.whole("part")?);
+            let text = shruti_core::Spoken::new(object.string("text")?);
+            Ok(Command::LateText { part, text })
         }
         "stop" => {
             let object = Object::open(value, path, &["kind", "nextPart"])?;
@@ -248,6 +254,9 @@ pub fn command_json(command: &Command) -> Value {
         Command::Edited { items } => {
             let items: Vec<u64> = items.iter().map(|item| item.0).collect();
             json!({ "kind": "edited", "items": items })
+        }
+        Command::LateText { part, text } => {
+            json!({ "kind": "lateText", "part": part.0, "text": text.as_str() })
         }
         Command::Stop { next_part } => json!({ "kind": "stop", "nextPart": next_part.0 }),
         Command::Tick => json!({ "kind": "tick" }),
@@ -469,6 +478,10 @@ mod tests {
             },
             Command::Edited {
                 items: vec![ItemId(0), ItemId(2)],
+            },
+            Command::LateText {
+                part: PartNo(1),
+                text: shruti_core::Spoken::new("crack in the left window".to_owned()),
             },
             Command::Stop {
                 next_part: PartNo(3),

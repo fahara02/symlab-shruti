@@ -169,6 +169,14 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-VOICE-008 | With a language's `undo_last_sentence` on, "scratch that" (said alone, or at the end of a phrase) takes back only the last sentence of the phrase, back to a sentence end or a pause in the word times: its words are withdrawn and the engine's items holding them go. A phrase of one sentence, or a last sentence with a word the person holds or a question waits on, is undone as a whole. Off (the default), the whole phrase goes, as in 0.1.0. |
 | REQ-VOICE-007 | Corrections never eat findings: "no" followed by anything but one heard decisive word ("No crack.", "No left window.", "No."), in any language ("না ফাটল।"), stays as words, and so does a correction with no decisive word before it. |
 
+## Spoken changes not carried out
+
+| Id | Requirement |
+|---|---|
+| REQ-FIX-001 | A spoken change ("scratch that", "no, <word>", "change <a> to <b>") that cannot be carried out for certain is not carried out: a `NotCarriedOut` event gives its part, its command and one reason of a closed list (`NotCarriedOut`: target unknown with the part not heard, no target, several targets, already that value, a decisive word hidden in a longer word, belongs to the person, a question waits on it); its words stay as words, to be placed, and the board lists it (`Board::unmade`, JSON `changesNotMade`) until its phrase is undone. Never a silent guess, never vanished words. |
+| REQ-FIX-002 | A spoken change never reaches past a part that ended not heard or missing, after the phrase before the command: "scratch that", "no, <word>" and "change <a> to <b>" come back as target unknown, naming the nearest such part (`missing_part`), and wait. 0.1.0 changed the phrase before the part not heard. |
+| REQ-FIX-003 | `Command::LateText { part, text }` gives the text of a part that ended not heard or missing; it is taken once per part and only for such a part, with words, within `answer_chars_max`. Its words become the part's phrase in spoken order (`LateText` event), the part is no longer listed as not heard, and every change waiting on the part is carried out on that part alone, in the same step and by events, so replaying them gives the same result; a change still uncertain on it says why and waits no more. |
+
 ## Live words
 | Id | Requirement |
 |---|---|

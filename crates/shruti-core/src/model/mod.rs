@@ -20,5 +20,6 @@ pub mod script;
 pub mod settings;
 pub mod spelling;
 pub mod step;
+pub mod unmade;
 pub mod wish;
 pub mod words;

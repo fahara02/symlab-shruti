@@ -23,7 +23,7 @@ pub struct Readiness {
     /// The engine's items of words said to steer the dictation, such as spoken headings. They
     /// are listed for the person to see; they keep nothing from being ready.
     pub instructions: Vec<ItemId>,
-    /// Parts whose sound came and could not be heard.
+    /// Parts whose sound came and could not be heard, and whose text has not come later.
     pub not_heard: Vec<PartNo>,
     /// Runs of parts that never arrived, first and last.
     pub missing: Vec<(PartNo, PartNo)>,
@@ -93,12 +93,17 @@ impl Dictation {
 
     /// Parts not heard, missing, being heard and awaited.
     fn sound_readiness(&self, readiness: &mut Readiness) {
+        let unheard = &self.durable().unheard;
         for event in self.events() {
             if let EventKind::NotHeard(not_heard) = &event.kind {
-                readiness.not_heard.push(not_heard.part);
+                if unheard.contains(&not_heard.part) {
+                    readiness.not_heard.push(not_heard.part);
+                }
             }
             if let EventKind::Missing(missing) = &event.kind {
-                readiness.missing.push((missing.part, missing.last));
+                if unheard.range(missing.part..=missing.last).next().is_some() {
+                    readiness.missing.push((missing.part, missing.last));
+                }
             }
         }
         readiness.being_heard = self.parts_in_hand();

@@ -7,6 +7,7 @@ use crate::base::spoken::Spoken;
 use crate::base::units::{ItemId, PartNo, QuestionId};
 use crate::model::item::{Change, Owner};
 use crate::model::question::{Question, Reply};
+use crate::model::unmade::UnmadeChange;
 use crate::model::words::{Source, Span, WordRange};
 use crate::placement::items::Items;
 use crate::placement::sources::{SourceText, Sources, WordState};
@@ -25,6 +26,9 @@ pub struct Board {
     pub questions: BTreeMap<QuestionId, Question>,
     /// Questions asked so far, answered or not; gives the next id.
     pub questions_asked: u32,
+    /// Spoken changes not carried out, by the part of their phrase, whose words stay: the
+    /// board tells the person why. One that waits on a part not heard says which.
+    pub unmade: BTreeMap<PartNo, UnmadeChange>,
 }
 
 impl Board {
@@ -47,6 +51,7 @@ impl Board {
             }
         }
         self.questions.retain(|_, question| question.part != part);
+        let _taken = self.unmade.remove(&part);
     }
 
     /// The sources a phrase's undo takes out: the phrase, and the words chosen in answer to its

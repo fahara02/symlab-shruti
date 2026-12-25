@@ -9,6 +9,7 @@ use shruti_core::{
     NotHeardReason, Owner, Phrase, Place, PlacementFault, Question, QuestionKind, RecogniserNo,
     Reply, Rule, Settings, Source, Span, Stretch, VoiceCommand, WordRange,
 };
+use shruti_core::{NotCarriedOut, UnmadeChange};
 
 use super::v1 as wire;
 use super::v1::event::Kind;
@@ -60,11 +61,49 @@ fn kind(kind: &EventKind) -> Kind {
             command: voice_command(*command).into(),
         }),
         EventKind::Corrected { target, with } => Kind::Corrected(corrected(target, with)),
+        EventKind::NotCarriedOut(change) => Kind::NotCarriedOut(not_carried_out(change)),
+        EventKind::LateText { part, text } => Kind::LateText(wire::LateText {
+            part: part.0,
+            text: text.as_str().to_owned(),
+        }),
         EventKind::Finished { phrases, revision } => Kind::Finished(wire::Finished {
             phrases: *phrases,
             revision: revision.0,
         }),
     }
+}
+
+/// A spoken change not carried out, with why.
+fn not_carried_out(change: &UnmadeChange) -> wire::NotCarriedOut {
+    use wire::NotCarriedOutReason as Why;
+    let mut out = wire::NotCarriedOut {
+        part: change.part.0,
+        command: voice_command(change.command).into(),
+        ..wire::NotCarriedOut::default()
+    };
+    let reason = match &change.reason {
+        NotCarriedOut::TargetUnknown { missing_part } => {
+            out.missing_part = Some(missing_part.0);
+            Why::TargetUnknown
+        }
+        NotCarriedOut::NoTarget => Why::NoTarget,
+        NotCarriedOut::SeveralTargets => Why::SeveralTargets,
+        NotCarriedOut::AlreadyThatValue => Why::AlreadyThatValue,
+        NotCarriedOut::HiddenInLongerWord { word } => {
+            word.as_str().clone_into(&mut out.word);
+            Why::HiddenInLongerWord
+        }
+        NotCarriedOut::BelongsToPerson { item } => {
+            out.item = item.map(|item| item.0);
+            Why::BelongsToPerson
+        }
+        NotCarriedOut::WaitsOnQuestion { question } => {
+            out.question = Some(question.0);
+            Why::WaitsOnQuestion
+        }
+    };
+    out.reason = reason.into();
+    out
 }
 
 /// A spoken correction.

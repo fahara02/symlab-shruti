@@ -8,6 +8,19 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- Spoken changes that are not carried out say why and keep their words: a `NotCarriedOut` event (tag 21) with an
+  `UnmadeChange { part, command, reason }`, the reason one of the closed enum `NotCarriedOut`. The board lists them in
+  `Board::unmade` (JSON board `changesNotMade`, `{ part, command, reason, waitsFor }`) until their phrase is undone;
+  the history has a `NotCarriedOut` entry. New event tags are added after the old ones, so journals of earlier versions
+  read as before and the encoding version stays 5.
+- A spoken change never reaches past a part that ended not heard or missing: "scratch that", "no, <word>" and
+  "change <a> to <b>" after one come back as `TargetUnknown { missing_part }` and wait, their words kept. 0.1.0 changed
+  the phrase before the part not heard.
+- `Command::LateText { part, text }` (JSON `{ kind: "lateText", part, text }`) gives the text of a part that ended not
+  heard or missing: a `LateText` event (tag 22) makes it the part's phrase, the part leaves `readiness().not_heard`, and
+  a change waiting on it is carried out on that part, in the same step and journalled. The server does not take it
+  from clients yet (`shruti-serve` answers that it is not for clients); the gRPC events carry both new kinds.
+
 - `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
   `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
   no longer writes its own placer. The description lists the fields in page order as

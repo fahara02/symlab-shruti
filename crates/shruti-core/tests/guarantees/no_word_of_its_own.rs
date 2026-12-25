@@ -195,6 +195,9 @@ fn heard_words(dictation: &Dictation) -> BTreeMap<Source, Vec<String>> {
                 words.insert(Source::Amendment(AmendmentNo(amendments)), copied);
                 amendments += 1;
             }
+            EventKind::LateText { part, text } => {
+                words.insert(Source::Part(*part), split(text.as_str()));
+            }
             EventKind::Started(_)
             | EventKind::Rebuilt { .. }
             | EventKind::NotHeard(_)
@@ -210,7 +213,8 @@ fn heard_words(dictation: &Dictation) -> BTreeMap<Source, Vec<String>> {
             | EventKind::Stopping { .. }
             | EventKind::Finished { .. }
             | EventKind::LeftNotPlaced { .. }
-            | EventKind::Spoken { .. } => {}
+            | EventKind::Spoken { .. }
+            | EventKind::NotCarriedOut(_) => {}
         }
     }
     words

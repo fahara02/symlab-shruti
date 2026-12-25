@@ -146,7 +146,12 @@ fn read_client_command(value: &Value, path: &str) -> Result<ClientCommand, JsonP
     if Object::kind_of(value, path)? == "sound" {
         return read_sound(value, path).map(ClientCommand::Sound);
     }
-    let not_for_clients = || JsonProblem::new(path, "the hub sends ticks and results itself");
+    let not_for_clients = || {
+        JsonProblem::new(
+            path,
+            "the hub sends ticks and results itself; late text is not taken from clients yet",
+        )
+    };
     Ok(match read_command(value, path)? {
         Command::Cut {
             part,
@@ -168,7 +173,7 @@ fn read_client_command(value: &Value, path: &str) -> Result<ClientCommand, JsonP
         Command::Answer { question, reply } => ClientCommand::Answer { question, reply },
         Command::Edited { items } => ClientCommand::Edited { items },
         Command::Stop { next_part } => ClientCommand::Stop { next_part },
-        Command::Sound(_) | Command::Tick | Command::Result { .. } => {
+        Command::Sound(_) | Command::Tick | Command::Result { .. } | Command::LateText { .. } => {
             return Err(not_for_clients());
         }
     })

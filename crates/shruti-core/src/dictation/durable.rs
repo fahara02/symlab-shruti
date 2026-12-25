@@ -2,6 +2,7 @@
 //! Rebuilding from the events gives the same state as the live run; the simulator checks this
 //! at every step (guarantee 13). Rules are checked as each event is applied.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::base::fault::{InternalFault, ensure};
@@ -50,6 +51,9 @@ pub struct Durable {
     pub board: Board,
     /// Why the core last left words not placed after placements were refused.
     pub left_not_placed: Option<crate::model::outcome::PlacementFault>,
+    /// Parts that ended not heard or missing and whose text has not come later. A spoken change
+    /// never reaches past one of them.
+    pub unheard: BTreeSet<PartNo>,
 }
 
 impl Durable {
@@ -69,19 +73,7 @@ impl Durable {
 
     /// Applies one event.
     pub fn apply(&mut self, event: &Event) -> Result<(), InternalFault> {
-        ensure(
-            event.seq.0 == self.last_seq.0.saturating_add(1),
-            "events-without-holes",
-        )?;
-        ensure(
-            self.settings.is_some() || event.kind.tag() == 1,
-            "started-first",
-        )?;
-        ensure(
-            self.settings.is_none() || event.kind.tag() != 1,
-            "started-once",
-        )?;
-        ensure(!self.finished, "nothing-after-finished")?;
+        self.check_next(event)?;
         self.last_seq = event.seq;
         match &event.kind {
             EventKind::Started(settings) => self.start(settings),
@@ -107,7 +99,37 @@ impl Durable {
             | EventKind::LeftNotPlaced { .. }
             | EventKind::Spoken { .. }
             | EventKind::Corrected { .. } => self.apply_person(&event.kind)?,
+            EventKind::NotCarriedOut(change) => self.unmade(change)?,
+            EventKind::LateText { part, text } => self.late_text(*part, text)?,
         }
+        Ok(())
+    }
+
+    /// Checks that an event may come next: numbered without holes, started once and first,
+    /// nothing after the end.
+    fn check_next(&self, event: &Event) -> Result<(), InternalFault> {
+        ensure(
+            event.seq.0 == self.last_seq.0.saturating_add(1),
+            "events-without-holes",
+        )?;
+        ensure(
+            self.settings.is_some() || event.kind.tag() == 1,
+            "started-first",
+        )?;
+        ensure(
+            self.settings.is_none() || event.kind.tag() != 1,
+            "started-once",
+        )?;
+        ensure(!self.finished, "nothing-after-finished")
+    }
+
+    /// Records a spoken change not carried out, whose phrase stays.
+    fn unmade(&mut self, change: &crate::model::unmade::UnmadeChange) -> Result<(), InternalFault> {
+        ensure(
+            self.phrases.contains(&change.part),
+            "unmade-change-of-a-phrase",
+        )?;
+        let _earlier = self.board.unmade.insert(change.part, change.clone());
         Ok(())
     }
 
@@ -143,7 +165,26 @@ impl Durable {
             EventKind::NotHeard(_) | EventKind::Discarded { .. } | EventKind::Missing(_) => {}
             EventKind::LanguageSet { .. } | EventKind::FocusSet(_) => {}
             EventKind::Paused | EventKind::Unpaused => {}
+            EventKind::NotCarriedOut(_) | EventKind::LateText { .. } => {}
         }
+        Ok(())
+    }
+
+    /// The text of a part not heard, come later: its words become the part's phrase, in the
+    /// order spoken.
+    fn late_text(
+        &mut self,
+        part: PartNo,
+        text: &crate::base::spoken::Spoken,
+    ) -> Result<(), InternalFault> {
+        ensure(self.unheard.remove(&part), "late-text-of-a-part-not-heard")?;
+        ensure(!text.as_str().trim().is_empty(), "late-text-has-words")?;
+        self.board.add_phrase(part, text, false);
+        let code = self.language_of(part).to_owned();
+        self.mark_decisive(Source::Part(part), &code);
+        let at = self.phrases.partition_point(|phrase| *phrase < part);
+        self.phrases.insert(at, part);
+        self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())
     }
 
@@ -258,14 +299,20 @@ impl Durable {
 
     /// Commits a part that could not be heard.
     fn commit_not_heard(&mut self, not_heard: &NotHeard) -> Result<(), InternalFault> {
-        self.commit(not_heard.part, not_heard.start.plus(not_heard.length))
+        self.commit(not_heard.part, not_heard.start.plus(not_heard.length))?;
+        let _new = self.unheard.insert(not_heard.part);
+        Ok(())
     }
 
     /// Commits a run of parts that never arrived.
     fn commit_missing(&mut self, missing: &Missing) -> Result<(), InternalFault> {
         ensure(missing.last >= missing.part, "missing-run-in-order")?;
         let count = missing.last.0.saturating_sub(missing.part.0);
-        (0..=count)
-            .try_for_each(|offset| self.commit(PartNo(missing.part.0.saturating_add(offset)), None))
+        (0..=count).try_for_each(|offset| {
+            let part = PartNo(missing.part.0.saturating_add(offset));
+            self.commit(part, None)?;
+            let _new = self.unheard.insert(part);
+            Ok(())
+        })
     }
 }

@@ -101,6 +101,7 @@ pub use model::recogniser::{Recogniser, RecogniserDraft};
 pub use model::script::Script;
 pub use model::settings::{Settings, SettingsDraft};
 pub use model::step::{LiveWords, Note, Step};
+pub use model::unmade::{NotCarriedOut, UnmadeChange};
 pub use model::wish::{HearWish, LiveWish, PlaceWish, Wish};
 pub use model::words::{Source, Span, WordRange};
 pub use placement::accounting::Tally;
