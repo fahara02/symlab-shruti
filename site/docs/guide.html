@@ -691,8 +691,14 @@ VoiceCommand::NextRow)]</code>. <strong>Patterns</strong> take heard words: a <c
 <tr><td>&quot;no, right&quot;</td><td>pattern <code>CorrectLast</code>, prefix &quot;no&quot;</td><td>The last decisive word of the phrase before becomes the heard word, which must itself be decisive.</td></tr>
 <tr><td>&quot;change twelve to fifteen&quot;</td><td>pattern <code>Change</code>, prefix &quot;change&quot;, middle &quot;to&quot;</td><td>The last occurrence of the heard &quot;twelve&quot; in the last five phrases becomes the heard &quot;fifteen&quot;.</td></tr>
 <tr><td>&quot;go to notes&quot;</td><td>pattern <code>GoTo</code>, prefix &quot;go to&quot;</td><td>The cursor moves to the field the language names &quot;notes&quot; (<code>FieldDraft.names</code>).</td></tr>
+<tr><td>&quot;next field&quot;, &quot;previous field&quot;</td><td>fixed, <code>NextField</code>, <code>PreviousField</code></td><td>The cursor moves to the next or previous field of the layout that takes words; with no cursor, &quot;next field&quot; goes to the first.</td></tr>
+<tr><td>&quot;stop dictation&quot;</td><td>fixed, <code>StopDictation</code></td><td>A <code>Spoken</code> event the host acts on by sending <code>Command::Stop</code>; the core does not stop by itself.</td></tr>
+<tr><td>&quot;new line&quot;, &quot;new paragraph&quot;, &quot;full stop&quot;</td><td>fixed, <code>NewLine</code>, <code>NewParagraph</code>, <code>FullStop</code></td><td>Text commands: the words stay and are placed; the item holding all of them shows a line break (<code>\n</code>), an empty line (<code>\n\n</code>) or a full stop joined to the word before, as a form (<code>Rule::NewLine</code>, <code>Rule::NewParagraph</code>, <code>Rule::FullStop</code>) whose source is the words said.</td></tr>
 </tbody>
 </table></div>
+<p>Several phrases may name one command (<code>(&quot;full stop&quot;, FullStop)</code> and <code>(&quot;period&quot;, FullStop)</code>). A phrase is compared in
+normal form: marks that combine with a letter (vowel signs, hasanta, nukta) count as letters, and a closing full stop
+or danda (<code>।</code>, <code>॥</code>) is punctuation, so <code>(&quot;মুছে দাও&quot;, UndoLast)</code> matches &quot;মুছে দাও&quot;, &quot;মুছে দাও।&quot; and &quot;মুছে দাও ।&quot;.</p>
 <p>A phrase is a command only when all of it fits, so &quot;no crack seen&quot; stays words: &quot;no&quot; is followed by more than one
 word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,
 <code>Corrected</code>; the replaced word is marked replaced and still counted. A command that cannot act (nothing to correct,

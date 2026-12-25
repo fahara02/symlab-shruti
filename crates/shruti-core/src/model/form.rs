@@ -14,6 +14,27 @@ pub enum Rule {
     Number,
     /// One unit word written as the language's settings write it.
     Unit,
+    /// The words of a phrase that is the language's `NewLine` command, written as a line break.
+    NewLine,
+    /// The words of a phrase that is the language's `NewParagraph` command, written as an empty
+    /// line.
+    NewParagraph,
+    /// The words of a phrase that is the language's `FullStop` command, written as a full stop
+    /// joined to the text before it.
+    FullStop,
+}
+
+impl Rule {
+    /// The text command whose words this rule writes; `None` for the other rules.
+    #[must_use]
+    pub const fn command(self) -> Option<VoiceCommand> {
+        match self {
+            Rule::NewLine => Some(VoiceCommand::NewLine),
+            Rule::NewParagraph => Some(VoiceCommand::NewParagraph),
+            Rule::FullStop => Some(VoiceCommand::FullStop),
+            Rule::Number | Rule::Unit => None,
+        }
+    }
 }
 
 /// A command spoken as a phrase of its own, by the language's command phrases and patterns.
@@ -31,6 +52,21 @@ pub enum VoiceCommand {
     NextRow,
     /// "go to <name>": the cursor moves to the field the language names so. A pattern.
     GoTo,
+    /// "new line": the phrase's words stay, written as a line break by `Rule::NewLine` in the
+    /// item that holds them. A fixed phrase.
+    NewLine,
+    /// "new paragraph": written as an empty line by `Rule::NewParagraph`. A fixed phrase.
+    NewParagraph,
+    /// "full stop": written as a full stop by `Rule::FullStop`. A fixed phrase.
+    FullStop,
+    /// "stop dictation": an event for the host, which then stops the dictation; the command's
+    /// words are withdrawn. A fixed phrase.
+    StopDictation,
+    /// "next field": the cursor moves to the next field of the layout that takes words. A fixed
+    /// phrase.
+    NextField,
+    /// "previous field": the cursor moves to the field before. A fixed phrase.
+    PreviousField,
 }
 
 impl VoiceCommand {
@@ -40,7 +76,33 @@ impl VoiceCommand {
     pub const fn takes_words(self) -> bool {
         match self {
             VoiceCommand::CorrectLast | VoiceCommand::Change | VoiceCommand::GoTo => true,
-            VoiceCommand::UndoLast | VoiceCommand::NextRow => false,
+            VoiceCommand::UndoLast
+            | VoiceCommand::NextRow
+            | VoiceCommand::NewLine
+            | VoiceCommand::NewParagraph
+            | VoiceCommand::FullStop
+            | VoiceCommand::StopDictation
+            | VoiceCommand::NextField
+            | VoiceCommand::PreviousField => false,
+        }
+    }
+
+    /// The rule that writes this command's words in the text, for a text command (new line, new
+    /// paragraph, full stop); `None` for a command that acts.
+    #[must_use]
+    pub const fn text_rule(self) -> Option<Rule> {
+        match self {
+            VoiceCommand::NewLine => Some(Rule::NewLine),
+            VoiceCommand::NewParagraph => Some(Rule::NewParagraph),
+            VoiceCommand::FullStop => Some(Rule::FullStop),
+            VoiceCommand::UndoLast
+            | VoiceCommand::CorrectLast
+            | VoiceCommand::Change
+            | VoiceCommand::NextRow
+            | VoiceCommand::GoTo
+            | VoiceCommand::StopDictation
+            | VoiceCommand::NextField
+            | VoiceCommand::PreviousField => None,
         }
     }
 }
@@ -86,6 +148,9 @@ impl Encode for Rule {
         out.tag(match self {
             Rule::Number => 1,
             Rule::Unit => 2,
+            Rule::NewLine => 3,
+            Rule::NewParagraph => 4,
+            Rule::FullStop => 5,
         });
     }
 }
@@ -96,6 +161,9 @@ impl Decode for Rule {
         match input.tag()? {
             1 => Ok(Rule::Number),
             2 => Ok(Rule::Unit),
+            3 => Ok(Rule::NewLine),
+            4 => Ok(Rule::NewParagraph),
+            5 => Ok(Rule::FullStop),
             _ => Err(DecodeError::BadTag { at }),
         }
     }
@@ -109,6 +177,12 @@ impl Encode for VoiceCommand {
             VoiceCommand::Change => 3,
             VoiceCommand::NextRow => 4,
             VoiceCommand::GoTo => 5,
+            VoiceCommand::NewLine => 6,
+            VoiceCommand::NewParagraph => 7,
+            VoiceCommand::FullStop => 8,
+            VoiceCommand::StopDictation => 9,
+            VoiceCommand::NextField => 10,
+            VoiceCommand::PreviousField => 11,
         });
     }
 }
@@ -122,6 +196,12 @@ impl Decode for VoiceCommand {
             3 => Ok(VoiceCommand::Change),
             4 => Ok(VoiceCommand::NextRow),
             5 => Ok(VoiceCommand::GoTo),
+            6 => Ok(VoiceCommand::NewLine),
+            7 => Ok(VoiceCommand::NewParagraph),
+            8 => Ok(VoiceCommand::FullStop),
+            9 => Ok(VoiceCommand::StopDictation),
+            10 => Ok(VoiceCommand::NextField),
+            11 => Ok(VoiceCommand::PreviousField),
             _ => Err(DecodeError::BadTag { at }),
         }
     }

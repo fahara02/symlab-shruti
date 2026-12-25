@@ -119,7 +119,9 @@ out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ w
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
 rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number; `commands`
 (`[{ phrase: "scratch that", command: "undoLast" }, { phrase: "next row", command: "nextRow" }]`) are phrases that
-are commands when said on their own; `patterns` are commands with heard words in them, `{ command, prefix, middle? }`:
+are commands when said on their own, several phrases per command allowed: also `"newLine"`, `"newParagraph"`,
+`"fullStop"` (text commands, written in the item as a form), `"stopDictation"`, `"nextField"`, `"previousField"`;
+`patterns` are commands with heard words in them, `{ command, prefix, middle? }`:
 `{ command: "correctLast", prefix: "no" }` ("no, left": the last decisive word of the phrase before becomes the heard
 decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
 occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
@@ -172,7 +174,7 @@ the field, for "go to <name>".
 | `Span` | `{ source, words }` |
 | `Place` | `{ kind: "field", field, row }`, `{ kind: "notPlaced" }`, or `{ kind: "instruction" }` for words said to steer the dictation, such as a spoken heading. `row` is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0). |
 | `Certainty` | `"certain"` or `"toConfirm"` |
-| `Rule` | `"number"` (spoken numbers as digits) or `"unit"` (a unit word as the language writes it) |
+| `Rule` | `"number"` (spoken numbers as digits), `"unit"` (a unit word as the language writes it), `"newLine"`, `"newParagraph"` or `"fullStop"` (the words of a text command, written as `"\n"`, `"\n\n"` or `"."` joined to the word before) |
 | `Reply` | `{ kind: "choose", option }`, `{ kind: "typed", text }` or `{ kind: "dismiss" }`. Option 0 keeps the words as first heard. |
 | `Focus` | `{ field, row, only }`; `field` is `null` when there is no cursor |
 
@@ -283,7 +285,7 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `answered` | `question` (its id), `reply` |
 | `stopping` | `nextPart` |
 | `leftNotPlaced` | `why`: a placement fault |
-| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`) |
+| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`, `"nextField"`, `"previousField"`, `"stopDictation"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`). On `"stopDictation"` the host stops the dictation. Text commands (`"newLine"`, `"newParagraph"`, `"fullStop"`) make no event: their words are placed and the item's `forms` show the mark |
 | `corrected` | `target`, `with` (spans): the heard words `with`, said in the command's phrase, stand in for the words `target`, which are replaced |
 | `finished` | `phrases`, `revision` |
 

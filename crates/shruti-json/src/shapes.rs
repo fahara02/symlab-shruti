@@ -180,21 +180,30 @@ pub fn read_focus(object: &Object<'_>) -> Result<Focus, JsonProblem> {
     })
 }
 
-/// `"number"` or `"unit"`.
+/// The names of the rules, in the order of `Rule`.
+const RULE_NAMES: [&str; 5] = ["number", "unit", "newLine", "newParagraph", "fullStop"];
+
+/// `"number"`, `"unit"`, `"newLine"`, `"newParagraph"` or `"fullStop"`.
 #[must_use]
 pub fn rule_json(rule: Rule) -> Value {
     Value::from(match rule {
         Rule::Number => "number",
         Rule::Unit => "unit",
+        Rule::NewLine => "newLine",
+        Rule::NewParagraph => "newParagraph",
+        Rule::FullStop => "fullStop",
     })
 }
 
-/// Reads `"number"` or `"unit"`.
+/// Reads a rule by its name.
 pub fn read_rule(value: &Value, path: &str) -> Result<Rule, JsonProblem> {
     match text(value, path)?.as_str() {
         "number" => Ok(Rule::Number),
         "unit" => Ok(Rule::Unit),
-        _ => Err(unknown_name(path, &["number", "unit"])),
+        "newLine" => Ok(Rule::NewLine),
+        "newParagraph" => Ok(Rule::NewParagraph),
+        "fullStop" => Ok(Rule::FullStop),
+        _ => Err(unknown_name(path, &RULE_NAMES)),
     }
 }
 
@@ -302,7 +311,13 @@ mod tests {
 
     #[test]
     fn rules_and_forms_read_back_as_written() {
-        for rule in [Rule::Number, Rule::Unit] {
+        for rule in [
+            Rule::Number,
+            Rule::Unit,
+            Rule::NewLine,
+            Rule::NewParagraph,
+            Rule::FullStop,
+        ] {
             assert_eq!(read_rule(&rule_json(rule), "rule"), Ok(rule));
             let form = ProposedForm {
                 item: 1,

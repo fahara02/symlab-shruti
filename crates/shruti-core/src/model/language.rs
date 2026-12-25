@@ -12,7 +12,7 @@ use crate::model::defaults::{
 use crate::model::form::{CommandPattern, VoiceCommand};
 use crate::model::pattern::{CheckedPattern, Matched, match_patterns};
 use crate::model::problem::SettingsProblem;
-use crate::model::script::Script;
+use crate::model::script::{Script, is_mark};
 
 /// A language as the host writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -270,10 +270,13 @@ fn equivalence_map(groups: &[Vec<String>]) -> BTreeMap<String, String> {
     map
 }
 
-/// A word in lower case without the punctuation around it, for comparing two hearings.
+/// A word in lower case without the punctuation around it, for comparing two hearings and
+/// matching phrases. Marks that combine with a letter (vowel signs, a hasanta or virama, a
+/// nukta) count as letters, so a word ending in one keeps it; a full stop or a danda (`।`, `॥`)
+/// is punctuation.
 #[must_use]
 pub fn normal_form(word: &str) -> String {
-    word.trim_matches(|letter: char| !letter.is_alphanumeric())
+    word.trim_matches(|letter: char| !letter.is_alphanumeric() && !is_mark(letter))
         .to_lowercase()
 }
 

@@ -9,7 +9,8 @@
 //!
 //! A sentence that waits in the core's question about a heading misheard is shown, not placed,
 //! and every sentence after it is routed to be confirmed until the next heading: where it goes
-//! depends on the person's answer.
+//! depends on the person's answer. A sentence that is a text command ("new line", "full stop")
+//! goes where the sentence before it went, so the mark stands in that item's text.
 
 use std::collections::BTreeSet;
 
@@ -40,6 +41,8 @@ pub struct RouteContext<'a> {
     pub focus: &'a Focus,
     /// Words of open questions about a heading misheard.
     pub near_headings: &'a BTreeSet<(Source, u32)>,
+    /// Words of phrases that are, as a whole, text commands of their language.
+    pub text_commands: &'a BTreeSet<(Source, u32)>,
 }
 
 /// Sends every sentence to its place.
@@ -48,6 +51,7 @@ pub fn route<'a>(sentences: &[&'a [Word]], context: RouteContext<'_>) -> Vec<Rou
     let mut walk = Walk {
         current: None,
         in_doubt: false,
+        last: None,
     };
     sentences
         .iter()
@@ -60,15 +64,34 @@ pub fn route<'a>(sentences: &[&'a [Word]], context: RouteContext<'_>) -> Vec<Rou
 struct Walk<'d> {
     current: Option<&'d Field>,
     in_doubt: bool,
+    last: Option<(Place, Certainty)>,
 }
 
 impl<'d> Walk<'d> {
-    /// Where one sentence goes, after the sentences before it.
+    /// Where one sentence goes, after the sentences before it; remembered for a text command.
     fn route<'a>(&mut self, sentence: &'a [Word], context: RouteContext<'d>) -> Routed<'a> {
+        let last = self
+            .last
+            .take()
+            .filter(|_| all_in(sentence, context.text_commands));
+        let routed = match last {
+            Some((place, certainty)) => Routed {
+                words: sentence,
+                place,
+                certainty,
+            },
+            None => self.route_new(sentence, context),
+        };
+        self.last = Some((routed.place.clone(), routed.certainty));
+        routed
+    }
+
+    /// Where a sentence that is no text command after another goes.
+    fn route_new<'a>(&mut self, sentence: &'a [Word], context: RouteContext<'d>) -> Routed<'a> {
         if let Some(only) = context.focus.field.as_ref().filter(|_| context.focus.only) {
             return to_field(sentence, only, Certainty::Certain, context);
         }
-        if is_asked_heading(sentence, context.near_headings) {
+        if all_in(sentence, context.near_headings) {
             self.in_doubt = true;
             return Routed {
                 words: sentence,
@@ -93,12 +116,12 @@ impl<'d> Walk<'d> {
     }
 }
 
-/// True when every word of the sentence waits in a question about a heading misheard.
-fn is_asked_heading(sentence: &[Word], near_headings: &BTreeSet<(Source, u32)>) -> bool {
+/// True when the sentence has words and every one is in the set.
+fn all_in(sentence: &[Word], words: &BTreeSet<(Source, u32)>) -> bool {
     !sentence.is_empty()
         && sentence
             .iter()
-            .all(|word| near_headings.contains(&(word.source, word.index)))
+            .all(|word| words.contains(&(word.source, word.index)))
 }
 
 /// Where one sentence goes when it is not a heading.

@@ -136,7 +136,8 @@ fn read_field_name(value: &Value, path: &str) -> Result<(String, String), JsonPr
 }
 
 /// Reads `{ phrase, command }`: a phrase that is a command when said on its own
-/// (`"undoLast"` or `"nextRow"`; the check refuses a command that takes heard words here).
+/// (`"undoLast"`, `"nextRow"`, `"newLine"`, `"newParagraph"`, `"fullStop"`, `"stopDictation"`,
+/// `"nextField"` or `"previousField"`; the check refuses a command that takes heard words here).
 fn read_voice_command(value: &Value, path: &str) -> Result<(String, VoiceCommand), JsonProblem> {
     let object = Object::open(value, path, &["phrase", "command"])?;
     let command = read_command_name(&object)?;
@@ -158,7 +159,19 @@ fn read_pattern(value: &Value, path: &str) -> Result<CommandPattern, JsonProblem
 }
 
 /// The names of the spoken commands, in the order of `VoiceCommand`.
-const COMMAND_NAMES: [&str; 5] = ["undoLast", "correctLast", "change", "nextRow", "goTo"];
+const COMMAND_NAMES: [&str; 11] = [
+    "undoLast",
+    "correctLast",
+    "change",
+    "nextRow",
+    "goTo",
+    "newLine",
+    "newParagraph",
+    "fullStop",
+    "stopDictation",
+    "nextField",
+    "previousField",
+];
 
 /// Reads the `command` of an object by its name.
 fn read_command_name(object: &Object<'_>) -> Result<VoiceCommand, JsonProblem> {
@@ -169,6 +182,12 @@ fn read_command_name(object: &Object<'_>) -> Result<VoiceCommand, JsonProblem> {
         "change" => VoiceCommand::Change,
         "nextRow" => VoiceCommand::NextRow,
         "goTo" => VoiceCommand::GoTo,
+        "newLine" => VoiceCommand::NewLine,
+        "newParagraph" => VoiceCommand::NewParagraph,
+        "fullStop" => VoiceCommand::FullStop,
+        "stopDictation" => VoiceCommand::StopDictation,
+        "nextField" => VoiceCommand::NextField,
+        "previousField" => VoiceCommand::PreviousField,
         _ => return Err(unknown_name(&path, &COMMAND_NAMES)),
     })
 }

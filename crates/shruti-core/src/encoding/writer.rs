@@ -5,7 +5,7 @@
 //! their length first, enums with a tag byte. Every encoding starts with `ENCODING_VERSION`.
 
 /// The version of the byte form. It changes whenever one encoded value would read differently.
-/// Version 6 adds a language's near-heading limit and written marks; version 5 still reads.
+/// Version 6 adds a language's near-heading limit; version 5 still reads.
 pub const ENCODING_VERSION: u32 = 6;
 
 /// The oldest version still read. What a newer version added reads as it was before it: off.

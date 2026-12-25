@@ -66,7 +66,8 @@ fn kind_json(kind: &EventKind) -> Value {
     }
 }
 
-/// `"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"` or `"goTo"`.
+/// `"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`, `"newLine"`,
+/// `"newParagraph"`, `"fullStop"`, `"stopDictation"`, `"nextField"` or `"previousField"`.
 #[must_use]
 pub fn voice_command_json(command: VoiceCommand) -> Value {
     Value::from(match command {
@@ -75,6 +76,12 @@ pub fn voice_command_json(command: VoiceCommand) -> Value {
         VoiceCommand::Change => "change",
         VoiceCommand::NextRow => "nextRow",
         VoiceCommand::GoTo => "goTo",
+        VoiceCommand::NewLine => "newLine",
+        VoiceCommand::NewParagraph => "newParagraph",
+        VoiceCommand::FullStop => "fullStop",
+        VoiceCommand::StopDictation => "stopDictation",
+        VoiceCommand::NextField => "nextField",
+        VoiceCommand::PreviousField => "previousField",
     })
 }
 

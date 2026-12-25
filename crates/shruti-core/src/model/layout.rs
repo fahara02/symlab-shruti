@@ -198,6 +198,21 @@ impl Layout {
         in_language.map(|((_, name), field)| (name.as_str(), field))
     }
 
+    /// The field that takes words next after `field` in page order (`forward`), or before it;
+    /// with no field, the first that takes words going forward and none going back.
+    pub(crate) fn field_beside(&self, field: Option<&FieldId>, forward: bool) -> Option<&FieldId> {
+        let takes = |id: &&FieldId| self.fields.get(*id) != Some(&FieldShape::Group);
+        let Some(field) = field else {
+            return self.order.iter().find(takes).filter(|_| forward);
+        };
+        let at = self.order.iter().position(|id| id == field)?;
+        if forward {
+            self.order.iter().skip(at.saturating_add(1)).find(takes)
+        } else {
+            self.order.iter().take(at).rev().find(takes)
+        }
+    }
+
     /// The language codes the spoken names of fields are given in.
     #[must_use]
     pub fn name_languages(&self) -> BTreeSet<&str> {

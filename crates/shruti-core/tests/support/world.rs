@@ -59,7 +59,7 @@ const BANGLA: [&str; 4] = ["বাম", "ডান", "না", "আছে"];
 
 /// Parts that are spoken commands when the settings have them, and words otherwise; the last
 /// two are headings misheard when fields have spoken names, and questions then.
-const COMMANDS: [&[&str]; 8] = [
+const COMMANDS: [&[&str]; 13] = [
     &["no", "left"],
     &["no", "right"],
     &["change", "water", "to", "dust"],
@@ -68,6 +68,11 @@ const COMMANDS: [&[&str]; 8] = [
     &["scratch", "that"],
     &["sommery."],
     &["note"],
+    &["new", "line"],
+    &["full", "stop."],
+    &["new", "paragraph"],
+    &["next", "field"],
+    &["previous", "field"],
 ];
 
 /// The simulated world of one run.
@@ -678,6 +683,11 @@ fn add_spoken_commands(draft: &mut SettingsDraft) {
     english.commands = vec![
         ("scratch that".to_owned(), VoiceCommand::UndoLast),
         ("next row".to_owned(), VoiceCommand::NextRow),
+        ("new line".to_owned(), VoiceCommand::NewLine),
+        ("full stop".to_owned(), VoiceCommand::FullStop),
+        ("new paragraph".to_owned(), VoiceCommand::NewParagraph),
+        ("next field".to_owned(), VoiceCommand::NextField),
+        ("previous field".to_owned(), VoiceCommand::PreviousField),
     ];
     let pattern = |command, prefix: &str, middle: &str| CommandPattern {
         command,

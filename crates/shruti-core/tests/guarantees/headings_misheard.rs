@@ -15,7 +15,7 @@
     missing_docs,
     unused_results
 )]
-#![allow(clippy::too_many_lines)]
+#![allow(clippy::too_many_lines, clippy::cognitive_complexity)]
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -110,7 +110,10 @@ impl Run {
                 answer,
             });
             let refused = step.failures.iter().any(|failure| {
-                matches!(failure, Failure::PlacementRefused { why } if *why != PlacementFault::Stale)
+                let Failure::PlacementRefused { why } = failure else {
+                    return false;
+                };
+                *why != PlacementFault::Stale
             });
             assert!(!refused, "{}: {:?}", self.observer.label, step.failures);
         }

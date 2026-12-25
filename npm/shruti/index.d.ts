@@ -190,13 +190,27 @@ export type Reply =
   | { kind: "dismiss" };
 
 /** A command spoken as a phrase of its own. */
-export type VoiceCommand = "undoLast" | "correctLast" | "change" | "nextRow" | "goTo";
+export type VoiceCommand =
+  | "undoLast"
+  | "correctLast"
+  | "change"
+  | "nextRow"
+  | "goTo"
+  /** Text commands: the phrase's words stay, written by the rule of the same name. */
+  | "newLine"
+  | "newParagraph"
+  | "fullStop"
+  /** A `spoken` event the host acts on by stopping the dictation. */
+  | "stopDictation"
+  /** The cursor moves; a `focusSet` event follows. */
+  | "nextField"
+  | "previousField";
 
 /** Why a question was raised. */
 export type QuestionKind = "heardDifferently" | "heardOnce" | "nearHeading";
 
 /** A rule of the engine that writes heard words another way. */
-export type Rule = "number" | "unit";
+export type Rule = "number" | "unit" | "newLine" | "newParagraph" | "fullStop";
 
 /** The person's cursor. */
 export interface Focus {

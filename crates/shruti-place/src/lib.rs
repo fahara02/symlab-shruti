@@ -26,7 +26,7 @@ pub use words::{Word, free_words, sentences};
 
 use std::collections::BTreeSet;
 
-use shruti_core::{Board, Dictation, Proposal, QuestionKind, Source};
+use shruti_core::{Board, Dictation, Proposal, QuestionKind, Source, Spoken};
 
 /// Places by rules: headings, terms and the cursor, in that order (see the `route` module).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,11 +48,13 @@ impl RulePlacer {
         let words = free_words(board);
         let sentences = sentences(&words);
         let near_headings = near_heading_words(board);
+        let text_commands = text_command_words(dictation);
         let context = route::RouteContext {
             description: &self.description,
             layout: dictation.settings().layout(),
             focus: &dictation.durable().focus,
             near_headings: &near_headings,
+            text_commands: &text_commands,
         };
         let routed = route::route(&sentences, context);
         assemble::assemble(&routed, board)
@@ -68,4 +70,19 @@ fn near_heading_words(board: &Board) -> BTreeSet<(Source, u32)> {
         (question.words.start..question.words.end).map(move |word| (source, word))
     })
     .collect()
+}
+
+/// Words of phrases that are, as a whole, text commands of their language ("new line").
+fn text_command_words(dictation: &Dictation) -> BTreeSet<(Source, u32)> {
+    let settings = dictation.settings();
+    let sources = dictation.board().sources.iter();
+    let commands = sources.filter(|(source, text)| {
+        let words: Vec<&str> = text.words.iter().map(Spoken::as_str).collect();
+        let language = settings.language(&text.language);
+        let command = language.and_then(|language| language.command(&words.join(" ")));
+        matches!(source, Source::Part(_)) && command.is_some_and(|c| c.text_rule().is_some())
+    });
+    commands
+        .flat_map(|(source, text)| (0..text.len()).map(move |word| (*source, word)))
+        .collect()
 }

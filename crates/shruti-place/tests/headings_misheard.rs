@@ -131,7 +131,10 @@ impl Run {
             let answer = WishAnswer::Placed(proposal);
             let step = self.step(&Command::Result { wish, answer });
             let refused = step.failures.iter().any(|failure| {
-                matches!(failure, Failure::PlacementRefused { why } if *why != PlacementFault::Stale)
+                let Failure::PlacementRefused { why } = failure else {
+                    return false;
+                };
+                *why != PlacementFault::Stale
             });
             assert!(!refused, "{:?}", step.failures);
         }

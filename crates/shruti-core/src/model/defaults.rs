@@ -270,6 +270,15 @@ pub const NEAR_HEADING_PERMILLE: Bound = Bound {
     max: 500,
 };
 
+/// What the spoken command "new line" writes in an item's text.
+pub const NEW_LINE_WRITTEN: &str = "\n";
+
+/// What the spoken command "new paragraph" writes in an item's text.
+pub const NEW_PARAGRAPH_WRITTEN: &str = "\n\n";
+
+/// What the spoken command "full stop" writes in an item's text, joined to the word before.
+pub const FULL_STOP_WRITTEN: &str = ".";
+
 /// Confidence below which a phrase is shown as low. 0: never.
 pub const LOW_CONFIDENCE_PERMILLE: Bound = Bound {
     name: "low_confidence_permille",

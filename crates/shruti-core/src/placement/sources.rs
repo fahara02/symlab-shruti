@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::base::spoken::Spoken;
 use crate::base::units::{AmendmentNo, PartNo};
-use crate::model::form::Form;
+use crate::model::form::{Form, Rule};
 use crate::model::words::{Source, Span, WordRange, words_of};
 
 /// What became of a heard word.
@@ -178,10 +178,11 @@ impl Sources {
     }
 
     /// The text of spans with forms: each form's words replaced by what its rule wrote, the rest
-    /// as heard; `None` when a span points past its source.
+    /// as heard, joined by one space; a full stop joins the text before it and a line break
+    /// stands without spaces. `None` when a span points past its source.
     #[must_use]
     pub fn text_with_forms(&self, spans: &[Span], forms: &[Form]) -> Option<String> {
-        let mut pieces: Vec<&str> = Vec::new();
+        let mut pieces: Vec<(&str, Option<Rule>)> = Vec::new();
         for span in spans {
             let text = self.texts.get(&span.source)?;
             let mut word = span.words.start;
@@ -190,14 +191,30 @@ impl Sources {
                     .iter()
                     .find(|form| form.span.source == span.source && form.span.words.start == word);
                 if let Some(form) = form {
-                    pieces.push(form.written.as_str());
+                    pieces.push((form.written.as_str(), Some(form.rule)));
                     word = form.span.words.end.max(word.saturating_add(1));
                     continue;
                 }
-                pieces.push(text.words.get(usize::try_from(word).ok()?)?.as_str());
+                let heard = text.words.get(usize::try_from(word).ok()?)?.as_str();
+                pieces.push((heard, None));
                 word = word.saturating_add(1);
             }
         }
-        Some(pieces.join(" "))
+        Some(joined(&pieces))
     }
+}
+
+/// Pieces of text joined by one space, except before a full stop and around a line break.
+fn joined(pieces: &[(&str, Option<Rule>)]) -> String {
+    let mut text = String::new();
+    let mut glued = true;
+    for (piece, rule) in pieces {
+        let breaks = matches!(rule, Some(Rule::NewLine | Rule::NewParagraph));
+        if !glued && !breaks && *rule != Some(Rule::FullStop) {
+            text.push(' ');
+        }
+        text.push_str(piece);
+        glued = breaks;
+    }
+    text
 }

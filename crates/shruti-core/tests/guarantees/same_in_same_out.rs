@@ -343,27 +343,27 @@ fn seeded_clients_rebuild_the_same_state_after_every_step() {
 /// must come out the same on every system; a change of the encoding or of the core's decisions
 /// changes them, and then they are computed again on purpose (and `ENCODING_VERSION` considered).
 const GOLDEN: [u64; 21] = [
-    0xb837_7369_bbf9_8f90,
+    0x140a_7163_85fd_b2cc,
     0x52eb_b15c_05b1_9d35,
     0x753d_ca6b_b87f_7e94,
-    0xe474_454c_ed6d_4109,
-    0xe20a_4f5b_22f4_0b82,
+    0x64f9_c4a0_2b21_09e7,
+    0x4223_2309_465a_1bd0,
     0x89d3_ac23_8f3b_5fc6,
     0x2d10_38bc_8b85_09a6,
-    0xa655_0e1a_1695_50f9,
-    0xfb6a_ad3e_df7c_73cb,
+    0xee8b_f093_4d05_11fc,
+    0x4e19_8e9f_73ab_365d,
     0xc6d9_b708_3deb_3c79,
-    0xede6_5e07_3a65_461f,
+    0xcf7f_9b61_5f9b_c949,
     0x439d_f59d_5763_eac7,
-    0x4e10_9aa0_eab1_6d18,
-    0xcd07_58b7_5944_b804,
+    0xa9ed_4e17_e468_7a16,
+    0xec85_8ed2_eba9_a24c,
     0x8d39_c763_30e8_b7b9,
-    0x11ed_16d2_98d2_55e9,
+    0xd892_6b35_f32c_e68f,
     0x07ae_c1f6_52df_46d8,
-    0x3997_d70c_6d72_677d,
+    0xfd9c_31a4_5e21_55ab,
     0x8f49_ed4e_afea_61d0,
     0xb3f6_034a_45da_99a9,
-    0xce10_76b2_3e41_4d93,
+    0x1695_cd2c_dab1_e76d,
 ];
 
 // covers: REQ-SAME-004

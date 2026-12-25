@@ -21,9 +21,18 @@ All notable changes to Symlab Shruti are documented here. The format follows
   settings load unchanged.
 - `shruti-place`: the rule placer shows a phrase waiting in a `NearHeading` question as not placed, to confirm, and
   routes the sentences after it to confirm until the next heading.
+- More spoken commands, fixed phrases set per language as before, several phrases per command:
+  `VoiceCommand::NewLine`, `NewParagraph` and `FullStop` (JSON `"newLine"`, `"newParagraph"`, `"fullStop"`) are text
+  commands: their words stay and the item holding them gets a form of the new rules `Rule::NewLine`,
+  `Rule::NewParagraph`, `Rule::FullStop`, so its text shows `\n`, `\n\n` or a full stop joined to the word before,
+  with the words said as the source. `StopDictation` (`"stopDictation"`) is a `spoken` event the host acts on;
+  `NextField` and `PreviousField` (`"nextField"`, `"previousField"`) move the cursor in page order, as a `focusSet`
+  event. The rule placer sends a text command where the sentence before it went.
 
 ### Changed
 
+- Phrases are compared with marks that combine with a letter (vowel signs, hasanta, nukta) as letters, so a closing
+  hasanta is no longer cut off; a closing full stop or danda (`।`, `॥`) is still punctuation (`normal_form`).
 - Encoding version 6: a language carries its near-heading limit. Journals of version 5 still read; their languages
   read with the limit at 0, as they ran.
 

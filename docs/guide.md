@@ -741,6 +741,13 @@ VoiceCommand::NextRow)]`. **Patterns** take heard words: a `CommandPattern { com
 | "no, right" | pattern `CorrectLast`, prefix "no" | The last decisive word of the phrase before becomes the heard word, which must itself be decisive. |
 | "change twelve to fifteen" | pattern `Change`, prefix "change", middle "to" | The last occurrence of the heard "twelve" in the last five phrases becomes the heard "fifteen". |
 | "go to notes" | pattern `GoTo`, prefix "go to" | The cursor moves to the field the language names "notes" (`FieldDraft.names`). |
+| "next field", "previous field" | fixed, `NextField`, `PreviousField` | The cursor moves to the next or previous field of the layout that takes words; with no cursor, "next field" goes to the first. |
+| "stop dictation" | fixed, `StopDictation` | A `Spoken` event the host acts on by sending `Command::Stop`; the core does not stop by itself. |
+| "new line", "new paragraph", "full stop" | fixed, `NewLine`, `NewParagraph`, `FullStop` | Text commands: the words stay and are placed; the item holding all of them shows a line break (`\n`), an empty line (`\n\n`) or a full stop joined to the word before, as a form (`Rule::NewLine`, `Rule::NewParagraph`, `Rule::FullStop`) whose source is the words said. |
+
+Several phrases may name one command (`("full stop", FullStop)` and `("period", FullStop)`). A phrase is compared in
+normal form: marks that combine with a letter (vowel signs, hasanta, nukta) count as letters, and a closing full stop
+or danda (`।`, `॥`) is punctuation, so `("মুছে দাও", UndoLast)` matches "মুছে দাও", "মুছে দাও।" and "মুছে দাও ।".
 
 A phrase is a command only when all of it fits, so "no crack seen" stays words: "no" is followed by more than one
 word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,

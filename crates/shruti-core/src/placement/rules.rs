@@ -1,6 +1,7 @@
 //! The rules for changes of form, as engine code: given the same words and the same settings
 //! they always write the same thing, so the core can compute and check every form itself.
 
+use crate::model::defaults::{FULL_STOP_WRITTEN, NEW_LINE_WRITTEN, NEW_PARAGRAPH_WRITTEN};
 use crate::model::form::Rule;
 use crate::model::language::Language;
 
@@ -22,7 +23,22 @@ pub fn apply(rule: Rule, words: &[&str], language: &Language) -> Option<String> 
             [word] => language.unit(word).map(str::to_owned),
             _ => None,
         },
+        Rule::NewLine | Rule::NewParagraph | Rule::FullStop => text_mark(rule, words, language),
     }
+}
+
+/// What a text command writes, when the words are, as a whole, that command's phrase.
+fn text_mark(rule: Rule, words: &[&str], language: &Language) -> Option<String> {
+    let said = language.command(&words.join(" "))?;
+    if Some(said) != rule.command() {
+        return None;
+    }
+    let written = match rule {
+        Rule::NewLine => NEW_LINE_WRITTEN,
+        Rule::NewParagraph => NEW_PARAGRAPH_WRITTEN,
+        Rule::FullStop | Rule::Number | Rule::Unit => FULL_STOP_WRITTEN,
+    };
+    Some(written.to_owned())
 }
 
 /// A spoken number with an optional decimal part: the whole number before a decimal-point
