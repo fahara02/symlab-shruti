@@ -142,7 +142,8 @@ impl Settings {
     /// these settings stay as they are. Fields already there keep their ids and shapes.
     ///
     /// ```
-    /// use shruti_core::{FieldDraft, LanguageDraft, RecogniserDraft, Script, Settings, SettingsDraft};
+    /// use shruti_core::{FieldDraft, LanguageDraft, RecogniserDraft, Script};
+    /// use shruti_core::{Settings, SettingsDraft};
     /// let mut draft = SettingsDraft::default();
     /// draft.language = "en".to_owned();
     /// draft.languages.push(LanguageDraft::new("en", &[Script::Latin]));
