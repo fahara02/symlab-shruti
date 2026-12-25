@@ -74,6 +74,7 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.step(nowMs, command)` | `Step` | Takes one command. |
 | `dictation.sound(nowMs, part, partStart, offset, pcm)` | `Step` | The same as a `sound` command, without JSON: `pcm` is an `Int16Array`. |
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
+| `dictation.checkField(field)` | `SettingsProblem[]` | The problems an `addField` command would meet with this field, as `checkSettings` gives them; `[]` when it would be added. Changes nothing; throws when the value is not a field at all. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
 | `dictation.placeByRules(wish, description)` | `RulePlacedAnswer` | Answers a `place` wish by the rules of `shruti-place`, from this dictation's board: the same answer as the crate's (see [Placing by rules](#placing-by-rules)). Changes nothing; send the answer in a `result` command. |
@@ -204,6 +205,8 @@ the field, for "go to <name>".
 | `stop` | `nextPart` | The dictation ends once parts before `nextPart` are done. |
 | `tick` | | Time passed; send one at `step.nextDeadline`. |
 | `result` | `wish`, `answer` | The answer to a wish. |
+| `placeAgain` | | Asks for a new `place` wish although nothing new was heard, for instance after the person moved an item to another field in the page. With a placement under way, the new wish follows once that one is answered; asked twice meanwhile, still one wish. A `placeAsked` event records it. With `placement: false` in the settings it is `ignored` with `why: "placementOff"`. |
+| `addField` | `field`: a field as in `layout.fields` (`{ id, fields?, holdsAlone?, words?, names? }`) | Adds the field, or a group with its fields, at the end of the layout for the rest of the dictation, without a new start. It is checked as the settings are, with the fields already there: a field the check refuses is `refused` with `badField` and changes nothing; `dictation.checkField(field)` lists its problems. Items keep their places, a `fieldAdded` event records the field (a rebuild has it too), and a `place` wish follows. Fields are only added: none is removed or renamed. Written back with every key. |
 
 ### Answers to wishes
 
@@ -233,8 +236,8 @@ the field, for "go to <name>".
 |---|---|
 | `taken` | |
 | `alreadyHad` | |
-| `ignored` | `why`: `"unknownWish"`, `"lateAnswer"` or `"wrongKind"` |
-| `refused` | `why`: `{ kind }` with `kind` one of `finished`, `stopping`, `paused`, `gap` (and `expected`), `pastCut`, `overLimit` (and `limit`), `conflict` (and `rule`), `unknownPart`, `unknownQuestion`, `unknownLanguage`, `unknownField`, `nothingToUndo` |
+| `ignored` | `why`: `"unknownWish"`, `"lateAnswer"`, `"wrongKind"` or `"placementOff"` (`placeAgain` with placement off) |
+| `refused` | `why`: `{ kind }` with `kind` one of `finished`, `stopping`, `paused`, `gap` (and `expected`), `pastCut`, `overLimit` (and `limit`), `conflict` (and `rule`), `unknownPart`, `unknownQuestion`, `unknownLanguage`, `unknownField`, `nothingToUndo`, `badField` (`addField` with a field the check refuses) |
 | `fault` | `rule`: the internal rule that broke; the dictation answers every later command with it |
 
 ### `wishes`
@@ -296,6 +299,8 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `leftNotPlaced` | `why`: a placement fault |
 | `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`, `"nextField"`, `"previousField"`, `"stopDictation"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`). On `"stopDictation"` the host stops the dictation. Text commands (`"newLine"`, `"newParagraph"`, `"fullStop"`) make no event: their words are placed and the item's `forms` show the mark |
 | `corrected` | `target`, `with` (spans): the heard words `with`, said in the command's phrase, stand in for the words `target`, which are replaced |
+| `placeAsked` | the host asked for a new placement (`placeAgain`) |
+| `fieldAdded` | `field`: `{ id, fields, holdsAlone, words, names }`, every key written: the field added at the end of the layout (`addField`) |
 | `finished` | `phrases`, `revision` |
 
 - `doubt`: `{ provisional, lowConfidence, unchecked, disputed, unasked }`, all booleans.
@@ -362,7 +367,8 @@ giving one line per item. Kinds: `started` (`language`), `rebuilt`, `heard` (`pa
 `doubt`), `notHeard` (`part`, `reason`), `discarded`, `missing` (`first`, `last`), `languageSet`, `focusSet`,
 `paused`, `unpaused`, `placed` (`item`, `place`, `text`, `certainty`, `new`), `removed` (`item`), `undone`, `edited`,
 `asked` (`question`, `questionKind`, `part`, `options`, `recommended`), `answered` (`question`, `reply`), `spoken`,
-`corrected` (`target`, `replaced`, `with`: both texts), `leftNotPlaced`, `stopping`, `finished`. It holds the words:
+`corrected` (`target`, `replaced`, `with`: both texts), `leftNotPlaced`, `stopping`, `finished`, `placeAsked`,
+`fieldAdded` (`field`: its id). It holds the words:
 it is the host's record.
 
 ## A whole dictation

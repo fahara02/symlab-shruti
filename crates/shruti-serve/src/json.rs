@@ -171,6 +171,11 @@ fn read_client_command(value: &Value, path: &str) -> Result<ClientCommand, JsonP
         Command::Sound(_) | Command::Tick | Command::Result { .. } => {
             return Err(not_for_clients());
         }
+        Command::PlaceAgain | Command::AddField { .. } => {
+            let problem =
+                "placeAgain and addField are taken by the core and shruti-wasm, not by the hub yet";
+            return Err(JsonProblem::new(&format!("{path}.kind"), problem));
+        }
     })
 }
 

@@ -289,12 +289,16 @@ export type Command =
   | { kind: "edited"; items: number[] }
   | { kind: "stop"; nextPart: number }
   | { kind: "tick" }
-  | { kind: "result"; wish: WishId; answer: WishAnswer };
+  | { kind: "result"; wish: WishId; answer: WishAnswer }
+  /** A new `place` wish although nothing new was heard; after the one under way, if any. */
+  | { kind: "placeAgain" }
+  /** Adds a field, or a group with its fields, at the end of the layout; see `checkField`. */
+  | { kind: "addField"; field: FieldDraft };
 
 // ---------------------------------------------------------------------------------------------
 // Steps (output)
 
-export type Ignored = "unknownWish" | "lateAnswer" | "wrongKind";
+export type Ignored = "unknownWish" | "lateAnswer" | "wrongKind" | "placementOff";
 
 export type Refused =
   | { kind: "finished" }
@@ -308,7 +312,9 @@ export type Refused =
   | { kind: "unknownQuestion" }
   | { kind: "unknownLanguage" }
   | { kind: "unknownField" }
-  | { kind: "nothingToUndo" };
+  | { kind: "nothingToUndo" }
+  /** `addField` with a field the layout check refuses; `checkField` lists why. */
+  | { kind: "badField" };
 
 /** The answer to a command. */
 export type Answer =
@@ -558,6 +564,9 @@ export type EventKind =
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "spoken"; part: number; command: VoiceCommand }
   | { kind: "corrected"; target: Span; with: Span }
+  | { kind: "placeAsked" }
+  /** `field` has every key: `{ id, fields, holdsAlone, words, names }`. */
+  | { kind: "fieldAdded"; field: Required<FieldDraft> }
   | { kind: "finished"; phrases: number; revision: number };
 
 /** A numbered event: its number from 1, its moment, its kind and what the kind carries. */
@@ -649,6 +658,8 @@ export type HistoryEntry = { seq: number; at: number } & (
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "stopping"; nextPart: number }
   | { kind: "finished"; phrases: number; revision: number }
+  | { kind: "placeAsked" }
+  | { kind: "fieldAdded"; field: string }
 );
 
 // ---------------------------------------------------------------------------------------------
@@ -737,6 +748,13 @@ export class Dictation {
 
   /** The sound of an awaited `hear` or `readLive` wish; undefined once answered or forgotten. */
   wishSound(id: WishId): Int16Array | undefined;
+
+  /**
+   * The problems an `addField` command would meet with this field, as `checkSettings` gives
+   * them; `[]` when it would be added. Changes nothing.
+   * @throws Error when the value is not a field at all (bad JSON, a wrong type, an unknown key).
+   */
+  checkField(field: FieldDraft | string): SettingsProblem[];
 
   /** Items, open questions, the reading in spoken order, and the focus. */
   board(): Board;

@@ -34,8 +34,7 @@ fn kind(kind: &EventKind) -> Kind {
         EventKind::Missing(missing) => Kind::Missing(missing_of(*missing)),
         EventKind::LanguageSet { from, code } => Kind::LanguageSet(language_set(*from, code)),
         EventKind::FocusSet(focus) => Kind::FocusSet(focus_of(focus)),
-        EventKind::Paused => Kind::Paused(wire::Paused {}),
-        EventKind::Unpaused => Kind::Unpaused(wire::Unpaused {}),
+        EventKind::Paused | EventKind::Unpaused => small_kind(kind),
         EventKind::Undone { part, kept } => Kind::Undone(wire::Undone {
             part: part.0,
             kept: item_ids(kept),
@@ -60,11 +59,30 @@ fn kind(kind: &EventKind) -> Kind {
             command: voice_command(*command).into(),
         }),
         EventKind::Corrected { target, with } => Kind::Corrected(corrected(target, with)),
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => small_kind(kind),
         EventKind::Finished { phrases, revision } => Kind::Finished(wire::Finished {
             phrases: *phrases,
             revision: revision.0,
         }),
     }
+}
+
+/// The kinds that carry little: a pause, an unpause, a new placement asked for by the host, a
+/// field added to the layout.
+fn small_kind(kind: &EventKind) -> Kind {
+    if let EventKind::FieldAdded(field) = kind {
+        return Kind::FieldAdded(wire::FieldAdded {
+            id: field.id.clone(),
+            fields: field.fields.iter().map(|inner| inner.id.clone()).collect(),
+        });
+    }
+    if matches!(kind, EventKind::Paused) {
+        return Kind::Paused(wire::Paused {});
+    }
+    if matches!(kind, EventKind::Unpaused) {
+        return Kind::Unpaused(wire::Unpaused {});
+    }
+    Kind::PlaceAsked(wire::PlaceAsked {})
 }
 
 /// A spoken correction.

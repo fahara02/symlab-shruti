@@ -78,22 +78,16 @@ fn text_json(what: &Happened) -> Option<Value> {
         })),
         Happened::Asked { .. } => asked_json(what),
         Happened::Corrected { .. } => corrected_json(what),
-        Happened::Started { .. }
-        | Happened::Rebuilt { .. }
-        | Happened::NotHeard { .. }
-        | Happened::Discarded { .. }
-        | Happened::Missing { .. }
-        | Happened::LanguageSet { .. }
-        | Happened::FocusSet(_)
-        | Happened::Paused(_)
-        | Happened::Removed { .. }
-        | Happened::Undone { .. }
-        | Happened::Edited { .. }
-        | Happened::Answered { .. }
-        | Happened::Spoken { .. }
-        | Happened::LeftNotPlaced { .. }
-        | Happened::Stopping { .. }
-        | Happened::Finished { .. } => None,
+        Happened::Started { .. } | Happened::Rebuilt { .. } | Happened::NotHeard { .. } => None,
+        Happened::Discarded { .. } | Happened::Missing { .. } | Happened::LanguageSet { .. } => {
+            None
+        }
+        Happened::FocusSet(_) | Happened::Paused(_) | Happened::Removed { .. } => None,
+        Happened::Undone { .. } | Happened::Edited { .. } | Happened::Answered { .. } => None,
+        Happened::Spoken { .. } | Happened::LeftNotPlaced { .. } | Happened::Stopping { .. } => {
+            None
+        }
+        Happened::Finished { .. } | Happened::PlaceAsked | Happened::FieldAdded { .. } => None,
     }
 }
 
@@ -161,6 +155,8 @@ fn plain_json(what: &Happened) -> Option<Value> {
         Happened::FocusSet(focus) => json!({ "kind": "focusSet", "focus": focus_json(focus) }),
         Happened::Paused(paused) => json!({ "kind": if *paused { "paused" } else { "unpaused" } }),
         Happened::Removed { item } => json!({ "kind": "removed", "item": item.0 }),
+        Happened::PlaceAsked => json!({ "kind": "placeAsked" }),
+        Happened::FieldAdded { field } => json!({ "kind": "fieldAdded", "field": field.0 }),
         Happened::Heard { .. } | Happened::Placed { .. } | Happened::Asked { .. } => return None,
         Happened::Corrected { .. } | Happened::Undone { .. } | Happened::Edited { .. } => {
             return None;
@@ -203,7 +199,9 @@ fn person_json(what: &Happened) -> Option<Value> {
         }
         Happened::FocusSet(_) | Happened::Paused(_) | Happened::Removed { .. } => return None,
         Happened::Heard { .. } | Happened::Placed { .. } | Happened::Asked { .. } => return None,
-        Happened::Corrected { .. } => return None,
+        Happened::Corrected { .. } | Happened::PlaceAsked | Happened::FieldAdded { .. } => {
+            return None;
+        }
     })
 }
 

@@ -474,6 +474,22 @@ finally `Stop { next_part }`.
 Every answer, refusal and failure, with what the host must do about it, is in
 [failure-modes.md](failure-modes.md).
 
+### When the host changes its mind
+
+A placement is asked for after each phrase and each change of the person. When the page changes for another reason
+and nothing new was heard, ask yourself:
+
+- **`Command::PlaceAgain`** (JSON `{ kind: "placeAgain" }`): a new `Wish::Place` now, or, when one is under way, once
+  it is answered (asked twice meanwhile, still one). It is an event (`EventKind::PlaceAsked`), so the history shows
+  it. With `placement: false` it is ignored, `Ignored::PlacementOff`.
+- **`Command::AddField { field }`** (JSON `{ kind: "addField", field }`): a field, or a group with its fields, added
+  at the end of the layout for the rest of the dictation, without a new start. It is checked as `Settings::check`
+  checks a layout, with the fields already there; a field the check refuses is `Refused::BadField` and changes
+  nothing, and `Dictation::check_field` (`dictation.checkField` in JavaScript) lists every problem first. Items keep
+  their places; the event `EventKind::FieldAdded` holds the field, so a rebuild has the same layout; and a placement
+  is asked for. Fields are only added, never removed or renamed: an item, a focus or a question may point at any
+  field there was, and a layout that loses fields would leave them pointing at nothing.
+
 ## Rebuild after a crash
 
 The events are the dictation. Keep them where a crash cannot reach (a journal on disk, a database), and after a crash

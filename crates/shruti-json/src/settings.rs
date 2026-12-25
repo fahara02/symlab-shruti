@@ -285,10 +285,25 @@ struct FlatField {
 /// flat list in page order, each naming its owner, then put together from the last one back.
 fn read_layout(value: &Value, path: &str) -> Result<LayoutDraft, JsonProblem> {
     let object = Object::open(value, path, &["fields"])?;
+    Ok(LayoutDraft {
+        fields: read_fields(object.array("fields")?)?,
+    })
+}
+
+/// Reads one field as a layout holds it: `{ id, fields, holdsAlone, words, names }`, for
+/// `{ kind: "addField", field }`. A wrong value names its path below `path`.
+pub fn read_field(value: &Value, path: &str) -> Result<FieldDraft, JsonProblem> {
+    let mut fields = read_fields(vec![(value, path.to_owned())])?;
+    fields
+        .pop()
+        .ok_or_else(|| JsonProblem::new(path, "expected a field"))
+}
+
+/// Reads fields, each with its path, and the fields they hold, without recursion.
+fn read_fields(top: Vec<(&Value, String)>) -> Result<Vec<FieldDraft>, JsonProblem> {
     let mut flat: Vec<FlatField> = Vec::new();
     let mut pending: Vec<(Option<usize>, &Value, String)> = Vec::new();
-    let top = object.array("fields")?.into_iter().rev();
-    pending.extend(top.map(|(field, at)| (None, field, at)));
+    pending.extend(top.into_iter().rev().map(|(field, at)| (None, field, at)));
     while let Some((owner, value, at)) = pending.pop() {
         let field = Object::open(
             value,
@@ -314,9 +329,40 @@ fn read_layout(value: &Value, path: &str) -> Result<LayoutDraft, JsonProblem> {
             field: draft,
         });
     }
-    Ok(LayoutDraft {
-        fields: assemble(flat),
-    })
+    Ok(assemble(flat))
+}
+
+/// A field as `read_field` reads it, with every key: `{ id, fields, holdsAlone, words, names }`,
+/// a name being `{ language, name }`. Fields hold fields, so they are written without recursion:
+/// first listed in page order, each naming its owner, then put together from the last one back.
+#[must_use]
+pub fn field_json(field: &FieldDraft) -> Value {
+    let mut flat: Vec<(Option<usize>, &FieldDraft)> = Vec::new();
+    let mut pending: Vec<(Option<usize>, &FieldDraft)> = vec![(None, field)];
+    while let Some((owner, field)) = pending.pop() {
+        let index = flat.len();
+        flat.push((owner, field));
+        pending.extend(field.fields.iter().rev().map(|inner| (Some(index), inner)));
+    }
+    let mut held: Vec<Vec<Value>> = vec![Vec::new(); flat.len()];
+    let mut top = Value::Null;
+    while let Some((owner, field)) = flat.pop() {
+        let mut inner = held.pop().unwrap_or_default();
+        inner.reverse();
+        let names = field
+            .names
+            .iter()
+            .map(|(language, name)| json!({ "language": language, "name": name }));
+        let value = json!({
+            "id": field.id, "fields": inner, "holdsAlone": field.holds_alone,
+            "words": field.words, "names": names.collect::<Vec<Value>>(),
+        });
+        match owner.and_then(|index| held.get_mut(index)) {
+            Some(list) => list.push(value),
+            None => top = value,
+        }
+    }
+    top
 }
 
 /// Puts flat fields together. An owner always stands before its fields, so going from the last

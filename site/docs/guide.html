@@ -463,6 +463,21 @@ every part with a cut or a discard.</li>
 finally <code>Stop { next_part }</code>.</p>
 <p>Every answer, refusal and failure, with what the host must do about it, is in
 <a href="failure-modes.html">failure-modes.md</a>.</p>
+<h3 id="when-the-host-changes-its-mind"><a class="anchor" href="#when-the-host-changes-its-mind">When the host changes its mind</a></h3>
+<p>A placement is asked for after each phrase and each change of the person. When the page changes for another reason
+and nothing new was heard, ask yourself:</p>
+<ul>
+<li><strong><code>Command::PlaceAgain</code></strong> (JSON <code>{ kind: &quot;placeAgain&quot; }</code>): a new <code>Wish::Place</code> now, or, when one is under way, once
+it is answered (asked twice meanwhile, still one). It is an event (<code>EventKind::PlaceAsked</code>), so the history shows
+it. With <code>placement: false</code> it is ignored, <code>Ignored::PlacementOff</code>.</li>
+<li><strong><code>Command::AddField { field }</code></strong> (JSON <code>{ kind: &quot;addField&quot;, field }</code>): a field, or a group with its fields, added
+at the end of the layout for the rest of the dictation, without a new start. It is checked as <code>Settings::check</code>
+checks a layout, with the fields already there; a field the check refuses is <code>Refused::BadField</code> and changes
+nothing, and <code>Dictation::check_field</code> (<code>dictation.checkField</code> in JavaScript) lists every problem first. Items keep
+their places; the event <code>EventKind::FieldAdded</code> holds the field, so a rebuild has the same layout; and a placement
+is asked for. Fields are only added, never removed or renamed: an item, a focus or a question may point at any
+field there was, and a layout that loses fields would leave them pointing at nothing.</li>
+</ul>
 <h2 id="rebuild-after-a-crash"><a class="anchor" href="#rebuild-after-a-crash">Rebuild after a crash</a></h2>
 <p>The events are the dictation. Keep them where a crash cannot reach (a journal on disk, a database), and after a crash
 call <code>Dictation::rebuild(events, now)</code>. The rebuilt dictation:</p>

@@ -113,6 +113,7 @@ alphabetical order.</li>
 <tr><td><code>dictation.step(nowMs, command)</code></td><td><code>Step</code></td><td>Takes one command.</td></tr>
 <tr><td><code>dictation.sound(nowMs, part, partStart, offset, pcm)</code></td><td><code>Step</code></td><td>The same as a <code>sound</code> command, without JSON: <code>pcm</code> is an <code>Int16Array</code>.</td></tr>
 <tr><td><code>dictation.wishSound(id)</code></td><td><code>Int16Array | undefined</code></td><td>The sound of an awaited <code>hear</code> or <code>readLive</code> wish. It is kept until the wish is answered (answer <code>taken</code> or <code>alreadyHad</code>), forgotten (a <code>forget</code> wish) or the dictation is finished; then <code>undefined</code>.</td></tr>
+<tr><td><code>dictation.checkField(field)</code></td><td><code>SettingsProblem[]</code></td><td>The problems an <code>addField</code> command would meet with this field, as <code>checkSettings</code> gives them; <code>[]</code> when it would be added. Changes nothing; throws when the value is not a field at all.</td></tr>
 <tr><td><code>dictation.board()</code></td><td><code>Board</code></td><td>Items, open questions, every live word in spoken order, the words left out, and the focus.</td></tr>
 <tr><td><code>dictation.events(afterSeq = 0)</code></td><td><code>Event[]</code></td><td>The events numbered after <code>afterSeq</code>, to send again after a lost connection.</td></tr>
 <tr><td><code>dictation.placeByRules(wish, description)</code></td><td><code>RulePlacedAnswer</code></td><td>Answers a <code>place</code> wish by the rules of <code>shruti-place</code>, from this dictation's board: the same answer as the crate's (see <a href="#placing-by-rules">Placing by rules</a>). Changes nothing; send the answer in a <code>result</code> command.</td></tr>
@@ -239,6 +240,8 @@ the field, for &quot;go to &lt;name&gt;&quot;.</p>
 <tr><td><code>stop</code></td><td><code>nextPart</code></td><td>The dictation ends once parts before <code>nextPart</code> are done.</td></tr>
 <tr><td><code>tick</code></td><td></td><td>Time passed; send one at <code>step.nextDeadline</code>.</td></tr>
 <tr><td><code>result</code></td><td><code>wish</code>, <code>answer</code></td><td>The answer to a wish.</td></tr>
+<tr><td><code>placeAgain</code></td><td></td><td>Asks for a new <code>place</code> wish although nothing new was heard, for instance after the person moved an item to another field in the page. With a placement under way, the new wish follows once that one is answered; asked twice meanwhile, still one wish. A <code>placeAsked</code> event records it. With <code>placement: false</code> in the settings it is <code>ignored</code> with <code>why: &quot;placementOff&quot;</code>.</td></tr>
+<tr><td><code>addField</code></td><td><code>field</code>: a field as in <code>layout.fields</code> (<code>{ id, fields?, holdsAlone?, words?, names? }</code>)</td><td>Adds the field, or a group with its fields, at the end of the layout for the rest of the dictation, without a new start. It is checked as the settings are, with the fields already there: a field the check refuses is <code>refused</code> with <code>badField</code> and changes nothing; <code>dictation.checkField(field)</code> lists its problems. Items keep their places, a <code>fieldAdded</code> event records the field (a rebuild has it too), and a <code>place</code> wish follows. Fields are only added: none is removed or renamed. Written back with every key.</td></tr>
 </tbody>
 </table></div>
 <h3 id="answers-to-wishes"><a class="anchor" href="#answers-to-wishes">Answers to wishes</a></h3>
@@ -262,8 +265,8 @@ the field, for &quot;go to &lt;name&gt;&quot;.</p>
 <tbody>
 <tr><td><code>taken</code></td><td></td></tr>
 <tr><td><code>alreadyHad</code></td><td></td></tr>
-<tr><td><code>ignored</code></td><td><code>why</code>: <code>&quot;unknownWish&quot;</code>, <code>&quot;lateAnswer&quot;</code> or <code>&quot;wrongKind&quot;</code></td></tr>
-<tr><td><code>refused</code></td><td><code>why</code>: <code>{ kind }</code> with <code>kind</code> one of <code>finished</code>, <code>stopping</code>, <code>paused</code>, <code>gap</code> (and <code>expected</code>), <code>pastCut</code>, <code>overLimit</code> (and <code>limit</code>), <code>conflict</code> (and <code>rule</code>), <code>unknownPart</code>, <code>unknownQuestion</code>, <code>unknownLanguage</code>, <code>unknownField</code>, <code>nothingToUndo</code></td></tr>
+<tr><td><code>ignored</code></td><td><code>why</code>: <code>&quot;unknownWish&quot;</code>, <code>&quot;lateAnswer&quot;</code>, <code>&quot;wrongKind&quot;</code> or <code>&quot;placementOff&quot;</code> (<code>placeAgain</code> with placement off)</td></tr>
+<tr><td><code>refused</code></td><td><code>why</code>: <code>{ kind }</code> with <code>kind</code> one of <code>finished</code>, <code>stopping</code>, <code>paused</code>, <code>gap</code> (and <code>expected</code>), <code>pastCut</code>, <code>overLimit</code> (and <code>limit</code>), <code>conflict</code> (and <code>rule</code>), <code>unknownPart</code>, <code>unknownQuestion</code>, <code>unknownLanguage</code>, <code>unknownField</code>, <code>nothingToUndo</code>, <code>badField</code> (<code>addField</code> with a field the check refuses)</td></tr>
 <tr><td><code>fault</code></td><td><code>rule</code>: the internal rule that broke; the dictation answers every later command with it</td></tr>
 </tbody>
 </table></div>
@@ -326,6 +329,8 @@ it is a 64-bit number and so comes as decimal text, the one number that is not a
 <tr><td><code>leftNotPlaced</code></td><td><code>why</code>: a placement fault</td></tr>
 <tr><td><code>spoken</code></td><td><code>part</code>, <code>command</code>: a phrase was a spoken command (<code>&quot;undoLast&quot;</code>, <code>&quot;correctLast&quot;</code>, <code>&quot;change&quot;</code>, <code>&quot;nextRow&quot;</code>, <code>&quot;goTo&quot;</code>, <code>&quot;nextField&quot;</code>, <code>&quot;previousField&quot;</code>, <code>&quot;stopDictation&quot;</code>); what it does follows in the same step, and the command's own phrase is taken out (<code>undone</code>). On <code>&quot;stopDictation&quot;</code> the host stops the dictation. Text commands (<code>&quot;newLine&quot;</code>, <code>&quot;newParagraph&quot;</code>, <code>&quot;fullStop&quot;</code>) make no event: their words are placed and the item's <code>forms</code> show the mark</td></tr>
 <tr><td><code>corrected</code></td><td><code>target</code>, <code>with</code> (spans): the heard words <code>with</code>, said in the command's phrase, stand in for the words <code>target</code>, which are replaced</td></tr>
+<tr><td><code>placeAsked</code></td><td>the host asked for a new placement (<code>placeAgain</code>)</td></tr>
+<tr><td><code>fieldAdded</code></td><td><code>field</code>: <code>{ id, fields, holdsAlone, words, names }</code>, every key written: the field added at the end of the layout (<code>addField</code>)</td></tr>
 <tr><td><code>finished</code></td><td><code>phrases</code>, <code>revision</code></td></tr>
 </tbody>
 </table></div>
@@ -383,7 +388,8 @@ giving one line per item. Kinds: <code>started</code> (<code>language</code>), <
 <code>doubt</code>), <code>notHeard</code> (<code>part</code>, <code>reason</code>), <code>discarded</code>, <code>missing</code> (<code>first</code>, <code>last</code>), <code>languageSet</code>, <code>focusSet</code>,
 <code>paused</code>, <code>unpaused</code>, <code>placed</code> (<code>item</code>, <code>place</code>, <code>text</code>, <code>certainty</code>, <code>new</code>), <code>removed</code> (<code>item</code>), <code>undone</code>, <code>edited</code>,
 <code>asked</code> (<code>question</code>, <code>questionKind</code>, <code>part</code>, <code>options</code>, <code>recommended</code>), <code>answered</code> (<code>question</code>, <code>reply</code>), <code>spoken</code>,
-<code>corrected</code> (<code>target</code>, <code>replaced</code>, <code>with</code>: both texts), <code>leftNotPlaced</code>, <code>stopping</code>, <code>finished</code>. It holds the words:
+<code>corrected</code> (<code>target</code>, <code>replaced</code>, <code>with</code>: both texts), <code>leftNotPlaced</code>, <code>stopping</code>, <code>finished</code>, <code>placeAsked</code>,
+<code>fieldAdded</code> (<code>field</code>: its id). It holds the words:
 it is the host's record.</p>
 <h2 id="a-whole-dictation"><a class="anchor" href="#a-whole-dictation">A whole dictation</a></h2>
 <pre><code class="language-js">import { Dictation } from &quot;@fhr-den/symlab-shruti&quot;;

@@ -10,7 +10,7 @@ use crate::model::defaults::{
     LANGUAGES_MAX, LOW_CONFIDENCE_PERMILLE, RECOGNISERS_MAX, SAMPLE_RATE_HZ,
 };
 use crate::model::language::{Language, LanguageDraft};
-use crate::model::layout::{Layout, LayoutDraft};
+use crate::model::layout::{FieldDraft, Layout, LayoutDraft};
 use crate::model::limits::{Limits, LimitsDraft};
 use crate::model::problem::SettingsProblem;
 use crate::model::recogniser::{Recogniser, RecogniserDraft};
@@ -127,6 +127,43 @@ impl Settings {
             low_confidence: low_confidence(draft.low_confidence_permille, &mut problems),
             third_hearing: draft.third_hearing,
             switch_language_by_script: draft.switch_language_by_script,
+        };
+        settings.check_references(&mut problems);
+        if problems.is_empty() {
+            Ok(settings)
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// The same settings with one more field, or a group with its fields, at the end of the
+    /// layout. The new layout is checked as `check` checks a layout, with the fields already
+    /// there, and its spoken names against the languages; every problem is returned at once and
+    /// these settings stay as they are. Fields already there keep their ids and shapes.
+    ///
+    /// ```
+    /// use shruti_core::{FieldDraft, LanguageDraft, RecogniserDraft, Script};
+    /// use shruti_core::{Settings, SettingsDraft};
+    /// let mut draft = SettingsDraft::default();
+    /// draft.language = "en".to_owned();
+    /// draft.languages.push(LanguageDraft::new("en", &[Script::Latin]));
+    /// draft.recognisers.push(RecogniserDraft::new("cloud"));
+    /// draft.layout.fields.push(FieldDraft::plain("notes"));
+    /// let settings = Settings::check(&draft).expect("valid settings");
+    /// let wider = settings.with_field(&FieldDraft::plain("extra")).expect("a new field");
+    /// assert_eq!(wider.layout().len(), 2);
+    /// assert!(settings.with_field(&FieldDraft::plain("notes")).is_err());
+    /// ```
+    pub fn with_field(&self, field: &FieldDraft) -> Result<Settings, Vec<SettingsProblem>> {
+        let mut problems = Vec::new();
+        let Some(mut draft) = self.layout.draft() else {
+            let rule = "a layout is the one its fields check to";
+            return Err(vec![SettingsProblem::Inconsistent { rule }]);
+        };
+        draft.fields.push(field.clone());
+        let settings = Settings {
+            layout: Layout::check(&draft, &mut problems),
+            ..self.clone()
         };
         settings.check_references(&mut problems);
         if problems.is_empty() {
