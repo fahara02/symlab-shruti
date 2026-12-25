@@ -98,6 +98,12 @@ impl Engine {
         board_json(self.dictation.board(), focus).to_string()
     }
 
+    /// The answer of the rule placer of `shruti-place` to a `place` wish, as JSON text: the
+    /// words of this dictation's board placed by the fields' description (see `placer`).
+    pub fn place_by_rules(&self, wish: &str, description: &str) -> Result<String, JsonProblem> {
+        crate::placer::rule_answer(&self.dictation, wish, description)
+    }
+
     /// The check before signing as JSON: what still stands between the dictation and its
     /// signature.
     #[must_use]

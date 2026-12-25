@@ -78,6 +78,14 @@ impl RawDictation {
         self.engine.board()
     }
 
+    /// The rule placer's `placed` answer to a `place` wish, as JSON text: the wish as a step
+    /// gave it and the fields' description, both as JSON text.
+    #[wasm_bindgen(js_name = placeByRules)]
+    pub fn place_by_rules(&self, wish: &str, description: &str) -> Result<String, JsError> {
+        let answer = self.engine.place_by_rules(wish, description);
+        answer.map_err(|problem| JsError::new(&problem.to_string()))
+    }
+
     /// The check before signing as JSON text.
     pub fn readiness(&self) -> String {
         self.engine.readiness()

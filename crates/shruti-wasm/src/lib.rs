@@ -6,6 +6,9 @@
 //! out as `Int16Array`, never inside JSON. The mappings are written by hand in `shruti-json`,
 //! which the server's JSON transports share, and re-exported here.
 //!
+//! The rule placer of `shruti-place` answers a `place` wish here too (`Engine::place_by_rules`,
+//! `placeByRules` in JavaScript), with the same result as the crate.
+//!
 //! This file is the table of contents. The npm package `@fhr-den/symlab-shruti` wraps the
 //! exports of `bindings` in a small JavaScript class.
 //!
@@ -20,8 +23,10 @@
 
 mod bindings;
 mod engine;
+mod placer;
 
 pub use engine::{Engine, SoundFrame, check_settings};
+pub use placer::{read_description, read_place_wish, rule_answer};
 pub use shruti_json::{
     JS_INTEGER_MAX, JsonProblem, board_json, command_json, event_json, parse, problems_json,
     read_command, read_settings, settings_json, step_json, wish_answer_json,

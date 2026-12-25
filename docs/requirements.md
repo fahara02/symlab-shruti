@@ -183,6 +183,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-PLACE-003 | A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once. |
 | REQ-PLACE-004 | The core takes every proposal of the rule placer: no refusal and no word left out. |
 | REQ-PLACE-005 | Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (`. , ; : ! ?`), so a sign, unit or currency is part of the value ("-5" never matches "5", nor "5%"); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently. |
+| REQ-PLACE-006 | The rule placer answers JavaScript too (`dictation.placeByRules(wish, description)` in `@fhr-den/symlab-shruti`, `Engine::place_by_rules` in `shruti-wasm`): for the same dictation and the same fields it gives the `placed` answer `RulePlacer` gives, byte for byte as `wish_answer_json` writes it, and the core takes it with no refusal; a wish that is not a `place` wish, or a description that is not one or does not fit the layout, is an error that names every fault. |
 
 # Requirements of shruti-place-ai
 
