@@ -307,6 +307,7 @@ fn situation_of_event(kind: &EventKind) -> &'static str {
         EventKind::Corrected { .. } => "a spoken correction",
         EventKind::NotCarriedOut(_) => "a spoken change not carried out",
         EventKind::LateText { .. } => "late text of a part not heard",
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => "a host's placement or field",
     }
 }
 

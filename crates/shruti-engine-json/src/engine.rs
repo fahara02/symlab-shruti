@@ -10,8 +10,8 @@ use shruti_core::{
 };
 
 use shruti_json::{
-    JsonProblem, board_json, event_json, parse, problems_json, read_command, read_settings,
-    step_json,
+    JsonProblem, board_json, event_json, parse, problems_json, read_command, read_field,
+    read_settings, step_json,
 };
 
 /// The problems of a settings draft given as JSON text, as a JSON array; empty when valid.
@@ -91,6 +91,13 @@ impl Engine {
         self.sounds.get(&id).map(|clip| clip.samples().to_vec())
     }
 
+    /// The problems an `addField` command would meet with this field, given as JSON text, as a
+    /// JSON array; empty when the field would be added. Nothing changes.
+    pub fn check_field(&self, field: &str) -> Result<String, JsonProblem> {
+        let field = read_field(&parse(field, "field")?, "field")?;
+        Ok(problems_json(&self.dictation.check_field(&field)).to_string())
+    }
+
     /// The board's JSON: items, questions, the reading and the focus.
     #[must_use]
     pub fn board(&self) -> String {
@@ -148,7 +155,9 @@ impl Engine {
             | Command::Edited { .. }
             | Command::LateText { .. }
             | Command::Stop { .. }
-            | Command::Tick => None,
+            | Command::Tick
+            | Command::PlaceAgain
+            | Command::AddField { .. } => None,
         };
         self.keep_sounds(answered, &step)
     }
@@ -273,6 +282,48 @@ mod tests {
     #[test]
     fn the_same_commands_give_the_same_json() {
         assert_eq!(run(), run());
+    }
+
+    // covers: REQ-AGAIN-001
+    #[test]
+    fn place_again_runs_on_json() {
+        let (mut engine, _) = Engine::start(SETTINGS, 0).unwrap();
+        let again = parsed(&engine.step(10, r#"{ "kind": "placeAgain" }"#).unwrap());
+        assert_eq!(again["answer"]["kind"], "taken");
+        assert_eq!(again["events"][0]["kind"], "placeAsked");
+        assert_eq!(wish(&again, "place")["kind"], "place");
+        let history = parsed(&engine.history());
+        assert_eq!(history[1]["kind"], "placeAsked");
+    }
+
+    // covers: REQ-LAYOUT-001
+    #[test]
+    fn add_field_runs_on_json() {
+        let (mut engine, _) = Engine::start(SETTINGS, 0).unwrap();
+        assert_eq!(
+            engine.check_field(r#"{ "id": "extra" }"#),
+            Ok("[]".to_owned())
+        );
+        let field =
+            r#"{ "kind": "addField", "field": { "id": "extra", "fields": [{ "id": "a" }] } }"#;
+        let added = parsed(&engine.step(20, field).unwrap());
+        assert_eq!(added["answer"]["kind"], "taken");
+        assert_eq!(added["events"][0]["kind"], "fieldAdded");
+        assert_eq!(added["events"][0]["field"]["fields"][0]["id"], "a");
+        assert_eq!(parsed(&engine.history())[1]["kind"], "fieldAdded");
+    }
+
+    // covers: REQ-LAYOUT-001
+    #[test]
+    fn a_field_the_check_refuses_lists_its_problems_on_json() {
+        let (mut engine, _) = Engine::start(SETTINGS, 0).unwrap();
+        let problems = parsed(&engine.check_field(r#"{ "id": "notes" }"#).unwrap());
+        assert_eq!(problems[0]["kind"], "duplicate");
+        let notes = r#"{ "kind": "addField", "field": { "id": "notes" } }"#;
+        let refused = parsed(&engine.step(30, notes).unwrap());
+        assert_eq!(refused["answer"]["why"]["kind"], "badField");
+        let problem = engine.check_field(r#"{ "idd": "x" }"#).unwrap_err();
+        assert_eq!(problem.path, "field");
     }
 
     #[test]

@@ -34,7 +34,8 @@ dictation.free();
 10. [The board](#the-board)
 11. [A whole dictation](#a-whole-dictation)
 12. [Placing by rules](#placing-by-rules)
-13. [Building and testing](#building-and-testing)
+13. [Native addon for Node.js](#native-addon-for-nodejs)
+14. [Building and testing](#building-and-testing)
 
 ## Loading
 
@@ -73,6 +74,7 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.step(nowMs, command)` | `Step` | Takes one command. |
 | `dictation.sound(nowMs, part, partStart, offset, pcm)` | `Step` | The same as a `sound` command, without JSON: `pcm` is an `Int16Array`. |
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
+| `dictation.checkField(field)` | `SettingsProblem[]` | The problems an `addField` command would meet with this field, as `checkSettings` gives them; `[]` when it would be added. Changes nothing; throws when the value is not a field at all. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
 | `dictation.placeByRules(wish, description)` | `RulePlacedAnswer` | Answers a `place` wish by the rules of `shruti-place`, from this dictation's board: the same answer as the crate's (see [Placing by rules](#placing-by-rules)). Changes nothing; send the answer in a `result` command. |
@@ -196,6 +198,8 @@ the field, for "go to <name>".
 | `stop` | `nextPart` | The dictation ends once parts before `nextPart` are done. |
 | `tick` | | Time passed; send one at `step.nextDeadline`. |
 | `result` | `wish`, `answer` | The answer to a wish. |
+| `placeAgain` | | Asks for a new `place` wish although nothing new was heard, for instance after the person moved an item to another field in the page. With a placement under way, the new wish follows once that one is answered; asked twice meanwhile, still one wish. A `placeAsked` event records it. With `placement: false` in the settings it is `ignored` with `why: "placementOff"`. |
+| `addField` | `field`: a field as in `layout.fields` (`{ id, fields?, holdsAlone?, words?, names? }`) | Adds the field, or a group with its fields, at the end of the layout for the rest of the dictation, without a new start. It is checked as the settings are, with the fields already there: a field the check refuses is `refused` with `badField` and changes nothing; `dictation.checkField(field)` lists its problems. Items keep their places, a `fieldAdded` event records the field (a rebuild has it too), and a `place` wish follows. Fields are only added: none is removed or renamed. Written back with every key. |
 
 ### Answers to wishes
 
@@ -225,8 +229,8 @@ the field, for "go to <name>".
 |---|---|
 | `taken` | |
 | `alreadyHad` | |
-| `ignored` | `why`: `"unknownWish"`, `"lateAnswer"` or `"wrongKind"` |
-| `refused` | `why`: `{ kind }` with `kind` one of `finished`, `stopping`, `paused`, `gap` (and `expected`), `pastCut`, `overLimit` (and `limit`), `conflict` (and `rule`), `unknownPart`, `unknownQuestion`, `unknownLanguage`, `unknownField`, `nothingToUndo` |
+| `ignored` | `why`: `"unknownWish"`, `"lateAnswer"`, `"wrongKind"` or `"placementOff"` (`placeAgain` with placement off) |
+| `refused` | `why`: `{ kind }` with `kind` one of `finished`, `stopping`, `paused`, `gap` (and `expected`), `pastCut`, `overLimit` (and `limit`), `conflict` (and `rule`), `unknownPart`, `unknownQuestion`, `unknownLanguage`, `unknownField`, `nothingToUndo`, `badField` (`addField` with a field the check refuses) |
 | `fault` | `rule`: the internal rule that broke; the dictation answers every later command with it |
 
 ### `wishes`
@@ -290,6 +294,8 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `corrected` | `target`, `with` (spans): the heard words `with`, said in the command's phrase, stand in for the words `target`, which are replaced |
 | `notCarriedOut` | `change`: `{ part, command, reason, waitsFor }`, a spoken change not carried out; its phrase stays as words. `reason.kind` is `"targetUnknown"` (`missingPart`: it waits on that part not heard), `"noTarget"`, `"severalTargets"`, `"alreadyThatValue"`, `"hiddenInLongerWord"` (`word`), `"belongsToPerson"` (`item`, `null` for typed text) or `"waitsOnQuestion"` (`question`); `waitsFor` is the part it waits on, or `null` |
 | `lateText` | `part`, `text`: the text of a part not heard came later; its words are the part's phrase now |
+| `placeAsked` | the host asked for a new placement (`placeAgain`) |
+| `fieldAdded` | `field`: `{ id, fields, holdsAlone, words, names }`, every key written: the field added at the end of the layout (`addField`) |
 | `finished` | `phrases`, `revision` |
 
 - `doubt`: `{ provisional, lowConfidence, unchecked, disputed, unasked }`, all booleans.
@@ -354,7 +360,8 @@ giving one line per item. Kinds: `started` (`language`), `rebuilt`, `heard` (`pa
 `paused`, `unpaused`, `placed` (`item`, `place`, `text`, `certainty`, `new`), `removed` (`item`), `undone`, `edited`,
 `asked` (`question`, `questionKind`, `part`, `options`, `recommended`), `answered` (`question`, `reply`), `spoken`,
 `corrected` (`target`, `replaced`, `with`: both texts), `notCarriedOut` (`part`, `command`, `reason`), `lateText`
-(`part`, `text`), `leftNotPlaced`, `stopping`, `finished`. It holds the words:
+(`part`, `text`), `leftNotPlaced`, `stopping`, `finished`, `placeAsked`, `fieldAdded` (`field`: its id). It holds the
+words:
 it is the host's record.
 
 ## A whole dictation
@@ -427,6 +434,30 @@ placed; an engine's item that starts with the same word in the same place keeps 
 that does not fit the layout, naming every fault at once: `description: not valid: fields[0]: not a field of the
 layout that takes words; fields[2]: the field is described twice`. A group's own id takes no words; describe its
 fields.
+
+## Native addon for Node.js
+
+`@fhr-den/symlab-shruti-node` (folder `npm/shruti-node`, Rust crate `crates/shruti-node`) is the same dictation as a
+native Node.js addon built with napi-rs, for Node 22 or newer, Bun, Deno and Electron's main process. It has the same
+API and the same `index.d.ts` as this package, so everything on this page holds for it too and switching is one
+import:
+
+```js
+import { Dictation, checkSettings } from "@fhr-den/symlab-shruti-node";
+```
+
+Both packages wrap one engine, the crate `shruti-engine-json` (a dictation driven by JSON text, with the rule
+placer); `shruti-wasm` and `shruti-node` are thin edges over it with one shape, and one JavaScript file,
+`npm/shruti/dictation.js`, turns either into the API. The same commands give the same JSON from both, byte for byte:
+the native package's parity test drives a long dictation through both and compares every step, and the tests of
+`npm/shruti` run through both packages.
+
+Choose the WebAssembly package for browsers and wherever one portable file matters; choose the native one on a server
+or desktop host where speed counts. Sound goes to the addon without a copy at the edge, where WebAssembly copies each
+frame into its memory. The addon is prebuilt for linux-x64 and linux-arm64 (glibc), win32-x64, darwin-x64 and
+darwin-arm64, one npm package per platform, installed as optional dependencies; elsewhere, importing it throws an
+`Error` that names the platform and what it tried. `npm/shruti-node/README.md` has the details, and
+`npm run bench` there compares the two.
 
 ## Building and testing
 

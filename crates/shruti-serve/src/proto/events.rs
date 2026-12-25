@@ -35,12 +35,8 @@ fn kind(kind: &EventKind) -> Kind {
         EventKind::Missing(missing) => Kind::Missing(missing_of(*missing)),
         EventKind::LanguageSet { from, code } => Kind::LanguageSet(language_set(*from, code)),
         EventKind::FocusSet(focus) => Kind::FocusSet(focus_of(focus)),
-        EventKind::Paused => Kind::Paused(wire::Paused {}),
-        EventKind::Unpaused => Kind::Unpaused(wire::Unpaused {}),
-        EventKind::Undone { part, kept } => Kind::Undone(wire::Undone {
-            part: part.0,
-            kept: item_ids(kept),
-        }),
+        EventKind::Paused | EventKind::Unpaused => small_kind(kind),
+        EventKind::Undone { part, kept } => Kind::Undone(undone(*part, kept)),
         EventKind::Edited { items } => Kind::Edited(wire::EditedItems {
             items: item_ids(items),
         }),
@@ -60,10 +56,19 @@ fn kind(kind: &EventKind) -> Kind {
         EventKind::Corrected { target, with } => Kind::Corrected(corrected(target, with)),
         EventKind::NotCarriedOut(change) => Kind::NotCarriedOut(not_carried_out(change)),
         EventKind::LateText { part, text } => Kind::LateText(late_text(*part, text)),
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => small_kind(kind),
         EventKind::Finished { phrases, revision } => Kind::Finished(wire::Finished {
             phrases: *phrases,
             revision: revision.0,
         }),
+    }
+}
+
+/// A phrase taken out, with the person's items that keep its words.
+fn undone(part: shruti_core::PartNo, kept: &[shruti_core::ItemId]) -> wire::Undone {
+    wire::Undone {
+        part: part.0,
+        kept: item_ids(kept),
     }
 }
 
@@ -114,6 +119,24 @@ fn not_carried_out(change: &UnmadeChange) -> wire::NotCarriedOut {
     };
     out.reason = reason.into();
     out
+}
+
+/// The kinds that carry little: a pause, an unpause, a new placement asked for by the host, a
+/// field added to the layout.
+fn small_kind(kind: &EventKind) -> Kind {
+    if let EventKind::FieldAdded(field) = kind {
+        return Kind::FieldAdded(wire::FieldAdded {
+            id: field.id.clone(),
+            fields: field.fields.iter().map(|inner| inner.id.clone()).collect(),
+        });
+    }
+    if matches!(kind, EventKind::Paused) {
+        return Kind::Paused(wire::Paused {});
+    }
+    if matches!(kind, EventKind::Unpaused) {
+        return Kind::Unpaused(wire::Unpaused {});
+    }
+    Kind::PlaceAsked(wire::PlaceAsked {})
 }
 
 /// A spoken correction.

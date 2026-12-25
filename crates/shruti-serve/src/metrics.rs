@@ -161,6 +161,8 @@ impl Metrics {
             | EventKind::Corrected { .. }
             | EventKind::NotCarriedOut(_)
             | EventKind::LateText { .. }
+            | EventKind::PlaceAsked
+            | EventKind::FieldAdded(_)
             | EventKind::Finished { .. } => {}
         }
     }
@@ -300,6 +302,8 @@ const fn event_name(kind: &EventKind) -> &'static str {
         EventKind::Corrected { .. } => "corrected",
         EventKind::NotCarriedOut(_) => "notCarriedOut",
         EventKind::LateText { .. } => "lateText",
+        EventKind::PlaceAsked => "placeAsked",
+        EventKind::FieldAdded(_) => "fieldAdded",
         EventKind::Finished { .. } => "finished",
     }
 }

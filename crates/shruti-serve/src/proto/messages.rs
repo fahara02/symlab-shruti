@@ -137,6 +137,7 @@ fn answer_of(ask: u64, answer: Answer) -> wire::CommandAnswer {
                 shruti_core::Ignored::UnknownWish => wire::IgnoredKind::UnknownWish,
                 shruti_core::Ignored::LateAnswer => wire::IgnoredKind::LateAnswer,
                 shruti_core::Ignored::WrongKind => wire::IgnoredKind::WrongKind,
+                shruti_core::Ignored::PlacementOff => wire::IgnoredKind::PlacementOff,
             };
             Kind::Ignored(wire::Ignored { kind: why.into() })
         }
@@ -167,6 +168,7 @@ fn refused_of(why: Refused) -> wire::CommandRefused {
         Refused::UnknownLanguage => (Kind::UnknownLanguage, 0, "", ""),
         Refused::UnknownField => (Kind::UnknownField, 0, "", ""),
         Refused::NothingToUndo => (Kind::NothingToUndo, 0, "", ""),
+        Refused::BadField => (Kind::BadField, 0, "", ""),
     };
     wire::CommandRefused {
         kind: kind.into(),

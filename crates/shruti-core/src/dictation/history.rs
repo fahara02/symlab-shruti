@@ -11,6 +11,7 @@ use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
 use crate::model::form::VoiceCommand;
 use crate::model::item::{Certainty, Change, Place};
+use crate::model::layout::FieldId;
 use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Doubt, NotHeardReason};
 use crate::model::question::{Question, QuestionKind, Reply};
@@ -183,6 +184,13 @@ pub enum Happened {
         /// The last placement's revision.
         revision: Revision,
     },
+    /// The host asked for a new placement.
+    PlaceAsked,
+    /// A field was added to the layout.
+    FieldAdded {
+        /// The field's id; a group's fields came with it.
+        field: FieldId,
+    },
 }
 
 /// The words of the record so far, to give spans their text.
@@ -239,10 +247,10 @@ impl Words {
             EventKind::Answered { question, reply } => vec![self.answered(*question, reply)],
             EventKind::Corrected { target, with } => vec![self.corrected(*target, *with)],
             EventKind::LateText { part, text } => vec![self.late_text(*part, text)],
-            EventKind::NotCarriedOut(change) => vec![Happened::NotCarriedOut {
-                part: change.part,
-                command: change.command,
-                reason: change.reason.clone(),
+            EventKind::NotCarriedOut(change) => vec![not_carried_out(change)],
+            EventKind::PlaceAsked => vec![Happened::PlaceAsked],
+            EventKind::FieldAdded(field) => vec![Happened::FieldAdded {
+                field: FieldId(field.id.clone()),
             }],
             EventKind::Started(_)
             | EventKind::Rebuilt { .. }
@@ -348,6 +356,15 @@ impl Words {
     }
 }
 
+/// A spoken change not carried out, with why.
+fn not_carried_out(change: &crate::model::unmade::UnmadeChange) -> Happened {
+    Happened::NotCarriedOut {
+        part: change.part,
+        command: change.command,
+        reason: change.reason.clone(),
+    }
+}
+
 /// One change of a placement.
 fn placed(change: &Change) -> Happened {
     match change {
@@ -390,6 +407,7 @@ fn sound_and_settings(kind: &EventKind) -> Option<Happened> {
         EventKind::LeftNotPlaced { .. } | EventKind::Stopping { .. } => return None,
         EventKind::Finished { .. } => return None,
         EventKind::NotCarriedOut(_) | EventKind::LateText { .. } => return None,
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => return None,
     })
 }
 
@@ -428,5 +446,6 @@ fn person_and_end(kind: &EventKind) -> Option<Happened> {
             return None;
         }
         EventKind::NotCarriedOut(_) | EventKind::LateText { .. } => return None,
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => return None,
     })
 }

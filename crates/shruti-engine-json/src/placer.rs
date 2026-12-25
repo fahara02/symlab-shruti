@@ -67,21 +67,21 @@ fn read_field(value: &Value, path: &str) -> Result<FieldDescription, JsonProblem
 
 /// The problem of a description that does not fit the layout, every fault named.
 fn description_problem(problems: &[DescriptionProblem]) -> JsonProblem {
-    let messages: Vec<String> = problems
-        .iter()
-        .map(|problem| match problem {
-            DescriptionProblem::UnknownField { position } => {
-                format!("fields[{position}]: not a field of the layout that takes words")
-            }
-            DescriptionProblem::Duplicate { position } => {
-                format!("fields[{position}]: the field is described twice")
-            }
-            DescriptionProblem::TooLong { position } => format!(
-                "fields[{position}]: a heading or term of more than {PHRASE_WORDS_MAX} words"
-            ),
-            _ => "a field does not fit the layout".to_owned(),
-        })
-        .collect();
+    let messages: Vec<String> = problems.iter().map(description_message).collect();
     let problem = format!("not valid: {}", messages.join("; "));
     JsonProblem::new("description", &problem)
+}
+
+/// The message of one fault of a description. `DescriptionProblem` may grow (it is
+/// `non_exhaustive`), so a fault this crate does not know yet is named by its debug form.
+fn description_message(problem: &DescriptionProblem) -> String {
+    if let DescriptionProblem::UnknownField { position } = problem {
+        format!("fields[{position}]: not a field of the layout that takes words")
+    } else if let DescriptionProblem::Duplicate { position } = problem {
+        format!("fields[{position}]: the field is described twice")
+    } else if let DescriptionProblem::TooLong { position } = problem {
+        format!("fields[{position}]: a heading or term of more than {PHRASE_WORDS_MAX} words")
+    } else {
+        format!("{problem:?}")
+    }
 }

@@ -112,5 +112,9 @@ path = "tests/guarantees/sign_off.rs"
 name = "silence"
 path = "tests/guarantees/silence.rs"
 
+[[test]]
+name = "placement_on_request"
+path = "tests/guarantees/placement_on_request.rs"
+
 [lints]
 workspace = true

@@ -8,6 +8,7 @@ use crate::encoding::writer::{Encode, Encoder};
 use crate::model::command::Focus;
 use crate::model::form::VoiceCommand;
 use crate::model::item::Placement;
+use crate::model::layout::FieldDraft;
 use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::{Question, Reply};
@@ -121,6 +122,11 @@ pub enum EventKind {
         /// Its text.
         text: Spoken,
     },
+    /// The host asked for a new placement (`Command::PlaceAgain`).
+    PlaceAsked,
+    /// A field, or a group with its fields, was added at the end of the layout
+    /// (`Command::AddField`); the settings from here on have it.
+    FieldAdded(Box<FieldDraft>),
     /// Nothing more follows.
     Finished {
         /// Phrases written.
@@ -170,16 +176,15 @@ impl Encode for EventKind {
             EventKind::Edited { items } => out.list(items),
             EventKind::Placed(placement) => placement.encode(out),
             EventKind::Asked(question) => question.encode(out),
-            EventKind::Answered { question, reply } => {
-                question.encode(out);
-                reply.encode(out);
-            }
+            EventKind::Answered { question, reply } => encode_pair(question, reply, out),
             EventKind::Stopping { next_part } => next_part.encode(out),
             EventKind::LeftNotPlaced { why } => why.encode(out),
             EventKind::Finished { phrases, revision } => {
                 out.u64(u64::from(*phrases));
                 revision.encode(out);
             }
+            EventKind::PlaceAsked => {}
+            EventKind::FieldAdded(field) => field.encode(out),
             EventKind::Spoken { .. }
             | EventKind::Corrected { .. }
             | EventKind::NotCarriedOut(_)
@@ -222,9 +227,17 @@ impl EventKind {
             | EventKind::Answered { .. }
             | EventKind::Stopping { .. }
             | EventKind::LeftNotPlaced { .. }
-            | EventKind::Finished { .. } => {}
+            | EventKind::Finished { .. }
+            | EventKind::PlaceAsked
+            | EventKind::FieldAdded(_) => {}
         }
     }
+}
+
+/// Two values, one after the other.
+fn encode_pair(first: &impl Encode, second: &impl Encode, out: &mut Encoder) {
+    first.encode(out);
+    second.encode(out);
 }
 
 impl Decode for EventKind {
@@ -312,6 +325,8 @@ fn last_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, Dec
             part: PartNo::decode(input)?,
             text: Spoken::decode(input)?,
         },
+        21 => EventKind::PlaceAsked,
+        22 => EventKind::FieldAdded(Box::new(FieldDraft::decode(input)?)),
         _ => return Err(DecodeError::BadTag { at }),
     })
 }
@@ -371,6 +386,8 @@ impl EventKind {
             EventKind::Corrected { .. } => 20,
             EventKind::NotCarriedOut(_) => 30,
             EventKind::LateText { .. } => 31,
+            EventKind::PlaceAsked => 21,
+            EventKind::FieldAdded(_) => 22,
         }
     }
 }

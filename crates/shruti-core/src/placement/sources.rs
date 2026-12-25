@@ -8,6 +8,11 @@ use crate::base::units::{AmendmentNo, PartNo};
 use crate::model::form::Form;
 use crate::model::words::{Source, Span, WordRange, words_of};
 
+/// Letters that end a sentence or a clause when a word ends with one: a decisive word before
+/// them does not bind the next word. The danda and double danda end sentences in Bangla and
+/// Hindi as `.` does in English.
+const CLAUSE_ENDS: [char; 7] = ['.', '?', '!', ';', ':', '\u{0964}', '\u{0965}'];
+
 /// What became of a heard word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordState {
@@ -92,8 +97,8 @@ impl SourceText {
         self.decisive = marks.collect();
     }
 
-    /// True when the word is decisive and no sentence ends after it: it must stay with the
-    /// word that follows.
+    /// True when the word is decisive and no sentence or clause ends after it: it must stay with
+    /// the word that follows. The danda (`।`, `॥`) ends a sentence like `.`.
     #[must_use]
     pub fn binds_next(&self, word: u32) -> bool {
         let Ok(index) = usize::try_from(word) else {
@@ -103,7 +108,7 @@ impl SourceText {
         let ends = self
             .words
             .get(index)
-            .is_some_and(|w| w.as_str().ends_with(['.', '?', '!', ';', ':']));
+            .is_some_and(|w| w.as_str().ends_with(CLAUSE_ENDS));
         decisive && !ends
     }
 
@@ -210,5 +215,34 @@ impl Sources {
             }
         }
         Some(pieces.join(" "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SourceText;
+    use crate::base::spoken::Spoken;
+    use crate::model::language::normal_form;
+
+    // covers: REQ-SENTENCE-001
+    #[test]
+    fn a_danda_ends_a_sentence_like_a_full_stop() {
+        let marked = |text: &str| {
+            let mut source = SourceText::new(&Spoken::new(text.to_owned()), false, false);
+            source.mark_decisive(|word| normal_form(word) == "না" || normal_form(word) == "no");
+            source
+        };
+        let danda = marked("ডান জানালা না। বাম জানালা ভাঙা।");
+        assert_eq!(danda.len(), 6);
+        assert_eq!(danda.decisive, [false, false, true, false, false, false]);
+        assert!(!danda.binds_next(2), "না। ends its sentence");
+        let double = marked("ডান জানালা না॥ বাম জানালা ভাঙা।");
+        assert!(!double.binds_next(2), "না॥ ends its sentence");
+        let open = marked("ডান জানালা না বাম জানালা ভাঙা");
+        assert!(
+            open.binds_next(2),
+            "না without a danda keeps the word after it"
+        );
+        assert!(!marked("left window no. right").binds_next(2));
     }
 }

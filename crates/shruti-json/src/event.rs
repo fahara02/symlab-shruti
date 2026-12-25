@@ -9,7 +9,7 @@ use shruti_core::{
     VoiceCommand,
 };
 
-use crate::settings::settings_json;
+use crate::settings::{field_json, settings_json};
 use crate::shapes::{
     certainty_json, confidence_json, focus_json, form_json, place_json, reply_json, span_json,
     spans_json, word_range_json,
@@ -68,6 +68,8 @@ fn kind_json(kind: &EventKind) -> Value {
         EventKind::Finished { phrases, revision } => {
             json!({ "kind": "finished", "phrases": phrases, "revision": revision.0 })
         }
+        EventKind::PlaceAsked => json!({ "kind": "placeAsked" }),
+        EventKind::FieldAdded(field) => with("fieldAdded", "field", field_json(field)),
     }
 }
 

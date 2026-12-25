@@ -1,0 +1,33 @@
+[package]
+name = "shruti-node"
+description = "A native Node.js addon of shruti-core (napi-rs): the same dictation driven by JSON as the WebAssembly package, at native speed."
+version.workspace = true
+edition.workspace = true
+# napi 3 needs a newer compiler than the rest of the workspace.
+rust-version = "1.88"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+# The addon is tested from Node (npm/shruti-node); the engine has its own tests.
+test = false
+doctest = false
+
+[dependencies]
+# The engine driven by JSON, the same one the WebAssembly package wraps.
+shruti-engine-json = { path = "../shruti-engine-json", version = "0.1.0" }
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+# The Node-API bridge: classes, strings, typed arrays and thrown errors. MIT.
+# napi6 brings BigInt; dyn-symbols finds Node's functions when the addon is loaded, so no import library is needed.
+napi = { version = "=3.18.0", default-features = false, features = ["napi6", "dyn-symbols"] }
+# The #[napi] attribute that writes the edge. MIT.
+napi-derive = "=3.9.0"
+
+[build-dependencies]
+# Sets the linker flags an addon needs on each platform. MIT.
+napi-build = "=2.8.0"
+
+[lints]
+workspace = true

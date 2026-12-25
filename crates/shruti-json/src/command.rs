@@ -9,6 +9,7 @@ use shruti_core::{
 };
 
 use crate::reader::{JsonProblem, Object, elements, text};
+use crate::settings::{field_json, read_field};
 use crate::shapes::{
     certainty_json, confidence_json, focus_json, place_json, proposed_form_json, read_certainty,
     read_confidence, read_focus, read_place, read_proposed_form, read_reply, read_span,
@@ -16,9 +17,23 @@ use crate::shapes::{
 };
 
 /// The kinds of command, as their `kind` tags.
-const COMMAND_KINDS: [&str; 14] = [
-    "sound", "cut", "discard", "pause", "unpause", "language", "focus", "undo", "answer", "edited",
-    "lateText", "stop", "tick", "result",
+const COMMAND_KINDS: [&str; 16] = [
+    "sound",
+    "cut",
+    "discard",
+    "pause",
+    "unpause",
+    "language",
+    "focus",
+    "undo",
+    "answer",
+    "edited",
+    "lateText",
+    "stop",
+    "tick",
+    "result",
+    "placeAgain",
+    "addField",
 ];
 
 /// Reads a command.
@@ -46,7 +61,7 @@ pub fn read_command(value: &Value, path: &str) -> Result<Command, JsonProblem> {
             read_focus(&object).map(Command::Focus)
         }
         "result" => read_result(value, path),
-        "pause" | "unpause" | "tick" => read_bare(value, path, kind),
+        "pause" | "unpause" | "tick" | "placeAgain" => read_bare(value, path, kind),
         _ => read_persons_command(value, path, kind),
     }
 }
@@ -57,6 +72,7 @@ fn read_bare(value: &Value, path: &str, kind: &str) -> Result<Command, JsonProbl
     match kind {
         "pause" => Ok(Command::Pause),
         "unpause" => Ok(Command::Unpause),
+        "placeAgain" => Ok(Command::PlaceAgain),
         _ => Ok(Command::Tick),
     }
 }
@@ -95,6 +111,11 @@ fn read_persons_command(value: &Value, path: &str, kind: &str) -> Result<Command
             let object = Object::open(value, path, &["kind", "nextPart"])?;
             let next_part = PartNo(object.whole("nextPart")?);
             Ok(Command::Stop { next_part })
+        }
+        "addField" => {
+            let object = Object::open(value, path, &["kind", "field"])?;
+            let field = read_field(object.required("field")?, &object.path_of("field"))?;
+            Ok(Command::AddField { field })
         }
         _ => Err(unknown_kind(path, &COMMAND_KINDS)),
     }
@@ -264,6 +285,8 @@ pub fn command_json(command: &Command) -> Value {
             let (wish, answer) = (wish_id_json(*wish), wish_answer_json(answer));
             json!({ "kind": "result", "wish": wish, "answer": answer })
         }
+        Command::PlaceAgain => json!({ "kind": "placeAgain" }),
+        Command::AddField { field } => json!({ "kind": "addField", "field": field_json(field) }),
     }
 }
 
@@ -347,8 +370,8 @@ fn tagged(kind: &str, mut value: Value) -> Value {
 mod tests {
     use super::*;
     use shruti_core::{Certainty, Epoch, FieldId, Focus, Permille, Place, Reply, Source, Span};
+    use shruti_core::{FieldDraft, WishId, WordRange};
     use shruti_core::{ProposedForm, Rule};
-    use shruti_core::{WishId, WordRange};
 
     fn answers() -> Vec<WishAnswer> {
         let mut answers = heard_answers();
@@ -428,6 +451,7 @@ mod tests {
         };
         let mut commands = sound_commands();
         commands.extend(persons_commands());
+        commands.extend(host_commands());
         commands.extend(
             answers()
                 .into_iter()
@@ -487,6 +511,61 @@ mod tests {
                 next_part: PartNo(3),
             },
         ]
+    }
+
+    fn host_commands() -> Vec<Command> {
+        vec![
+            Command::PlaceAgain,
+            Command::AddField {
+                field: FieldDraft::plain("extra"),
+            },
+            Command::AddField {
+                field: FieldDraft {
+                    id: "parts".to_owned(),
+                    fields: vec![
+                        FieldDraft::plain("part"),
+                        FieldDraft {
+                            id: "count".to_owned(),
+                            holds_alone: true,
+                            words: vec!["twelve".to_owned()],
+                            names: vec![("en".to_owned(), "count".to_owned())],
+                            fields: vec![FieldDraft::plain("deeper")],
+                        },
+                    ],
+                    ..FieldDraft::default()
+                },
+            },
+        ]
+    }
+
+    // covers: REQ-AGAIN-001, REQ-LAYOUT-001
+    #[test]
+    fn place_again_and_add_field_read_with_paths() {
+        let again = json!({ "kind": "placeAgain" });
+        assert_eq!(read_command(&again, "command"), Ok(Command::PlaceAgain));
+        let add = json!({ "kind": "addField", "field": { "id": "extra" } });
+        assert_eq!(
+            read_command(&add, "command"),
+            Ok(Command::AddField {
+                field: FieldDraft::plain("extra")
+            })
+        );
+        let cases = [
+            (json!({ "kind": "placeAgain", "now": 1 }), "command"),
+            (json!({ "kind": "addField" }), "command.field"),
+            (
+                json!({ "kind": "addField", "field": { "id": 3 } }),
+                "command.field.id",
+            ),
+            (
+                json!({ "kind": "addField", "field": { "id": "g", "fields": [{ "idd": "x" }] } }),
+                "command.field.fields[0]",
+            ),
+        ];
+        for (value, path) in cases {
+            let problem = read_command(&value, "command").unwrap_err();
+            assert_eq!(problem.path, path, "{value}");
+        }
     }
 
     #[test]
