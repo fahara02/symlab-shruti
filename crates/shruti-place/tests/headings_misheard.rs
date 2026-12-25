@@ -7,7 +7,12 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
-#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, missing_docs)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    missing_docs,
+    unused_results
+)]
 #![allow(clippy::wildcard_enum_match_arm)]
 
 use shruti_core::*;
