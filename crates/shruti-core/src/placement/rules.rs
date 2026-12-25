@@ -17,7 +17,7 @@ const THOUSAND: u64 = 1_000;
 #[must_use]
 pub fn apply(rule: Rule, words: &[&str], language: &Language) -> Option<String> {
     match rule {
-        Rule::Number => decimal(words, language),
+        Rule::Number => decimal(words, language).map(|digits| language.with_digits(&digits)),
         Rule::Unit => match words {
             [word] => language.unit(word).map(str::to_owned),
             _ => None,

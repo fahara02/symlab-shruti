@@ -135,7 +135,7 @@ impl Durable {
             EventKind::Asked(question) => self.board.ask(question),
             EventKind::Answered { question, reply } => self.apply_answer(*question, reply)?,
             EventKind::LeftNotPlaced { why } => self.left_not_placed = Some(*why),
-            EventKind::Spoken { .. } => {}
+            EventKind::Spoken { part, command } => self.take_trailing(*part, *command),
             EventKind::Corrected { target, with } => self.apply_correction(*target, *with)?,
             EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
             EventKind::Finished { .. } => self.finished = true,
@@ -198,6 +198,38 @@ impl Durable {
         }
         self.owner_revision = self.owner_revision.next();
         Ok(())
+    }
+
+    /// Withdraws the words a command at the end of a phrase takes, worked out again from the
+    /// phrase's words and times. A phrase that is a command as a whole takes nothing here.
+    fn take_trailing(&mut self, part: PartNo, command: crate::model::form::VoiceCommand) {
+        let code = self.language_heard(part);
+        let Some(settings) = self.settings.clone() else {
+            return;
+        };
+        let Some(language) = settings.language(&code) else {
+            return;
+        };
+        let source = Source::Part(part);
+        let Some(text) = self.board.sources.get(source) else {
+            return;
+        };
+        let words: Vec<&str> = text
+            .words
+            .iter()
+            .map(crate::base::spoken::Spoken::as_str)
+            .collect();
+        if language.command(&words.join(" ")).is_some() {
+            return;
+        }
+        let pause = crate::dictation::trailing::command_pause(&settings);
+        let found = crate::dictation::trailing::trailing(language, &words, &text.times, pause);
+        let taken = found
+            .filter(|found| found.command == command)
+            .map(|found| found.taken);
+        if let (Some(taken), Some(text)) = (taken, self.board.sources.get_mut(source)) {
+            text.set_state(taken, WordState::Withdrawn);
+        }
     }
 
     /// Marks the decisive words of a source in a language.

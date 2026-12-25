@@ -250,6 +250,16 @@ pub const CORRECTION_REACH_PHRASES: Bound = Bound {
     max: 50,
 };
 
+/// The silence in a phrase's word times before a command that makes it a command at the end of
+/// the phrase ("left window cracked ... scratch that"). Words of one breath stand closer than
+/// 300 ms; a pause a client cuts a part at is longer (often 600 ms and more).
+pub const COMMAND_PAUSE_MS: Bound = Bound {
+    name: "command_pause_ms",
+    default: 300,
+    min: 100,
+    max: 2_000,
+};
+
 /// Share of letters from scripts the language does not allow, above which an answer is refused.
 pub const FOREIGN_SHARE_PERMILLE: Bound = Bound {
     name: "foreign_share_permille",

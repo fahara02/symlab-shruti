@@ -1,0 +1,165 @@
+//! The settings a language gained after 0.1.0 (commands at the end of a phrase, the script
+//! digits are written in) and the forms derived from its lists for comparing two hearings.
+//!
+//! In the byte form they stand behind the truth value `digits_are_decisive`: its byte is 0 or 1
+//! as before when every new setting has its default, so a language of 0.1.0 encodes and reads
+//! exactly as it did; it is 2 or 3 (bit 1 set) when one does not, and the new settings follow.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::encoding::reader::{DecodeError, Decoder};
+use crate::encoding::writer::Encoder;
+use crate::model::defaults::WORD_LIST_MAX;
+use crate::model::form::VoiceCommand;
+use crate::model::language::{Language, LanguageDraft, normal_form, normal_phrase};
+use crate::model::problem::SettingsProblem;
+use crate::model::spelling::{folded, is_digit_zero, written_with};
+
+/// The bit of the `digits_are_decisive` byte that says the new settings follow.
+const EXTENDED: u8 = 2;
+
+/// A language's newer settings, and the forms derived from its lists.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct More {
+    /// Fixed commands that also act at the end of a phrase.
+    trailing: BTreeSet<VoiceCommand>,
+    /// The zero of the digits phrases are written in.
+    digit_zero: Option<char>,
+    /// Derived: the compared forms of the decisive words.
+    pub(super) decisive_forms: BTreeSet<String>,
+    /// Derived: the number words in their folded spelling, with their values.
+    numbers_folded: BTreeMap<String, u64>,
+}
+
+impl More {
+    /// The newer settings of a draft; the derived forms follow with `Language::derive`.
+    pub(super) fn of(draft: &LanguageDraft) -> More {
+        More {
+            trailing: draft.trailing_commands.iter().copied().collect(),
+            digit_zero: draft.digit_zero,
+            ..More::default()
+        }
+    }
+
+    /// True when every newer setting has its default.
+    fn is_default(&self) -> bool {
+        self.trailing.is_empty() && self.digit_zero.is_none()
+    }
+
+    /// Every problem of the newer settings.
+    pub(super) fn check(&self, problems: &mut Vec<SettingsProblem>) {
+        let can_trail = |command: &VoiceCommand| !command.takes_words() && !command.moves_cursor();
+        if !self.trailing.iter().all(can_trail) {
+            let rule =
+                "a command at the end of a phrase is a fixed phrase that does not move the cursor";
+            problems.push(SettingsProblem::Inconsistent { rule });
+        }
+        let length = u64::try_from(self.trailing.len()).unwrap_or(u64::MAX);
+        if length > WORD_LIST_MAX.default {
+            let (what, max) = ("trailing commands", WORD_LIST_MAX.default);
+            problems.push(SettingsProblem::TooMany { what, max });
+        }
+        if self.digit_zero.is_some_and(|zero| !is_digit_zero(zero)) {
+            let rule = "digit_zero is the zero of a run of decimal digits";
+            problems.push(SettingsProblem::Inconsistent { rule });
+        }
+    }
+
+    /// Writes `digits_are_decisive`, and the newer settings when one is not its default.
+    pub(super) fn encode_with(&self, digits_are_decisive: bool, out: &mut Encoder) {
+        let extended = !self.is_default();
+        let flag = if extended { EXTENDED } else { 0 };
+        out.tag(u8::from(digits_are_decisive) | flag);
+        if extended {
+            out.list(&self.trailing.iter().copied().collect::<Vec<_>>());
+            let zero = self.digit_zero.map(u64::from);
+            out.option(zero.as_ref());
+        }
+    }
+
+    /// Reads what `encode_with` wrote: `digits_are_decisive` and the newer settings.
+    pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More), DecodeError> {
+        let at = input.position();
+        let byte = input.tag()?;
+        if byte > (EXTENDED | 1) {
+            return Err(DecodeError::BadTag { at });
+        }
+        let digits_are_decisive = (byte & 1) == 1;
+        if byte & EXTENDED == 0 {
+            return Ok((digits_are_decisive, More::default()));
+        }
+        let trailing = input.ordered_list::<VoiceCommand>()?.into_iter().collect();
+        let zero_at = input.position();
+        let zero = input.option::<u64>()?;
+        let digit_zero = match zero {
+            Some(code) => {
+                let code = u32::try_from(code).ok().and_then(char::from_u32);
+                Some(code.ok_or(DecodeError::BadNumber { at: zero_at })?)
+            }
+            None => None,
+        };
+        let more = More {
+            trailing,
+            digit_zero,
+            ..More::default()
+        };
+        if more.is_default() {
+            return Err(DecodeError::NotCanonical { at });
+        }
+        Ok((digits_are_decisive, more))
+    }
+}
+
+impl Language {
+    /// Works out the derived forms, once the lists are in place.
+    pub(super) fn derive(&mut self) {
+        self.more.numbers_folded = self
+            .numbers
+            .iter()
+            .map(|(word, value)| (normal_form(&folded(word)), *value))
+            .collect();
+        let forms: BTreeSet<String> = self
+            .decisive
+            .iter()
+            .map(|word| self.compared_form(word))
+            .collect();
+        self.more.decisive_forms = forms;
+    }
+
+    /// A word's normal form in one spelling: digits of every script as ASCII digits, letters
+    /// that Unicode writes two ways in one way, and a number word as its value ("twelve" and
+    /// "১২" are both "12").
+    pub(super) fn base_form(&self, word: &str) -> String {
+        let normal = normal_form(word);
+        let spelled = normal_form(&folded(word));
+        let value = self.numbers.get(&normal);
+        let value = value.or_else(|| self.more.numbers_folded.get(&spelled));
+        value.map_or(spelled, u64::to_string)
+    }
+
+    /// The fixed command that ends a phrase of more words, switched on to act there, with the
+    /// position of its first word; the longest such command when several fit.
+    #[must_use]
+    pub fn trailing_command(&self, words: &[&str]) -> Option<(VoiceCommand, usize)> {
+        if self.more.trailing.is_empty() {
+            return None;
+        }
+        (1..words.len()).find_map(|start| {
+            let tail = words.get(start..)?.join(" ");
+            let command = self.commands.get(&normal_phrase(&tail))?;
+            self.more
+                .trailing
+                .contains(command)
+                .then_some((*command, start))
+        })
+    }
+
+    /// Text with its digits written in the script of `digit_zero`, when it is set.
+    #[must_use]
+    pub fn with_digits(&self, text: &str) -> String {
+        match self.more.digit_zero {
+            Some(zero) => written_with(text, zero),
+            None => text.to_owned(),
+        }
+    }
+}

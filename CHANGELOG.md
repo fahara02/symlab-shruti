@@ -6,6 +6,21 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Commands at the end of a phrase: `LanguageDraft::trailing_commands` (JSON `trailingCommands`, default none) lets a
+  fixed command also act at the end of a longer phrase, where it is a sentence of its own or stands after a pause of
+  300 ms (`command_pause_ms`) in the word times: "Twelve millimetres. Scratch that." Anywhere else, or when a dispute
+  meets its words, it stays words. "Scratch that" there takes out the sentence before it. A command that moves the
+  cursor cannot be switched on (the words before it would be placed at the new cursor). New language settings are
+  written behind the `digits_are_decisive` byte only when set, so 0.1.0 journals and digests stay the same.
+- Tests that corrections never eat findings: "No crack.", "No left window.", "No." (and the same in Bangla with
+  "না") stay words; "Crack on the right side." / "No, left." corrects "right". 0.1.0 already behaved so.
+
+### Fixed
+
+- JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
+
 ## [0.1.0] - 2026-12-25
 
 The first version.

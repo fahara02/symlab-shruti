@@ -12,5 +12,6 @@ pub mod readiness;
 pub mod results;
 pub mod sound_commands;
 pub mod stepper;
+pub mod trailing;
 pub mod voice;
 pub mod work;

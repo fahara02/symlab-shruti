@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::base::units::{DurationMs, PartNo, QuestionId, SampleOffset, Samples};
 use crate::dictation::stepper::Stepper;
+use crate::dictation::trailing::disputes_left;
 use crate::dictation::work::{LiveAsk, PlaceAsk, Resolution};
 use crate::model::event::EventKind;
 use crate::model::phrase::Missing;
@@ -59,6 +60,8 @@ impl Stepper<'_> {
             self.emit(EventKind::Phrase(phrase));
             return self.obey(part, action);
         }
+        let trailing = self.trailing_action(&phrase, &disputes);
+        let disputes = disputes_left(trailing, disputes);
         let has_words = !phrase.text.as_str().trim().is_empty();
         let asked = u64::from(self.durable.board.questions_asked);
         let room = self.settings.limits().questions_max.saturating_sub(asked);
@@ -66,6 +69,9 @@ impl Stepper<'_> {
         phrase.doubt.unasked = count > room;
         self.emit(EventKind::Phrase(phrase));
         self.ask_disputes(part, disputes);
+        if let Some(found) = trailing {
+            self.obey_trailing(part, found);
+        }
         self.work.place_needed |= has_words;
         self.work.refusal_retried &= !has_words;
     }

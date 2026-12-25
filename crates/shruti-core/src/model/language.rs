@@ -12,6 +12,10 @@ use crate::model::pattern::{CheckedPattern, Matched, match_patterns};
 use crate::model::problem::SettingsProblem;
 use crate::model::script::Script;
 
+mod more;
+
+use more::More;
+
 /// A language as the host writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LanguageDraft {
@@ -51,6 +55,15 @@ pub struct LanguageDraft {
     /// Groups of words that mean the same when two hearings are compared, such as
     /// `["18", "eighteen"]` or `["l", "left"]`: a difference within a group raises no question.
     pub equivalents: Vec<Vec<String>>,
+    /// Fixed commands that also act at the end of a phrase, when they are a sentence of their
+    /// own or stand after a pause in the word times: "Twelve millimetres. Scratch that." Each
+    /// command is switched on by itself; none is by default. A command that moves the cursor
+    /// cannot be one.
+    pub trailing_commands: Vec<VoiceCommand>,
+    /// The zero of the digits phrases are written in, such as `'০'`: every decimal digit a
+    /// recogniser writes, and the digits of the number rule, are written in its script. `None`
+    /// (the default): digits stay as heard, and the number rule writes ASCII digits.
+    pub digit_zero: Option<char>,
 }
 
 impl LanguageDraft {
@@ -84,6 +97,7 @@ pub struct Language {
     units: BTreeMap<String, String>,
     commands: BTreeMap<String, VoiceCommand>,
     patterns: Vec<CheckedPattern>,
+    more: More,
 }
 
 impl Language {
@@ -91,14 +105,14 @@ impl Language {
     pub(crate) fn check(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) -> Language {
         check_draft(draft, problems);
         let normal = |words: &[String]| words.iter().map(|word| normal_form(word)).collect();
-        let language = Language {
+        let mut language = Language {
             code: draft.code.clone(),
             scripts: draft.scripts.iter().copied().collect(),
             words: draft.words.clone().into(),
             decisive: normal(&draft.decisive),
             digits_are_decisive: draft.digits_are_decisive,
             foreign_share: Permille::new(draft.foreign_share_permille).unwrap_or_default(),
-            same: equivalence_map(&draft.equivalents),
+            same: BTreeMap::new(),
             phantoms: draft
                 .phantoms
                 .iter()
@@ -122,9 +136,18 @@ impl Language {
                 .iter()
                 .map(|(word, written)| (normal_form(word), written.clone()))
                 .collect(),
+            more: More::of(draft),
         };
-        language.check_equivalents(&draft.equivalents, problems);
+        language.finish(draft, problems);
         language
+    }
+
+    /// The equivalents in their compared forms, the derived forms, and the checks that need them.
+    fn finish(&mut self, draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) {
+        self.same = equivalence_map(&draft.equivalents, |word| self.base_form(word));
+        self.derive();
+        self.check_equivalents(&draft.equivalents, problems);
+        self.more.check(problems);
     }
 
     /// Equivalents may join forms of one word, never two words that differ in meaning: a group
@@ -134,7 +157,7 @@ impl Language {
         // [f, left] and [f, right] would make "left" equal "right".
         let mut decisive_by_form: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (word, form) in &self.same {
-            if self.is_decisive(word) {
+            if self.is_listed_decisive(word) {
                 let _new = decisive_by_form
                     .entry(form.as_str())
                     .or_default()
@@ -172,12 +195,17 @@ impl Language {
         self.foreign_share
     }
 
-    /// The form a word is compared in: its normal form, or the first word of its group of
+    /// The form a word is compared in: its normal form in one spelling (digits of every script
+    /// as ASCII digits; a number word as its value), or that of the first word of its group of
     /// equivalents.
     #[must_use]
     pub fn compared_form(&self, word: &str) -> String {
-        let normal = normal_form(word);
-        self.same.get(&normal).cloned().unwrap_or(normal)
+        let base = self.base_form(word);
+        let first = self
+            .same
+            .get(&base)
+            .or_else(|| self.same.get(&normal_form(word)));
+        first.map_or(base, |first| self.base_form(first))
     }
 
     /// The value of a number word, if it is one.
@@ -222,12 +250,27 @@ impl Language {
         !self.phantoms.is_empty() && self.phantoms.contains(&normal_phrase(text))
     }
 
-    /// True when a change of this word changes the meaning.
+    /// True when a change of this word changes the meaning: it is listed, holds a digit, or is
+    /// compared in the form of a word that is (an equivalent of a decisive word, a number word).
     #[must_use]
     pub fn is_decisive(&self, word: &str) -> bool {
-        let has_digit = word.chars().any(|letter| letter.is_numeric());
-        (self.digits_are_decisive && has_digit) || self.decisive.contains(&normal_form(word))
+        if self.is_listed_decisive(word) {
+            return true;
+        }
+        let compared = self.compared_form(word);
+        (self.digits_are_decisive && has_digit(&compared))
+            || self.more.decisive_forms.contains(&compared)
     }
+
+    /// True when the word itself is decisive: listed, or holding a digit.
+    fn is_listed_decisive(&self, word: &str) -> bool {
+        (self.digits_are_decisive && has_digit(word)) || self.decisive.contains(&normal_form(word))
+    }
+}
+
+/// True when a word holds a digit of any script.
+fn has_digit(word: &str) -> bool {
+    word.chars().any(char::is_numeric)
 }
 
 /// A phrase in normal form: its words' normal forms joined by one space.
@@ -239,17 +282,18 @@ pub(crate) fn normal_phrase(text: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
-/// Each word of every group mapped to its group's first word, all in normal form.
-fn equivalence_map(groups: &[Vec<String>]) -> BTreeMap<String, String> {
+/// Each word of every group mapped to its group's first word, all in the form `base` gives.
+fn equivalence_map(
+    groups: &[Vec<String>],
+    base: impl Fn(&str) -> String,
+) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for group in groups {
-        let Some(first) = group.first().map(|word| normal_form(word)) else {
+        let Some(first) = group.first().map(|word| base(word)) else {
             continue;
         };
         for word in group {
-            let _earlier = map
-                .entry(normal_form(word))
-                .or_insert_with(|| first.clone());
+            let _earlier = map.entry(base(word)).or_insert_with(|| first.clone());
         }
     }
     map
@@ -343,7 +387,7 @@ impl Encode for Language {
         out.list(&self.scripts.iter().copied().collect::<Vec<_>>());
         out.list(&self.words);
         out.list(&self.decisive.iter().cloned().collect::<Vec<_>>());
-        out.bool(self.digits_are_decisive);
+        self.more.encode_with(self.digits_are_decisive, out);
         self.foreign_share.encode(out);
         pairs(out, &self.same);
         out.list(&self.phantoms.iter().cloned().collect::<Vec<_>>());
@@ -370,12 +414,18 @@ fn pairs<V: Encode>(out: &mut Encoder, map: &BTreeMap<String, V>) {
 impl Language {
     /// Reads a language as `encode` wrote it, without checking it: see `recheck`.
     pub(crate) fn decoded(input: &mut Decoder<'_>) -> Result<Language, DecodeError> {
-        Ok(Language {
-            code: input.text()?,
-            scripts: input.ordered_list()?.into_iter().collect(),
-            words: input.list::<String>()?.into(),
-            decisive: input.ordered_list()?.into_iter().collect(),
-            digits_are_decisive: input.bool()?,
+        let code = input.text()?;
+        let scripts = input.ordered_list()?.into_iter().collect();
+        let words = input.list::<String>()?.into();
+        let decisive = input.ordered_list()?.into_iter().collect();
+        let (digits_are_decisive, more) = More::decoded(input)?;
+        let mut language = Language {
+            code,
+            scripts,
+            words,
+            decisive,
+            digits_are_decisive,
+            more,
             foreign_share: Permille::decode(input)?,
             same: input.ordered_pairs()?.into_iter().collect(),
             phantoms: input.ordered_list()?.into_iter().collect(),
@@ -389,7 +439,9 @@ impl Language {
                 .iter()
                 .map(CheckedPattern::raw)
                 .collect(),
-        })
+        };
+        language.derive();
+        Ok(language)
     }
 
     /// Runs the checks of `check` again on a language read back from bytes. Its words are kept
@@ -416,6 +468,7 @@ impl Language {
         }
         check_patterns(&self.patterns, problems);
         self.check_patterns_read(problems);
+        self.more.check(problems);
         check_list_length("equivalent words", self.same.len(), problems);
         let value = u64::from(self.foreign_share.get());
         if !FOREIGN_SHARE_PERMILLE.allows(value) {

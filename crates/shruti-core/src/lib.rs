@@ -106,4 +106,5 @@ pub use model::words::{Source, Span, WordRange};
 pub use placement::accounting::Tally;
 pub use placement::board::Board;
 pub use placement::items::Items;
+pub use placement::reading::SpokenPlace;
 pub use placement::sources::{SourceText, Sources, WordState};

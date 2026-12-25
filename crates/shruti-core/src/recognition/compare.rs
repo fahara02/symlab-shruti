@@ -48,7 +48,7 @@ pub fn disputes(first: &str, second: &str, language: &Language) -> Vec<Dispute> 
         .map(|(mine, theirs)| Dispute {
             kind: kind_of(mine, theirs),
             words: mine,
-            second: Spoken::new(slice(&second_words, theirs).join(" ")),
+            second: Spoken::new(language.with_digits(&slice(&second_words, theirs).join(" "))),
             recommended: None,
         })
         .collect()

@@ -131,12 +131,19 @@ function onEvent(event) {
 
 function redraw() {
   const board = desk.host.board();
-  pasteItems(board.items, desk.personText, desk.layout, board.reading);
+  pasteItems(inSpokenOrder(board), desk.personText, desk.layout, board.reading);
   showFocus(board.focus);
   record.showQuestions(board.questions, (question, reply) => desk.host.command({ kind: "answer", question, reply }));
   showReadiness(desk.host.readiness());
   if (byId("history-box").open) showHistory(desk.host.history());
   document.body.dataset.items = String(board.items.length);
+}
+
+/** The board's items in spoken order, so that a late answer's words stand where they were said. */
+function inSpokenOrder(board) {
+  const byId = new Map(board.items.map((item) => [item.id, item]));
+  const ordered = (board.spokenOrder ?? []).map((id) => byId.get(id)).filter(Boolean);
+  return ordered.length === board.items.length ? ordered : board.items;
 }
 
 /** The sound an item's words were said in, from the page's tape, or undefined when it is not there. */
