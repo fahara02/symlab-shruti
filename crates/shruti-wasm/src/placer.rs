@@ -79,6 +79,7 @@ fn description_problem(problems: &[DescriptionProblem]) -> JsonProblem {
             DescriptionProblem::TooLong { position } => format!(
                 "fields[{position}]: a heading or term of more than {PHRASE_WORDS_MAX} words"
             ),
+            other => format!("{other:?}"),
         })
         .collect();
     let problem = format!("not valid: {}", messages.join("; "));
