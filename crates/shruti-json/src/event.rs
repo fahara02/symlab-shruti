@@ -62,15 +62,18 @@ fn kind_json(kind: &EventKind) -> Value {
             "kind": "corrected", "target": span_json(target), "with": span_json(with),
         }),
         EventKind::NotCarriedOut(change) => with("notCarriedOut", "change", unmade_json(change)),
-        EventKind::LateText { part, text } => {
-            json!({ "kind": "lateText", "part": part.0, "text": text.as_str() })
-        }
+        EventKind::LateText { part, text } => late_text_json(*part, text),
         EventKind::Finished { phrases, revision } => {
             json!({ "kind": "finished", "phrases": phrases, "revision": revision.0 })
         }
         EventKind::PlaceAsked => json!({ "kind": "placeAsked" }),
         EventKind::FieldAdded(field) => with("fieldAdded", "field", field_json(field)),
     }
+}
+
+/// `{ kind: "lateText", part, text }`.
+fn late_text_json(part: shruti_core::PartNo, text: &shruti_core::Spoken) -> Value {
+    json!({ "kind": "lateText", "part": part.0, "text": text.as_str() })
 }
 
 /// `{ part, command, reason, waitsFor }`: a spoken change not carried out; `waitsFor` is the part
