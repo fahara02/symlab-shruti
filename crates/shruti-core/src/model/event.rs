@@ -1,6 +1,7 @@
 //! Events: what happened to a dictation, numbered from 1 without holes. The events alone
 //! determine the state that has to survive a crash; they hold no sound (DESIGN.md).
 
+use crate::base::spoken::Spoken;
 use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, Seq, TimeMs};
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
@@ -12,6 +13,7 @@ use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::{Question, Reply};
 use crate::model::settings::Settings;
+use crate::model::unmade::UnmadeChange;
 use crate::model::words::Span;
 
 /// One numbered event.
@@ -109,6 +111,17 @@ pub enum EventKind {
         /// The heard words that replace them, in the command's phrase.
         with: Span,
     },
+    /// A spoken change that was not carried out, and why; its phrase stays as words. One that
+    /// waits on a part not heard is carried out when that part's text comes later.
+    NotCarriedOut(UnmadeChange),
+    /// The text of a part that ended not heard or missing, given later: its words join the
+    /// board as the part's phrase, and a change waiting on the part is carried out on them.
+    LateText {
+        /// The part.
+        part: PartNo,
+        /// Its text.
+        text: Spoken,
+    },
     /// The host asked for a new placement (`Command::PlaceAgain`).
     PlaceAsked,
     /// A field, or a group with its fields, was added at the end of the layout
@@ -166,20 +179,57 @@ impl Encode for EventKind {
             EventKind::Answered { question, reply } => encode_pair(question, reply, out),
             EventKind::Stopping { next_part } => next_part.encode(out),
             EventKind::LeftNotPlaced { why } => why.encode(out),
-            EventKind::Spoken { part, command } => {
-                part.encode(out);
-                command.encode(out);
-            }
             EventKind::Finished { phrases, revision } => {
                 out.u64(u64::from(*phrases));
                 revision.encode(out);
+            }
+            EventKind::PlaceAsked => {}
+            EventKind::FieldAdded(field) => field.encode(out),
+            EventKind::Spoken { .. }
+            | EventKind::Corrected { .. }
+            | EventKind::NotCarriedOut(_)
+            | EventKind::LateText { .. } => self.encode_spoken(out),
+        }
+    }
+}
+
+impl EventKind {
+    /// Encodes what the kinds of spoken commands carry; nothing for the other kinds.
+    fn encode_spoken(&self, out: &mut Encoder) {
+        match self {
+            EventKind::Spoken { part, command } => {
+                part.encode(out);
+                command.encode(out);
             }
             EventKind::Corrected { target, with } => {
                 target.encode(out);
                 with.encode(out);
             }
-            EventKind::PlaceAsked => {}
-            EventKind::FieldAdded(field) => field.encode(out),
+            EventKind::NotCarriedOut(change) => change.encode(out),
+            EventKind::LateText { part, text } => {
+                part.encode(out);
+                text.encode(out);
+            }
+            EventKind::Started(_)
+            | EventKind::Rebuilt { .. }
+            | EventKind::Phrase(_)
+            | EventKind::NotHeard(_)
+            | EventKind::Discarded { .. }
+            | EventKind::Missing(_)
+            | EventKind::LanguageSet { .. }
+            | EventKind::FocusSet(_)
+            | EventKind::Paused
+            | EventKind::Unpaused
+            | EventKind::Undone { .. }
+            | EventKind::Edited { .. }
+            | EventKind::Placed(_)
+            | EventKind::Asked(_)
+            | EventKind::Answered { .. }
+            | EventKind::Stopping { .. }
+            | EventKind::LeftNotPlaced { .. }
+            | EventKind::Finished { .. }
+            | EventKind::PlaceAsked
+            | EventKind::FieldAdded(_) => {}
         }
     }
 }
@@ -270,6 +320,11 @@ fn last_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, Dec
             target: Span::decode(input)?,
             with: Span::decode(input)?,
         },
+        30 => EventKind::NotCarriedOut(UnmadeChange::decode(input)?),
+        31 => EventKind::LateText {
+            part: PartNo::decode(input)?,
+            text: Spoken::decode(input)?,
+        },
         21 => EventKind::PlaceAsked,
         22 => EventKind::FieldAdded(Box::new(FieldDraft::decode(input)?)),
         _ => return Err(DecodeError::BadTag { at }),
@@ -329,6 +384,8 @@ impl EventKind {
             EventKind::LeftNotPlaced { .. } => 18,
             EventKind::Spoken { .. } => 19,
             EventKind::Corrected { .. } => 20,
+            EventKind::NotCarriedOut(_) => 30,
+            EventKind::LateText { .. } => 31,
             EventKind::PlaceAsked => 21,
             EventKind::FieldAdded(_) => 22,
         }

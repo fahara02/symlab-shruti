@@ -2,9 +2,11 @@
 //! Rebuilding from the events gives the same state as the live run; the simulator checks this
 //! at every step (guarantee 13). Rules are checked as each event is applied.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::base::fault::{InternalFault, ensure};
+use crate::base::spoken::Spoken;
 use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
@@ -52,6 +54,9 @@ pub struct Durable {
     pub board: Board,
     /// Why the core last left words not placed after placements were refused.
     pub left_not_placed: Option<crate::model::outcome::PlacementFault>,
+    /// Parts that ended not heard or missing and whose text has not come later. A spoken change
+    /// never reaches past one of them.
+    pub unheard: BTreeSet<PartNo>,
 }
 
 impl Durable {
@@ -99,6 +104,8 @@ impl Durable {
             | EventKind::LeftNotPlaced { .. }
             | EventKind::Spoken { .. }
             | EventKind::Corrected { .. } => self.apply_person(&event.kind)?,
+            EventKind::NotCarriedOut(change) => self.unmade(change)?,
+            EventKind::LateText { part, text } => self.late_text(*part, text)?,
         }
         Ok(())
     }
@@ -119,6 +126,16 @@ impl Durable {
             "started-once",
         )?;
         ensure(!self.finished, "nothing-after-finished")
+    }
+
+    /// Records a spoken change not carried out, whose phrase stays.
+    fn unmade(&mut self, change: &crate::model::unmade::UnmadeChange) -> Result<(), InternalFault> {
+        ensure(
+            self.phrases.contains(&change.part),
+            "unmade-change-of-a-phrase",
+        )?;
+        let _earlier = self.board.unmade.insert(change.part, change.clone());
+        Ok(())
     }
 
     /// Applies the events of the person and of placement.
@@ -159,8 +176,28 @@ impl Durable {
             EventKind::NotHeard(_) | EventKind::Discarded { .. } | EventKind::Missing(_) => {}
             EventKind::LanguageSet { .. } | EventKind::FocusSet(_) => {}
             EventKind::Paused | EventKind::Unpaused => {}
+            EventKind::NotCarriedOut(_) | EventKind::LateText { .. } => {}
             EventKind::PlaceAsked | EventKind::FieldAdded(_) => {}
         }
+        Ok(())
+    }
+
+    /// The text of a part not heard, come later: its words become the part's phrase, in the
+    /// order spoken.
+    fn late_text(
+        &mut self,
+        part: PartNo,
+        text: &crate::base::spoken::Spoken,
+    ) -> Result<(), InternalFault> {
+        ensure(self.unheard.remove(&part), "late-text-of-a-part-not-heard")?;
+        ensure(!text.as_str().trim().is_empty(), "late-text-has-words")?;
+        self.board.add_phrase(part, text, false);
+        self.mark(Marked::Part(part));
+        let code = self.language_of(part).to_owned();
+        self.mark_decisive(Source::Part(part), &code);
+        let at = self.phrases.partition_point(|phrase| *phrase < part);
+        self.phrases.insert(at, part);
+        self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())
     }
 
@@ -218,6 +255,7 @@ impl Durable {
             matches!(with.source, Source::Part(_)),
             "correct-with-heard-words",
         )?;
+        let before = self.reading_before(target);
         let amendment = self.board.correct(target, with);
         let source = amendment.ok_or(InternalFault {
             rule: "correct-with-heard-words",
@@ -228,8 +266,34 @@ impl Durable {
             let code = self.language_heard(part);
             self.mark_decisive(source, &code);
         }
+        self.keep_was(source, before);
         self.owner_revision = self.owner_revision.next();
         Ok(())
+    }
+
+    /// The words a spoken change replaces, and whether one of them is decisive.
+    fn reading_before(&self, target: Span) -> (Option<Spoken>, bool) {
+        let was = self.board.sources.text_of(&[target]).map(Spoken::new);
+        let decisive = self.board.sources.get(target.source).is_some_and(|text| {
+            let start = usize::try_from(target.words.start).unwrap_or(usize::MAX);
+            let length = usize::try_from(target.words.len()).unwrap_or(0);
+            text.decisive
+                .iter()
+                .skip(start)
+                .take(length)
+                .any(|mark| *mark)
+        });
+        (was, decisive)
+    }
+
+    /// Keeps the words a spoken change replaced in its amendment, to be confirmed with both
+    /// readings, when the old or the new words hold a decisive word.
+    fn keep_was(&mut self, source: Source, (was, decisive): (Option<Spoken>, bool)) {
+        if let Some(text) = self.board.sources.get_mut(source) {
+            if decisive || text.decisive.iter().any(|mark| *mark) {
+                text.was = was;
+            }
+        }
     }
 
     /// Records that the event being applied changed `marked` on the board.
@@ -313,14 +377,20 @@ impl Durable {
 
     /// Commits a part that could not be heard.
     fn commit_not_heard(&mut self, not_heard: &NotHeard) -> Result<(), InternalFault> {
-        self.commit(not_heard.part, not_heard.start.plus(not_heard.length))
+        self.commit(not_heard.part, not_heard.start.plus(not_heard.length))?;
+        let _new = self.unheard.insert(not_heard.part);
+        Ok(())
     }
 
     /// Commits a run of parts that never arrived.
     fn commit_missing(&mut self, missing: &Missing) -> Result<(), InternalFault> {
         ensure(missing.last >= missing.part, "missing-run-in-order")?;
         let count = missing.last.0.saturating_sub(missing.part.0);
-        (0..=count)
-            .try_for_each(|offset| self.commit(PartNo(missing.part.0.saturating_add(offset)), None))
+        (0..=count).try_for_each(|offset| {
+            let part = PartNo(missing.part.0.saturating_add(offset));
+            self.commit(part, None)?;
+            let _new = self.unheard.insert(part);
+            Ok(())
+        })
     }
 }

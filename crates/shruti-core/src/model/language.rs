@@ -75,6 +75,14 @@ pub struct LanguageDraft {
     /// pause in the word times), not the whole phrase; a phrase of one sentence still goes as a
     /// whole. False (the default): the whole phrase, as in 0.1.0.
     pub undo_last_sentence: bool,
+    /// Longer words that hold a decisive word, such as "rightward", "left-to-right" or
+    /// "ডানদিকটা": a spoken change near one is not carried out, since it could mean a part of
+    /// it (`NotCarriedOut::HiddenInLongerWord`). Compared in lower case; none by default.
+    pub hidden_decisive: Vec<String>,
+    /// Phrases of agreement, such as "that's right": "no, that's right" agrees, and is never a
+    /// change. `None` (the default): the language's own defaults, for English "that's right",
+    /// "that is right" and "correct", for other languages none.
+    pub agreements: Option<Vec<String>>,
     /// The closed word classes and head direction that tell where a sentence may end and
     /// begin (see `GrammarDraft`). Empty (the default): the grammar shipped for the code, for
     /// `en`, `bn` and `es`; none for other codes.

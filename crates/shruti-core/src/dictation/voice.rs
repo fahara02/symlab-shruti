@@ -14,13 +14,10 @@
 use crate::base::units::{ItemId, PartNo};
 use crate::dictation::stepper::Stepper;
 use crate::model::command::Focus;
-use crate::model::defaults::CORRECTION_REACH_PHRASES;
 use crate::model::event::EventKind;
 use crate::model::form::VoiceCommand;
 use crate::model::item::Owner;
-use crate::model::language::Language;
 use crate::model::layout::FieldShape;
-use crate::model::pattern::Matched;
 use crate::model::phrase::Phrase;
 use crate::model::words::{Source, Span, WordRange, words_of};
 use crate::placement::board::WordKey;
@@ -71,10 +68,11 @@ impl Stepper<'_> {
         }
         let matched = language.pattern(text).filter(|_| !disputed)?;
         match matched.command {
-            VoiceCommand::CorrectLast => self.correct_last(phrase, matched.first, language),
-            VoiceCommand::Change => self.change(phrase, matched, language),
             VoiceCommand::GoTo => self.go_to(phrase, matched.first),
-            VoiceCommand::UndoLast
+            // Changes are judged in `spoken_changes.rs`.
+            VoiceCommand::CorrectLast
+            | VoiceCommand::Change
+            | VoiceCommand::UndoLast
             | VoiceCommand::NextRow
             | VoiceCommand::NewLine
             | VoiceCommand::NewParagraph
@@ -196,97 +194,8 @@ impl Stepper<'_> {
         Some(VoiceAction::Focus { command, focus })
     }
 
-    /// "no, <word>": one heard decisive word replaces the last decisive word of the phrase
-    /// before, unless the person holds that word or a question waits on it.
-    fn correct_last(
-        &self,
-        phrase: &Phrase,
-        with: WordRange,
-        language: &Language,
-    ) -> Option<VoiceAction> {
-        let word = words_in(phrase, with);
-        let decisive = matches!(word.as_slice(), [one] if language.is_decisive(one));
-        let before = *self.durable.phrases.last().filter(|_| decisive)?;
-        let board = &self.durable.board;
-        let keys = self.reading_of(before);
-        let is_decisive = |(source, index): &WordKey| {
-            let text = board.sources.get(*source);
-            let marks = text.map(|text| text.decisive.as_slice()).unwrap_or(&[]);
-            marks.get(usize::try_from(*index).ok()?).copied()
-        };
-        let last = keys
-            .into_iter()
-            .rev()
-            .find(|key| is_decisive(key) == Some(true))?;
-        let (persons, asked) = board.reserved_words();
-        if persons.contains(&last) || asked.contains(&last) {
-            return None;
-        }
-        Some(VoiceAction::Correct {
-            command: VoiceCommand::CorrectLast,
-            target: one_word(last)?,
-            with: Span {
-                source: Source::Part(phrase.part),
-                words: with,
-            },
-        })
-    }
-
-    /// "change <a> to <b>": the last occurrence of the words `a`, in one source and free, in the
-    /// recent phrases, newest first, is replaced by the heard words `b`.
-    fn change(
-        &self,
-        phrase: &Phrase,
-        matched: Matched,
-        language: &Language,
-    ) -> Option<VoiceAction> {
-        let wanted: Vec<String> = words_in(phrase, matched.first)
-            .iter()
-            .map(|word| language.compared_form(word))
-            .collect();
-        let reach = usize::try_from(CORRECTION_REACH_PHRASES.default).unwrap_or(usize::MAX);
-        let mut recent = self.durable.phrases.iter().rev().take(reach);
-        let target = recent.find_map(|part| self.last_occurrence(*part, &wanted, language))?;
-        Some(VoiceAction::Correct {
-            command: VoiceCommand::Change,
-            target,
-            with: Span {
-                source: Source::Part(phrase.part),
-                words: matched.second,
-            },
-        })
-    }
-
-    /// The last run of a phrase's words, in its reading order, that reads `wanted`: in one
-    /// source, one word after the other, none held by the person or a question.
-    fn last_occurrence(
-        &self,
-        part: PartNo,
-        wanted: &[String],
-        language: &Language,
-    ) -> Option<Span> {
-        let board = &self.durable.board;
-        let keys = self.reading_of(part);
-        let (persons, asked) = board.reserved_words();
-        let form = |(source, index): &WordKey| {
-            let text = board.sources.get(*source)?;
-            let word = text.words.get(usize::try_from(*index).ok()?)?;
-            Some(language.compared_form(word.as_str()))
-        };
-        let length = wanted.len();
-        let starts = (0..=keys.len().saturating_sub(length)).rev();
-        starts.filter(|_| length > 0).find_map(|start| {
-            let run = keys.get(start..start.checked_add(length)?)?;
-            let reads = run.iter().map(form).eq(wanted.iter().cloned().map(Some));
-            let free = run
-                .iter()
-                .all(|key| !persons.contains(key) && !asked.contains(key));
-            (reads && free).then(|| run_span(run)).flatten()
-        })
-    }
-
     /// The live words of one phrase in reading order, answers in their place.
-    fn reading_of(&self, part: PartNo) -> Vec<WordKey> {
+    pub(crate) fn reading_of(&self, part: PartNo) -> Vec<WordKey> {
         let board = &self.durable.board;
         let belongs = |(source, _): &WordKey| match source {
             Source::Part(own) => *own == part,
@@ -312,7 +221,7 @@ impl Stepper<'_> {
 }
 
 /// The words of a phrase in a range.
-fn words_in(phrase: &Phrase, range: WordRange) -> Vec<&str> {
+pub(crate) fn words_in(phrase: &Phrase, range: WordRange) -> Vec<&str> {
     let words = words_of(phrase.text.as_str());
     let start = usize::try_from(range.start).unwrap_or(usize::MAX);
     let end = usize::try_from(range.end).unwrap_or(usize::MAX);
@@ -323,14 +232,14 @@ fn words_in(phrase: &Phrase, range: WordRange) -> Vec<&str> {
 }
 
 /// A span of one word.
-fn one_word((source, index): WordKey) -> Option<Span> {
+pub(crate) fn one_word((source, index): WordKey) -> Option<Span> {
     let end = index.checked_add(1)?;
     let words = WordRange { start: index, end };
     Some(Span { source, words })
 }
 
 /// The span of a run of words, when they stand in one source one after the other.
-fn run_span(run: &[WordKey]) -> Option<Span> {
+pub(crate) fn run_span(run: &[WordKey]) -> Option<Span> {
     let (source, start) = *run.first()?;
     let in_order = run
         .iter()

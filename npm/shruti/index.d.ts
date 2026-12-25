@@ -72,6 +72,16 @@ export interface LanguageDraft {
    */
   undoLastSentence?: boolean;
   /**
+   * Longer words that hold a decisive word ("rightward", "left-to-right", "ডানদিকটা"): a spoken
+   * change near one is not carried out (`hiddenInLongerWord`). Default: none.
+   */
+  hiddenDecisive?: string[];
+  /**
+   * Phrases of agreement: "no, that's right" is never a change. Left out or `null`: the
+   * language's defaults, for English "that's right", "that is right" and "correct".
+   */
+  agreements?: string[] | null;
+  /**
    * How far a phrase said alone may be from a field's spoken name (the layout's `names`) and
    * still be asked about as that heading misheard (question kind "nearHeading"), in letter
    * edits per thousand letters, 0 to 500; 0 never asks. Default: 300.
@@ -287,6 +297,11 @@ export type Command =
   | { kind: "undo"; part?: number | null }
   | { kind: "answer"; question: number; reply: Reply }
   | { kind: "edited"; items: number[] }
+  /**
+   * The text of a part that ended not heard or missing, come later; a spoken change waiting on
+   * the part is carried out on it. Once per part, only for such a part.
+   */
+  | { kind: "lateText"; part: number; text: string }
   | { kind: "stop"; nextPart: number }
   | { kind: "tick" }
   | { kind: "result"; wish: WishId; answer: WishAnswer }
@@ -564,10 +579,35 @@ export type EventKind =
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "spoken"; part: number; command: VoiceCommand }
   | { kind: "corrected"; target: Span; with: Span }
+  | { kind: "notCarriedOut"; change: UnmadeChange }
+  | { kind: "lateText"; part: number; text: string }
   | { kind: "placeAsked" }
   /** `field` has every key: `{ id, fields, holdsAlone, words, names }`. */
   | { kind: "fieldAdded"; field: Required<FieldDraft> }
   | { kind: "finished"; phrases: number; revision: number };
+
+/** Why a spoken change was not carried out. */
+export type NotCarriedOut =
+  /** What it means may be in a part not heard; it waits for that part's text (`lateText`). */
+  | { kind: "targetUnknown"; missingPart: number }
+  | { kind: "noTarget" }
+  | { kind: "severalTargets" }
+  | { kind: "alreadyThatValue" }
+  /** A decisive word may be hidden in this longer word (`hiddenDecisive`). */
+  | { kind: "hiddenInLongerWord"; word: string }
+  /** The person's item holding the words; `null` for text they typed in answer. */
+  | { kind: "belongsToPerson"; item: number | null }
+  | { kind: "waitsOnQuestion"; question: number };
+
+/** A spoken change not carried out: its phrase stays as words. */
+export interface UnmadeChange {
+  /** The command's part. */
+  part: number;
+  command: VoiceCommand;
+  reason: NotCarriedOut;
+  /** The part not heard it waits on, or `null`. */
+  waitsFor: number | null;
+}
 
 /** A numbered event: its number from 1, its moment, its kind and what the kind carries. */
 export type Event = { seq: number; at: number } & EventKind;
@@ -601,6 +641,16 @@ export interface Board {
    * after an item the person typed on.
    */
   spokenOrder: number[];
+  /**
+   * Spoken changes not carried out, by part, each with why; their words stay. One that waits
+   * on a part not heard names it in `waitsFor`.
+   */
+  changesNotMade: UnmadeChange[];
+  /**
+   * What each carried-out spoken change of a decisive word reads now and read before, to
+   * confirm: show "right (was left)". Its items are shown to confirm.
+   */
+  changedReadings: { source: Source; now: string; was: string }[];
 }
 
 /** The reading of one phrase: these words stand in the place of its earlier words. */
@@ -698,6 +748,8 @@ export type HistoryEntry = { seq: number; at: number } & (
   | { kind: "answered"; question: number; reply: Reply }
   | { kind: "spoken"; part: number; command: VoiceCommand }
   | { kind: "corrected"; target: Span; replaced: string; with: string }
+  | { kind: "notCarriedOut"; part: number; command: VoiceCommand; reason: NotCarriedOut }
+  | { kind: "lateText"; part: number; text: string }
   | { kind: "leftNotPlaced"; why: PlacementFault }
   | { kind: "stopping"; nextPart: number }
   | { kind: "finished"; phrases: number; revision: number }

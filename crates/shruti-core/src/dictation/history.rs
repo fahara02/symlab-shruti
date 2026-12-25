@@ -15,6 +15,7 @@ use crate::model::layout::FieldId;
 use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Doubt, NotHeardReason};
 use crate::model::question::{Question, QuestionKind, Reply};
+use crate::model::unmade::NotCarriedOut;
 use crate::model::words::{Source, Span, words_of};
 
 /// One line of the history.
@@ -150,6 +151,22 @@ pub enum Happened {
         /// The text that stands in their place.
         with: Spoken,
     },
+    /// A spoken change was not carried out; its words stay.
+    NotCarriedOut {
+        /// The command's part.
+        part: PartNo,
+        /// The command.
+        command: VoiceCommand,
+        /// Why.
+        reason: NotCarriedOut,
+    },
+    /// The text of a part not heard came later.
+    LateText {
+        /// The part.
+        part: PartNo,
+        /// Its text.
+        text: Spoken,
+    },
     /// Placements were refused twice; the core showed the words itself.
     LeftNotPlaced {
         /// Why the last placement was refused.
@@ -229,6 +246,8 @@ impl Words {
             EventKind::Asked(question) => vec![self.asked(question)],
             EventKind::Answered { question, reply } => vec![self.answered(*question, reply)],
             EventKind::Corrected { target, with } => vec![self.corrected(*target, *with)],
+            EventKind::LateText { part, text } => vec![self.late_text(*part, text)],
+            EventKind::NotCarriedOut(change) => vec![not_carried_out(change)],
             EventKind::PlaceAsked => vec![Happened::PlaceAsked],
             EventKind::FieldAdded(field) => vec![Happened::FieldAdded {
                 field: FieldId(field.id.clone()),
@@ -317,6 +336,13 @@ impl Words {
         Happened::Answered { question, reply }
     }
 
+    /// The text of a part not heard, come later: the part's words from now on.
+    fn late_text(&mut self, part: PartNo, text: &Spoken) -> Happened {
+        self.add(Source::Part(part), text.as_str());
+        let text = text.clone();
+        Happened::LateText { part, text }
+    }
+
     /// A spoken correction, with the text of both sides.
     fn corrected(&mut self, target: Span, with: Span) -> Happened {
         let replaced = self.text_of(target);
@@ -327,6 +353,15 @@ impl Words {
             replaced,
             with,
         }
+    }
+}
+
+/// A spoken change not carried out, with why.
+fn not_carried_out(change: &crate::model::unmade::UnmadeChange) -> Happened {
+    Happened::NotCarriedOut {
+        part: change.part,
+        command: change.command,
+        reason: change.reason.clone(),
     }
 }
 
@@ -371,6 +406,7 @@ fn sound_and_settings(kind: &EventKind) -> Option<Happened> {
         EventKind::Edited { .. } | EventKind::Spoken { .. } => return None,
         EventKind::LeftNotPlaced { .. } | EventKind::Stopping { .. } => return None,
         EventKind::Finished { .. } => return None,
+        EventKind::NotCarriedOut(_) | EventKind::LateText { .. } => return None,
         EventKind::PlaceAsked | EventKind::FieldAdded(_) => return None,
     })
 }
@@ -409,6 +445,7 @@ fn person_and_end(kind: &EventKind) -> Option<Happened> {
         EventKind::Asked(_) | EventKind::Answered { .. } | EventKind::Corrected { .. } => {
             return None;
         }
+        EventKind::NotCarriedOut(_) | EventKind::LateText { .. } => return None,
         EventKind::PlaceAsked | EventKind::FieldAdded(_) => return None,
     })
 }

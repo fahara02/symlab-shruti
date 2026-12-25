@@ -85,6 +85,10 @@ name = "voice_corrections"
 path = "tests/guarantees/voice_corrections.rs"
 
 [[test]]
+name = "spoken_changes"
+path = "tests/guarantees/spoken_changes.rs"
+
+[[test]]
 name = "commands_at_the_end"
 path = "tests/guarantees/commands_at_the_end.rs"
 

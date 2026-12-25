@@ -498,6 +498,8 @@ message Event {
     Corrected corrected = 22;
     PlaceAsked place_asked = 23;
     FieldAdded field_added = 24;
+    NotCarriedOut not_carried_out = 30;
+    LateText late_text = 31;
   }
 }
 
@@ -747,6 +749,35 @@ enum VoiceCommand {
 message Corrected {
   Span target = 1; // the words replaced: one source
   Span with = 2; // the heard words that replace them
+}
+
+// Why a spoken change was not carried out.
+enum NotCarriedOutReason {
+  NOT_CARRIED_OUT_REASON_UNSPECIFIED = 0;
+  NOT_CARRIED_OUT_REASON_TARGET_UNKNOWN = 1; // it waits on a part not heard: missing_part
+  NOT_CARRIED_OUT_REASON_NO_TARGET = 2;
+  NOT_CARRIED_OUT_REASON_SEVERAL_TARGETS = 3;
+  NOT_CARRIED_OUT_REASON_ALREADY_THAT_VALUE = 4;
+  NOT_CARRIED_OUT_REASON_HIDDEN_IN_LONGER_WORD = 5; // word
+  NOT_CARRIED_OUT_REASON_BELONGS_TO_PERSON = 6; // item, absent for text the person typed
+  NOT_CARRIED_OUT_REASON_WAITS_ON_QUESTION = 7; // question
+}
+
+// A spoken change not carried out; its phrase stays as words.
+message NotCarriedOut {
+  uint32 part = 1; // the command's part
+  VoiceCommand command = 2;
+  NotCarriedOutReason reason = 3;
+  optional uint32 missing_part = 4;
+  string word = 5;
+  optional uint64 item = 6;
+  optional uint32 question = 7;
+}
+
+// The text of a part not heard, come later; a change waiting on it follows in the same step.
+message LateText {
+  uint32 part = 1;
+  string text = 2;
 }
 
 // The host asked for a new placement although nothing new was heard.

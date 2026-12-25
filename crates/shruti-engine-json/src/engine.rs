@@ -185,6 +185,7 @@ impl Engine {
             | Command::Undo { .. }
             | Command::Answer { .. }
             | Command::Edited { .. }
+            | Command::LateText { .. }
             | Command::Stop { .. }
             | Command::Tick
             | Command::PlaceAgain

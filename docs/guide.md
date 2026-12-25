@@ -829,8 +829,8 @@ VoiceCommand::NextRow)]`. **Patterns** take heard words: a `CommandPattern { com
 |---|---|---|
 | "scratch that" | fixed, `UndoLast` | The phrase before and the command itself are taken out, as if never said. |
 | "next row" | fixed, `NextRow` | The cursor moves to the next row of its group. |
-| "no, right" | pattern `CorrectLast`, prefix "no" | The last decisive word of the phrase before becomes the heard word, which must itself be decisive. |
-| "change twelve to fifteen" | pattern `Change`, prefix "change", middle "to" | The last occurrence of the heard "twelve" in the last five phrases becomes the heard "fifteen". |
+| "no, right" | pattern `CorrectLast`, prefix "no" | The one decisive word of the phrase before becomes the heard word, which must itself be decisive. |
+| "change twelve to fifteen" | pattern `Change`, prefix "change", middle "to" | The heard "twelve", found once in the newest of the last five phrases that holds it, becomes the heard "fifteen". |
 | "go to notes" | pattern `GoTo`, prefix "go to" | The cursor moves to the field the language names "notes" (`FieldDraft.names`). |
 | "next field", "previous field" | fixed, `NextField`, `PreviousField` | The cursor moves to the next or previous field of the layout that takes words; with no cursor, "next field" goes to the first. |
 | "stop dictation" | fixed, `StopDictation` | A `Spoken` event the host acts on by sending `Command::Stop`; the core does not stop by itself. |
@@ -842,10 +842,74 @@ or danda (`।`, `॥`) is punctuation, so `("মুছে দাও", UndoLast)
 
 A phrase is a command only when all of it fits, so "no crack seen" stays words: "no" is followed by more than one
 word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,
-`Corrected`; the replaced word is marked replaced and still counted. A command that cannot act (nothing to correct,
-the person's own word, a word inside an open question, no such field) stays as words, shown, never dropped. A
+`Corrected`; the replaced word is marked replaced and still counted. A command that cannot act (no such field, no
+row) stays as words, shown, never dropped; a change that cannot be carried out for certain also says why (below). A
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like "scratch that".
+
+### Changes not carried out
+
+A spoken change ("scratch that", "no, right", "change left to right") is carried out only when what it means is
+certain. When it is not, an event `NotCarriedOut` says why, by one reason of a closed list (`NotCarriedOut`), the
+command's words stay as words, to be placed like any other, and the board lists the change (`Board::unmade`, JSON
+`changesNotMade`) until its phrase is undone. Show the person the reason: nothing was guessed, and nothing vanished.
+
+**Never past a part not heard.** Parts 0, 1, 2: "Crack in the left window." / part 1 not heard / "No, right." What
+part 2 means may be in part 1, so "no, right", "change left to right" and "scratch that" all come back as
+`TargetUnknown { missing_part: PartNo(1) }`, and wait. If the text of part 1 comes later (heard again by the host, or
+typed for it), send it:
+
+```rust
+dictation.step(now, &Command::LateText { part: PartNo(1), text: Spoken::new("Crack in the left window.".into()) });
+```
+
+Its words become part 1's phrase, and the waiting change is carried out on part 1 in the same step, by events (a
+`LateText`, then `Spoken` and `Corrected` or `Undone`), so a replay of the journal gives the same result. If the change
+is still uncertain on part 1, a new `NotCarriedOut` says why and it waits no more. 0.1.0 changed part 0.
+
+**Uncertain changes.** Each of these keeps its words and says why:
+
+| Before | Said | Reason |
+|---|---|---|
+| nothing, or "A wooden door." | "No, right." | `NoTarget` |
+| "Left window and right door." | "No, right." | `SeveralTargets` (which side was meant?) |
+| "Left window and left door." | "Change left to right." | `SeveralTargets` |
+| "Right window." | "No, right." | `AlreadyThatValue` |
+| "A left-to-right crack." | "No, right." | `HiddenInLongerWord { word: "left-to-right" }` |
+| "বাম জানালা আর ডান দরজা।" | "না, ডান।" | `SeveralTargets` |
+| "ডান জানালা।" | "না, ডান।" | `AlreadyThatValue` |
+| "বামপাশে ফাটল।" | "না, ডান।" | `HiddenInLongerWord { word: "বামপাশে" }` |
+
+"No, right." after "Crack in the left window." (one decisive word, another value) is carried out.
+
+**A change of a decisive word is confirmed.** A carried-out change that replaces or brings a decisive word ("Crack in
+the left window." / "No, right.") is never written as settled: the items holding the new words are shown to confirm,
+and `Board::changed_readings()` gives both readings, `ChangedReading { now: "right.", was: "left", .. }`, so the page
+shows "Crack in the right window." with "right (was left)". The person confirms as with any item to confirm (an
+`Edited` makes it theirs). A change of other words ("change window to door") needs no mark.
+
+**The person's words.** A change that means words of an item the person edited ("Crack in the left window." placed,
+edited, then "No, right.") comes back as `BelongsToPerson { item: Some(id) }`; text the person typed in answer to a
+question gives `item: None`; words a question waits on give `WaitsOnQuestion`. Only that change is refused: its words
+stay, and the next placement is taken as usual. A placement is still taken or refused as a whole (guarantee 4): a
+placer that claims a word of an edited item has its whole placement refused (`PersonsWords`), as in 0.1.0.
+
+**Decisive words hidden in longer words.** A recogniser may write a side or a negation inside a longer word; a change
+near one could mean a part of it. List such words per language in `hidden_decisive` (JSON `hiddenDecisive`, default
+none). The lists tested in `spoken_changes.rs`:
+
+| Language | `hidden_decisive` |
+|---|---|
+| English | `"left-to-right"`, `"rightward"`, `"leftward"` |
+| Bangla | `"ডানদিকটা"` (the right side), `"বামপাশে"` (on the left side) |
+
+Without the list, such a word is no decisive word, and "No, left." after "The rightward frame is loose." says
+`NoTarget`.
+
+**Agreement is no change.** "No, that's right." agrees. A language's `agreements` (JSON `agreements`) lists its phrases
+of agreement; left out (`None`), English has "that's right", "that is right" and "correct", other languages none. A
+typographic apostrophe counts as a plain one. Set `Some(vec![])` to have none at all; for Bangla, for example,
+`Some(vec!["ঠিক আছে".into()])`.
 
 ## One sentence or two
 

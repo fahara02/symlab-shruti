@@ -210,7 +210,7 @@ fn build_item(board: &Board, proposed: &ProposedItem, id: ItemId) -> Result<Item
         board
             .sources
             .get(span.source)
-            .is_some_and(|source| source.doubtful)
+            .is_some_and(SourceText::to_confirm)
     });
     let disputes = board.disputes_of(&proposed.spans);
     let certainty = if doubtful || !disputes.is_empty() {

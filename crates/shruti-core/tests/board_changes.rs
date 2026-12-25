@@ -29,6 +29,14 @@ fn changes_applied_in_order_give_the_board_after_every_step_of_the_seeded_runs()
     for seed in 0..400 {
         seen.extend(World::new(seed, 3).run().seen);
     }
+    // A spoken correction is carried out only when certain (REQ-FIX-004), so it is rarer: more
+    // seeds run until one is reached.
+    for seed in 400..4_000 {
+        if seen.contains("a spoken correction") {
+            break;
+        }
+        seen.extend(World::new(seed, 3).run().seen);
+    }
     let needed = [
         "an undo",
         "an edit",

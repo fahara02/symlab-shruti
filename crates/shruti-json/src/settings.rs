@@ -64,7 +64,7 @@ pub fn read_settings(value: &Value, path: &str) -> Result<SettingsDraft, JsonPro
 }
 
 /// The keys of a language.
-const LANGUAGE_KEYS: [&str; 18] = [
+const LANGUAGE_KEYS: [&str; 20] = [
     "patterns",
     "code",
     "scripts",
@@ -82,6 +82,8 @@ const LANGUAGE_KEYS: [&str; 18] = [
     "trailingCommands",
     "digitZero",
     "undoLastSentence",
+    "hiddenDecisive",
+    "agreements",
     "nearHeadingPermille",
 ];
 
@@ -129,7 +131,8 @@ fn read_language(value: &Value, path: &str) -> Result<LanguageDraft, JsonProblem
     Ok(language)
 }
 
-/// Reads the keys a language gained after 0.1.0: `trailingCommands` and `digitZero`.
+/// Reads the keys a language gained after 0.1.0: `trailingCommands`, `digitZero`,
+/// `undoLastSentence`, `hiddenDecisive` and `agreements` (left out or `null`: the defaults).
 fn read_newer(object: &Object<'_>, language: &mut LanguageDraft) -> Result<(), JsonProblem> {
     let trailing = object.array("trailingCommands")?.into_iter();
     language.trailing_commands = trailing
@@ -137,6 +140,11 @@ fn read_newer(object: &Object<'_>, language: &mut LanguageDraft) -> Result<(), J
         .collect::<Result<_, _>>()?;
     language.digit_zero = read_digit_zero(object)?;
     language.undo_last_sentence = object.bool_or("undoLastSentence", false)?;
+    language.hidden_decisive = object.strings("hiddenDecisive")?;
+    language.agreements = match object.get("agreements") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(object.strings("agreements")?),
+    };
     Ok(())
 }
 
@@ -711,6 +719,25 @@ mod tests {
         wrong["limits"]["partMsMax"] = json!(9_007_199_254_740_992_u64);
         let problem = read_settings(&wrong, "settings").unwrap_err();
         assert_eq!(problem.path, "settings.limits.partMsMax");
+    }
+
+    // covers: REQ-FIX-005
+    #[test]
+    fn the_keys_of_spoken_changes_are_read_and_may_be_left_out() {
+        let mut written = written();
+        written["languages"][0]["hiddenDecisive"] = json!(["rightward"]);
+        written["languages"][0]["agreements"] = json!(["fine"]);
+        let read = read_settings(&written, "settings").unwrap();
+        assert_eq!(
+            read.languages[0].hidden_decisive,
+            vec!["rightward".to_owned()]
+        );
+        assert_eq!(read.languages[0].agreements, Some(vec!["fine".to_owned()]));
+        written["languages"][0]["agreements"] = Value::Null;
+        let read = read_settings(&written, "settings").unwrap();
+        assert_eq!(read.languages[0].agreements, None);
+        let plain = read_settings(&self::written(), "settings").unwrap();
+        assert!(plain.languages[0].hidden_decisive.is_empty());
     }
 
     // covers: REQ-VOICE-006, REQ-DOUBT-013

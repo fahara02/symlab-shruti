@@ -9,6 +9,7 @@ use shruti_core::{
     NotHeardReason, Owner, Phrase, Place, PlacementFault, Question, QuestionKind, RecogniserNo,
     Reply, Rule, Settings, Source, Span, Stretch, VoiceCommand, WordRange,
 };
+use shruti_core::{NotCarriedOut, UnmadeChange};
 
 use super::v1 as wire;
 use super::v1::event::Kind;
@@ -35,10 +36,7 @@ fn kind(kind: &EventKind) -> Kind {
         EventKind::LanguageSet { from, code } => Kind::LanguageSet(language_set(*from, code)),
         EventKind::FocusSet(focus) => Kind::FocusSet(focus_of(focus)),
         EventKind::Paused | EventKind::Unpaused => small_kind(kind),
-        EventKind::Undone { part, kept } => Kind::Undone(wire::Undone {
-            part: part.0,
-            kept: item_ids(kept),
-        }),
+        EventKind::Undone { part, kept } => Kind::Undone(undone(*part, kept)),
         EventKind::Edited { items } => Kind::Edited(wire::EditedItems {
             items: item_ids(items),
         }),
@@ -54,17 +52,73 @@ fn kind(kind: &EventKind) -> Kind {
         EventKind::LeftNotPlaced { why } => Kind::LeftNotPlaced(wire::LeftNotPlaced {
             why: placement_fault(*why).into(),
         }),
-        EventKind::Spoken { part, command } => Kind::Spoken(wire::Spoken {
-            part: part.0,
-            command: voice_command(*command).into(),
-        }),
+        EventKind::Spoken { part, command } => Kind::Spoken(spoken(*part, *command)),
         EventKind::Corrected { target, with } => Kind::Corrected(corrected(target, with)),
+        EventKind::NotCarriedOut(change) => Kind::NotCarriedOut(not_carried_out(change)),
+        EventKind::LateText { part, text } => Kind::LateText(late_text(*part, text)),
         EventKind::PlaceAsked | EventKind::FieldAdded(_) => small_kind(kind),
         EventKind::Finished { phrases, revision } => Kind::Finished(wire::Finished {
             phrases: *phrases,
             revision: revision.0,
         }),
     }
+}
+
+/// A phrase taken out, with the person's items that keep its words.
+fn undone(part: shruti_core::PartNo, kept: &[shruti_core::ItemId]) -> wire::Undone {
+    wire::Undone {
+        part: part.0,
+        kept: item_ids(kept),
+    }
+}
+
+/// A phrase that was a spoken command.
+fn spoken(part: shruti_core::PartNo, command: VoiceCommand) -> wire::Spoken {
+    wire::Spoken {
+        part: part.0,
+        command: voice_command(command).into(),
+    }
+}
+
+/// The text of a part not heard, come later.
+fn late_text(part: shruti_core::PartNo, text: &shruti_core::Spoken) -> wire::LateText {
+    wire::LateText {
+        part: part.0,
+        text: text.as_str().to_owned(),
+    }
+}
+
+/// A spoken change not carried out, with why.
+fn not_carried_out(change: &UnmadeChange) -> wire::NotCarriedOut {
+    use wire::NotCarriedOutReason as Why;
+    let mut out = wire::NotCarriedOut {
+        part: change.part.0,
+        command: voice_command(change.command).into(),
+        ..wire::NotCarriedOut::default()
+    };
+    let reason = match &change.reason {
+        NotCarriedOut::TargetUnknown { missing_part } => {
+            out.missing_part = Some(missing_part.0);
+            Why::TargetUnknown
+        }
+        NotCarriedOut::NoTarget => Why::NoTarget,
+        NotCarriedOut::SeveralTargets => Why::SeveralTargets,
+        NotCarriedOut::AlreadyThatValue => Why::AlreadyThatValue,
+        NotCarriedOut::HiddenInLongerWord { word } => {
+            word.as_str().clone_into(&mut out.word);
+            Why::HiddenInLongerWord
+        }
+        NotCarriedOut::BelongsToPerson { item } => {
+            out.item = item.map(|item| item.0);
+            Why::BelongsToPerson
+        }
+        NotCarriedOut::WaitsOnQuestion { question } => {
+            out.question = Some(question.0);
+            Why::WaitsOnQuestion
+        }
+    };
+    out.reason = reason.into();
+    out
 }
 
 /// The kinds that carry little: a pause, an unpause, a new placement asked for by the host, a

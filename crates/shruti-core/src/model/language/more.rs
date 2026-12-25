@@ -25,6 +25,13 @@ const GRAMMAR: u8 = 4;
 /// does): a language read from 0.1.0 has none, so it never asks about a misheard heading.
 const NEAR_HEADING: u8 = 8;
 
+/// The bit of the `digits_are_decisive` byte that says the settings of spoken changes follow:
+/// the decisive words hidden in longer words, and the phrases of agreement.
+const CHANGES: u8 = 16;
+
+/// The phrases of agreement of English, when its settings name none.
+const ENGLISH_AGREEMENTS: [&str; 3] = ["that's right", "that is right", "correct"];
+
 /// A language's newer settings, and the forms derived from its lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct More {
@@ -34,6 +41,10 @@ pub struct More {
     digit_zero: Option<char>,
     /// "scratch that" takes back only the last sentence of a phrase.
     undo_last_sentence: bool,
+    /// Longer words that hold a decisive word, in normal form.
+    hidden_decisive: BTreeSet<String>,
+    /// Phrases of agreement in normal form; `None`: the language's defaults.
+    agreements: Option<BTreeSet<String>>,
     /// The grammar the host gave; empty: the one shipped for the code.
     given_grammar: Grammar,
     /// Derived: the grammar in use, the host's or the one shipped.
@@ -56,6 +67,17 @@ impl More {
             trailing: draft.trailing_commands.iter().copied().collect(),
             digit_zero: draft.digit_zero,
             undo_last_sentence: draft.undo_last_sentence,
+            hidden_decisive: draft
+                .hidden_decisive
+                .iter()
+                .map(|word| normal_form(word))
+                .collect(),
+            agreements: draft.agreements.as_ref().map(|phrases| {
+                phrases
+                    .iter()
+                    .map(|phrase| agreement_form(phrase))
+                    .collect()
+            }),
             given_grammar: grammar,
             ..More::default()
         }
@@ -64,6 +86,24 @@ impl More {
     /// True when every newer setting has its default.
     fn is_default(&self) -> bool {
         self.trailing.is_empty() && self.digit_zero.is_none() && !self.undo_last_sentence
+    }
+
+    /// Writes the settings of spoken changes, the hidden decisive words and the agreements,
+    /// when one is not its default.
+    fn encode_changes(&self, out: &mut Encoder) {
+        if self.changes_default() {
+            return;
+        }
+        out.list(&self.hidden_decisive.iter().cloned().collect::<Vec<_>>());
+        out.bool(self.agreements.is_some());
+        if let Some(agreements) = &self.agreements {
+            out.list(&agreements.iter().cloned().collect::<Vec<_>>());
+        }
+    }
+
+    /// True when the settings of spoken changes have their defaults.
+    fn changes_default(&self) -> bool {
+        self.hidden_decisive.is_empty() && self.agreements.is_none()
     }
 
     /// Every problem of the newer settings.
@@ -78,6 +118,18 @@ impl More {
         if length > WORD_LIST_MAX.default {
             let (what, max) = ("trailing commands", WORD_LIST_MAX.default);
             problems.push(SettingsProblem::TooMany { what, max });
+        }
+        let hidden = u64::try_from(self.hidden_decisive.len()).unwrap_or(u64::MAX);
+        let agreements = self.agreements.as_ref().map_or(0, BTreeSet::len);
+        let agreements = u64::try_from(agreements).unwrap_or(u64::MAX);
+        for (what, length) in [
+            ("hidden decisive words", hidden),
+            ("agreements", agreements),
+        ] {
+            if length > WORD_LIST_MAX.default {
+                let max = WORD_LIST_MAX.default;
+                problems.push(SettingsProblem::TooMany { what, max });
+            }
         }
         if self.digit_zero.is_some_and(|zero| !is_digit_zero(zero)) {
             let rule = "digit_zero is the zero of a run of decimal digits";
@@ -95,9 +147,11 @@ impl More {
         let extended = !self.is_default();
         let grammar = !self.given_grammar.is_empty();
         let near = near_heading.get() != 0;
+        let changes = if self.changes_default() { 0 } else { CHANGES };
         let flag = if extended { EXTENDED } else { 0 }
             | if grammar { GRAMMAR } else { 0 }
-            | if near { NEAR_HEADING } else { 0 };
+            | if near { NEAR_HEADING } else { 0 }
+            | changes;
         out.tag(u8::from(digits_are_decisive) | flag);
         if extended {
             out.list(&self.trailing.iter().copied().collect::<Vec<_>>());
@@ -111,6 +165,7 @@ impl More {
         if near {
             near_heading.encode(out);
         }
+        self.encode_changes(out);
     }
 
     /// Reads what `encode_with` wrote: `digits_are_decisive`, the newer settings, the grammar
@@ -118,7 +173,7 @@ impl More {
     pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More, Permille), DecodeError> {
         let at = input.position();
         let byte = input.tag()?;
-        if byte > (NEAR_HEADING | GRAMMAR | EXTENDED | 1) {
+        if byte > (CHANGES | NEAR_HEADING | GRAMMAR | EXTENDED | 1) {
             return Err(DecodeError::BadTag { at });
         }
         let digits_are_decisive = (byte & 1) == 1;
@@ -135,6 +190,18 @@ impl More {
             }
         }
         let near_heading = Self::near_heading(input, byte)?;
+        if byte & CHANGES != 0 {
+            more.hidden_decisive = input.ordered_list()?.into_iter().collect();
+            let agreements = if input.bool()? {
+                Some(input.ordered_list()?.into_iter().collect())
+            } else {
+                None
+            };
+            more.agreements = agreements;
+            if more.changes_default() {
+                return Err(DecodeError::NotCanonical { at });
+            }
+        }
         Ok((digits_are_decisive, more, near_heading))
     }
 
@@ -239,6 +306,24 @@ impl Language {
         self.more.undo_last_sentence
     }
 
+    /// True when the word is listed as a longer word that holds a decisive word.
+    #[must_use]
+    pub fn hides_decisive(&self, word: &str) -> bool {
+        self.more.hidden_decisive.contains(&normal_form(word))
+    }
+
+    /// True when the words are a phrase of agreement ("that's right"): the settings' own, or
+    /// the language's defaults.
+    #[must_use]
+    pub fn is_agreement(&self, words: &str) -> bool {
+        let form = agreement_form(words);
+        match &self.more.agreements {
+            Some(agreements) => agreements.contains(&form),
+            None if self.code == "en" => ENGLISH_AGREEMENTS.contains(&form.as_str()),
+            None => false,
+        }
+    }
+
     /// Text with its digits written in the script of `digit_zero`, when it is set.
     #[must_use]
     pub fn with_digits(&self, text: &str) -> String {
@@ -247,6 +332,12 @@ impl Language {
             None => text.to_owned(),
         }
     }
+}
+
+/// A phrase of agreement in the form it is compared in: in normal form, with a typographic
+/// apostrophe written as a plain one.
+fn agreement_form(phrase: &str) -> String {
+    normal_phrase(&phrase.replace('\u{2019}', "'"))
 }
 
 #[cfg(test)]
@@ -281,14 +372,40 @@ mod tests {
         assert_eq!(read, (true, set, Permille::default()));
     }
 
+    // covers: REQ-FIX-005, REQ-SAME-002
+    #[test]
+    fn settings_of_spoken_changes_read_back_behind_their_own_bit() {
+        let set = More {
+            hidden_decisive: ["rightward".to_owned()].into_iter().collect(),
+            agreements: Some(["that's right".to_owned()].into_iter().collect()),
+            ..More::default()
+        };
+        let written = bytes(&set, true);
+        assert_eq!(written[0], 17);
+        let read = More::decoded(&mut Decoder::new(&written)).unwrap();
+        assert_eq!(read, (true, set, Permille::default()));
+        let both = More {
+            undo_last_sentence: true,
+            agreements: Some(std::collections::BTreeSet::new()),
+            ..More::default()
+        };
+        let written = bytes(&both, false);
+        assert_eq!(written[0], 18);
+        let read = More::decoded(&mut Decoder::new(&written)).unwrap();
+        assert_eq!(read, (false, both, Permille::default()));
+    }
+
     // covers: REQ-SAME-002
     #[test]
     fn a_flag_without_new_values_or_an_unknown_byte_is_refused() {
         let empty = [2, 0, 0, 0];
         let read = More::decoded(&mut Decoder::new(&empty));
         assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
-        let read = More::decoded(&mut Decoder::new(&[16]));
+        let read = More::decoded(&mut Decoder::new(&[32]));
         assert_eq!(read, Err(DecodeError::BadTag { at: 0 }));
+        let no_change_settings = [16, 0, 0];
+        let read = More::decoded(&mut Decoder::new(&no_change_settings));
+        assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
         let bad_zero = [2, 0, 1, 0x80, 0x80, 0xC4, 0x00, 0];
         assert!(More::decoded(&mut Decoder::new(&bad_zero)).is_err());
     }

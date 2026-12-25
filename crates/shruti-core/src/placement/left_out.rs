@@ -64,7 +64,7 @@ impl Board {
         let doubtful = self
             .sources
             .get(span.source)
-            .is_some_and(|source| source.doubtful);
+            .is_some_and(crate::placement::sources::SourceText::to_confirm);
         let certainty = if doubtful || !disputes.is_empty() {
             Certainty::ToConfirm
         } else {

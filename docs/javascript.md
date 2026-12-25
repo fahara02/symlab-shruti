@@ -204,6 +204,7 @@ the field, for "go to <name>".
 | `undo` | `part?` | Takes a phrase out; left out or `null`: the last one. |
 | `answer` | `question`, `reply` | The person's reply to a question. |
 | `edited` | `items` (item ids) | The person changed these items: they are the person's now. |
+| `lateText` | `part`, `text` | The text of a part that ended not heard or missing, come later (heard again, or typed for it). A spoken change waiting on the part is carried out on it. Once per part; refused for any other part. |
 | `stop` | `nextPart` | The dictation ends once parts before `nextPart` are done. |
 | `tick` | | Time passed; send one at `step.nextDeadline`. |
 | `result` | `wish`, `answer` | The answer to a wish. |
@@ -301,6 +302,8 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `leftNotPlaced` | `why`: a placement fault |
 | `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`, `"nextField"`, `"previousField"`, `"stopDictation"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`). On `"stopDictation"` the host stops the dictation. Text commands (`"newLine"`, `"newParagraph"`, `"fullStop"`) make no event: their words are placed and the item's `forms` show the mark |
 | `corrected` | `target`, `with` (spans): the heard words `with`, said in the command's phrase, stand in for the words `target`, which are replaced |
+| `notCarriedOut` | `change`: `{ part, command, reason, waitsFor }`, a spoken change not carried out; its phrase stays as words. `reason.kind` is `"targetUnknown"` (`missingPart`: it waits on that part not heard), `"noTarget"`, `"severalTargets"`, `"alreadyThatValue"`, `"hiddenInLongerWord"` (`word`), `"belongsToPerson"` (`item`, `null` for typed text) or `"waitsOnQuestion"` (`question`); `waitsFor` is the part it waits on, or `null` |
+| `lateText` | `part`, `text`: the text of a part not heard came later; its words are the part's phrase now |
 | `placeAsked` | the host asked for a new placement (`placeAgain`) |
 | `fieldAdded` | `field`: `{ id, fields, holdsAlone, words, names }`, every key written: the field added at the end of the layout (`addField`) |
 | `finished` | `phrases`, `revision` |
@@ -332,7 +335,7 @@ from them, so they are what was given to `Dictation.start`.
 
 ```ts
 { items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
-  spokenOrder: number[] }
+  spokenOrder: number[], changesNotMade: UnmadeChange[], changedReadings: [{ source, now, was }] }
 ```
 
 - `items`: every item, by id.
@@ -347,6 +350,12 @@ from them, so they are what was given to `Dictation.start`.
 - `leftOut`: the "not placed" items the core makes for every run of words that no item or question holds, with ids
   from the next free one: what a placement would leave out. They are not on the board until a placement is taken.
 - `focus`: the person's cursor.
+- `changesNotMade`: the spoken changes not carried out, by part, `{ part, command, reason, waitsFor }` as in the
+  `notCarriedOut` event. Tell the person why ("no, right" was not carried out: part 1 was not heard); their words stay
+  and may be placed. A change waiting on a part not heard (`waitsFor`) is carried out when a `lateText` command gives
+  that part's text, and leaves the list; so does a change whose phrase is undone.
+- `changedReadings`: what each carried-out spoken change of a decisive word reads now and read before. Show both,
+  "right (was left)": the items holding the new words are shown to confirm.
 
 `board()` writes the whole board each time: about 0.7 KB per phrase. A page that reads it at every step pays for the
 whole dictation at every step. To pay only for what changed, keep the board with `boardChanges`.
@@ -418,8 +427,9 @@ giving one line per item. Kinds: `started` (`language`), `rebuilt`, `heard` (`pa
 `doubt`), `notHeard` (`part`, `reason`), `discarded`, `missing` (`first`, `last`), `languageSet`, `focusSet`,
 `paused`, `unpaused`, `placed` (`item`, `place`, `text`, `certainty`, `new`), `removed` (`item`), `undone`, `edited`,
 `asked` (`question`, `questionKind`, `part`, `options`, `recommended`), `answered` (`question`, `reply`), `spoken`,
-`corrected` (`target`, `replaced`, `with`: both texts), `leftNotPlaced`, `stopping`, `finished`, `placeAsked`,
-`fieldAdded` (`field`: its id). It holds the words:
+`corrected` (`target`, `replaced`, `with`: both texts), `notCarriedOut` (`part`, `command`, `reason`), `lateText`
+(`part`, `text`), `leftNotPlaced`, `stopping`, `finished`, `placeAsked`, `fieldAdded` (`field`: its id). It holds the
+words:
 it is the host's record.
 
 ## A whole dictation

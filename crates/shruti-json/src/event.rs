@@ -4,8 +4,9 @@
 
 use serde_json::{Value, json};
 use shruti_core::{
-    Change, Doubt, Event, EventKind, Gap, Item, ItemId, Missing, NotHeard, NotHeardReason, Owner,
-    Phrase, Placement, Question, QuestionKind, Stretch, VoiceCommand,
+    Change, Doubt, Event, EventKind, Gap, Item, ItemId, Missing, NotCarriedOut, NotHeard,
+    NotHeardReason, Owner, Phrase, Placement, Question, QuestionKind, Stretch, UnmadeChange,
+    VoiceCommand,
 };
 
 use crate::settings::{field_json, settings_json};
@@ -60,11 +61,54 @@ fn kind_json(kind: &EventKind) -> Value {
         EventKind::Corrected { target, with } => json!({
             "kind": "corrected", "target": span_json(target), "with": span_json(with),
         }),
+        EventKind::NotCarriedOut(change) => with("notCarriedOut", "change", unmade_json(change)),
+        EventKind::LateText { part, text } => late_text_json(*part, text),
         EventKind::Finished { phrases, revision } => {
             json!({ "kind": "finished", "phrases": phrases, "revision": revision.0 })
         }
         EventKind::PlaceAsked => json!({ "kind": "placeAsked" }),
         EventKind::FieldAdded(field) => with("fieldAdded", "field", field_json(field)),
+    }
+}
+
+/// `{ kind: "lateText", part, text }`.
+fn late_text_json(part: shruti_core::PartNo, text: &shruti_core::Spoken) -> Value {
+    json!({ "kind": "lateText", "part": part.0, "text": text.as_str() })
+}
+
+/// `{ part, command, reason, waitsFor }`: a spoken change not carried out; `waitsFor` is the part
+/// not heard it waits on, or `null`.
+#[must_use]
+pub fn unmade_json(change: &UnmadeChange) -> Value {
+    json!({
+        "part": change.part.0,
+        "command": voice_command_json(change.command),
+        "reason": not_carried_out_json(&change.reason),
+        "waitsFor": change.reason.waits_for().map(|part| part.0),
+    })
+}
+
+/// `{ kind, … }`: `targetUnknown` with `missingPart`, `noTarget`, `severalTargets`,
+/// `alreadyThatValue`, `hiddenInLongerWord` with `word`, `belongsToPerson` with `item` (or
+/// `null` for typed text), `waitsOnQuestion` with `question`.
+#[must_use]
+pub fn not_carried_out_json(reason: &NotCarriedOut) -> Value {
+    match reason {
+        NotCarriedOut::TargetUnknown { missing_part } => {
+            json!({ "kind": "targetUnknown", "missingPart": missing_part.0 })
+        }
+        NotCarriedOut::NoTarget => json!({ "kind": "noTarget" }),
+        NotCarriedOut::SeveralTargets => json!({ "kind": "severalTargets" }),
+        NotCarriedOut::AlreadyThatValue => json!({ "kind": "alreadyThatValue" }),
+        NotCarriedOut::HiddenInLongerWord { word } => {
+            json!({ "kind": "hiddenInLongerWord", "word": word.as_str() })
+        }
+        NotCarriedOut::BelongsToPerson { item } => {
+            json!({ "kind": "belongsToPerson", "item": item.map(|item| item.0) })
+        }
+        NotCarriedOut::WaitsOnQuestion { question } => {
+            json!({ "kind": "waitsOnQuestion", "question": question.0 })
+        }
     }
 }
 

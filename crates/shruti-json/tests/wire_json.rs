@@ -246,6 +246,10 @@ fn commands() -> Vec<Command> {
         Command::Edited {
             items: vec![ItemId(1), ItemId(2)],
         },
+        Command::LateText {
+            part: PartNo(3),
+            text: Spoken::new("the late words".to_owned()),
+        },
         Command::Stop {
             next_part: PartNo(4),
         },

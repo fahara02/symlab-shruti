@@ -56,16 +56,7 @@ fn happened_json(what: &Happened) -> Value {
 /// The entries that carry heard or placed text; `None` for the others.
 fn text_json(what: &Happened) -> Option<Value> {
     match what {
-        Happened::Heard {
-            part,
-            language,
-            recogniser,
-            text,
-            doubt,
-        } => Some(json!({
-            "kind": "heard", "part": part.0, "language": language, "recogniser": recogniser.0,
-            "text": text.as_str(), "doubt": doubt_json(*doubt),
-        })),
+        Happened::Heard { .. } => heard_json(what),
         Happened::Placed {
             item,
             place,
@@ -77,7 +68,9 @@ fn text_json(what: &Happened) -> Option<Value> {
             "certainty": certainty_json(*certainty), "new": new,
         })),
         Happened::Asked { .. } => asked_json(what),
-        Happened::Corrected { .. } => corrected_json(what),
+        Happened::Corrected { .. } | Happened::LateText { .. } | Happened::NotCarriedOut { .. } => {
+            change_json(what)
+        }
         Happened::Started { .. } | Happened::Rebuilt { .. } | Happened::NotHeard { .. } => None,
         Happened::Discarded { .. } | Happened::Missing { .. } | Happened::LanguageSet { .. } => {
             None
@@ -89,6 +82,47 @@ fn text_json(what: &Happened) -> Option<Value> {
         }
         Happened::Finished { .. } | Happened::PlaceAsked | Happened::FieldAdded { .. } => None,
     }
+}
+
+/// A heard phrase; `None` for any other entry.
+fn heard_json(what: &Happened) -> Option<Value> {
+    let Happened::Heard {
+        part,
+        language,
+        recogniser,
+        text,
+        doubt,
+    } = what
+    else {
+        return None;
+    };
+    Some(json!({
+        "kind": "heard", "part": part.0, "language": language, "recogniser": recogniser.0,
+        "text": text.as_str(), "doubt": doubt_json(*doubt),
+    }))
+}
+
+/// A spoken correction, the late text of a part not heard, or a spoken change not carried out
+/// with why; `None` for any other entry.
+fn change_json(what: &Happened) -> Option<Value> {
+    if let Some(corrected) = corrected_json(what) {
+        return Some(corrected);
+    }
+    if let Happened::LateText { part, text } = what {
+        return Some(json!({ "kind": "lateText", "part": part.0, "text": text.as_str() }));
+    }
+    let Happened::NotCarriedOut {
+        part,
+        command,
+        reason,
+    } = what
+    else {
+        return None;
+    };
+    Some(json!({
+        "kind": "notCarriedOut", "part": part.0, "command": voice_command_json(*command),
+        "reason": crate::event::not_carried_out_json(reason),
+    }))
 }
 
 /// A spoken correction with both texts; `None` for any other entry.
@@ -165,6 +199,7 @@ fn plain_json(what: &Happened) -> Option<Value> {
             return None;
         }
         Happened::Stopping { .. } | Happened::Finished { .. } => return None,
+        Happened::LateText { .. } | Happened::NotCarriedOut { .. } => return None,
     })
 }
 
@@ -202,6 +237,7 @@ fn person_json(what: &Happened) -> Option<Value> {
         Happened::Corrected { .. } | Happened::PlaceAsked | Happened::FieldAdded { .. } => {
             return None;
         }
+        Happened::LateText { .. } | Happened::NotCarriedOut { .. } => return None,
     })
 }
 

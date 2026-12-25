@@ -62,6 +62,36 @@ All notable changes to Symlab Shruti are documented here. The format follows
   proto `PlaceAsked`, `FieldAdded`, `IGNORED_KIND_PLACEMENT_OFF` and `REFUSED_KIND_BAD_FIELD`. The journal's version
   stays: new tags only, so every journal written before still reads. The hub (`shruti-serve`) does not take the two
   commands from clients yet.
+- Spoken changes that are not carried out say why and keep their words: a `NotCarriedOut` event (tag 30) with an
+  `UnmadeChange { part, command, reason }`, the reason one of the closed enum `NotCarriedOut`. The board lists them in
+  `Board::unmade` (JSON board `changesNotMade`, `{ part, command, reason, waitsFor }`) until their phrase is undone;
+  the history has a `NotCarriedOut` entry. New event tags are added after the old ones, so journals of earlier versions
+  read as before and the encoding version stays 5.
+- A spoken change never reaches past a part that ended not heard or missing: "scratch that", "no, <word>" and
+  "change <a> to <b>" after one come back as `TargetUnknown { missing_part }` and wait, their words kept. 0.1.0 changed
+  the phrase before the part not heard.
+- A spoken change that cannot be carried out for certain says why, with a test for each in English and Bangla: no
+  target, several targets ("Left window and right door." / "No, right."), the same value already ("Right window." /
+  "No, right."), a decisive word hidden in a longer one. `LanguageDraft::hidden_decisive` (JSON `hiddenDecisive`,
+  default none) lists those longer words ("left-to-right", "rightward", "ডানদিকটা", "বামপাশে"; the tested lists are
+  in the guide). `LanguageDraft::agreements` (JSON `agreements`) lists phrases of agreement, by default for English
+  "that's right", "that is right" and "correct": "No, that's right." is never a change. Both are written behind a new
+  bit of the language's `digits_are_decisive` byte only when set, so earlier journals and digests stay the same.
+- Every carried-out spoken change of a decisive word is marked to confirm with both readings: the amendment keeps
+  what it replaced (`SourceText::was`), `Board::changed_readings()` lists `ChangedReading { source, now, was }` (JSON
+  board `changedReadings`), so a page shows "Crack in the right window." with "right (was left)", and the items holding
+  the new words are `ToConfirm`, listed in `readiness().to_confirm`.
+- A spoken change that means the person's words comes back as `BelongsToPerson { item }` (the person's item, or
+  `None` for text they typed in answer), and one that means words a question waits on as `WaitsOnQuestion`; only that
+  change is refused, its words stay, everything else stays accepted. A change no longer skips the person's words for
+  an older occurrence, and a correction of text the person typed no longer breaks the dictation. Placements stay
+  atomic (guarantee 4): a placement that claims a word of an edited item is still refused as a whole, as in 0.1.0;
+  the refusal of one claim only applies to spoken changes, because dropping items from a placement would take a
+  placement the placer never proposed.
+- `Command::LateText { part, text }` (JSON `{ kind: "lateText", part, text }`) gives the text of a part that ended not
+  heard or missing: a `LateText` event (tag 31) makes it the part's phrase, the part leaves `readiness().not_heard`, and
+  a change waiting on it is carried out on that part, in the same step and journalled. The server does not take it
+  from clients yet (`shruti-serve` answers that it is not for clients); the gRPC events carry both new kinds.
 
 - `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
   `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
@@ -112,6 +142,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
   typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
+- "no, <word>" replaces the decisive word of the phrase before only when it has exactly one: "The left door is not
+  open." / "No, right." no longer replaces "not" (0.1.0 took the last decisive word) but says `SeveralTargets`.
+  "change <a> to <b>" changes the words only when the newest phrase holding them holds them once.
+
 - The room for sound is a bound, not a reservation (REQ-PERF-004). A dictation used to set aside all of
   `kept_sound_ms_max` when it started (19.2 MB for 600 s). The room is now made as sound comes, by doubling, never past
   the bound, and blocks given back are reused first. A frame allocates only when the room grows (REQ-BOUND-004 says so

@@ -1,14 +1,18 @@
-//! The board as JSON: `{ items, questions, reading, leftOut, focus, spokenOrder }`. `items` are
+//! The board as JSON: `{ items, questions, reading, leftOut, focus, spokenOrder,
+//! changesNotMade }`. `items` are
 //! by id; `spokenOrder` holds their ids in spoken order, by their first word
 //! (`Board::items_in_spoken_order`), the order to show a field's items in. `reading` is every live
 //! word in spoken order, answers standing where the words they replaced stood, each word with
 //! its source and position, so that a placer can answer a `place` wish with spans of them.
 //! `leftOut` holds the "not placed" items the core would make for words nothing holds.
+//! `changesNotMade` holds the spoken changes not carried out, whose words stay, each with why;
+//! one waiting on a part not heard names it in `waitsFor`. `changedReadings` holds what each
+//! carried-out spoken change of a decisive word reads now and read before, to confirm.
 
 use serde_json::{Value, json};
 use shruti_core::{Board, BoardSince, Focus, Source, WordKey};
 
-use crate::event::{item_json, question_json};
+use crate::event::{item_json, question_json, unmade_json};
 use crate::shapes::{focus_json, source_json};
 
 /// The board of a dictation and the person's cursor.
@@ -28,7 +32,21 @@ pub fn board_json(board: &Board, focus: &Focus) -> Value {
         "leftOut": left_out.iter().map(item_json).collect::<Vec<Value>>(),
         "focus": focus_json(focus),
         "spokenOrder": order.collect::<Vec<u64>>(),
+        "changesNotMade": board.unmade.values().map(unmade_json).collect::<Vec<Value>>(),
+        "changedReadings": changed_readings_json(board),
     })
+}
+
+/// `[{ source, now, was }]`: the readings spoken changes of decisive words made, to confirm.
+fn changed_readings_json(board: &Board) -> Value {
+    let readings = board.changed_readings().into_iter().map(|reading| {
+        json!({
+            "source": source_json(reading.source),
+            "now": reading.now.as_str(),
+            "was": reading.was.as_str(),
+        })
+    });
+    Value::Array(readings.collect())
 }
 
 /// The board's JSON as text: the same bytes as `board_json(..).to_string()`, written straight
@@ -37,7 +55,11 @@ pub fn board_json(board: &Board, focus: &Focus) -> Value {
 #[must_use]
 pub fn board_json_text(board: &Board, focus: &Focus) -> String {
     let mut out = String::with_capacity(64_usize.saturating_mul(board.items.len().max(16)));
-    out.push_str("{\"focus\":");
+    out.push_str("{\"changedReadings\":");
+    out.push_str(&changed_readings_json(board).to_string());
+    out.push_str(",\"changesNotMade\":");
+    push_values(&mut out, board.unmade.values().map(unmade_json));
+    out.push_str(",\"focus\":");
     out.push_str(&focus_json(focus).to_string());
     out.push_str(",\"items\":");
     push_values(&mut out, board.items.iter().map(item_json));
