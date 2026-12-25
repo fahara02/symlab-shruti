@@ -26,6 +26,16 @@ Two more tasks:
 The simulator runs 2000 seeded dictations by default. `SHRUTI_SEEDS=100000` runs more; `SHRUTI_SEED=1234` runs one
 seed alone, and `SHRUTI_TRACE=1` prints its commands.
 
+The wire formats are pinned by golden files: the journal's bytes (`crates/shruti-core/tests/wire_journal.rs`), the JSON
+shapes (`crates/shruti-json/tests/wire_json.rs`) and the worker protocol (`crates/shruti-native/tests/wire_golden.rs`).
+A change that moves one fails them; when it is on purpose, run the test with `SHRUTI_BLESS=1` to write the new files
+and say so in `CHANGELOG.md`. The journals written by 0.1.0 are never blessed: they must keep reading.
+
+Every decoder and parser of outside bytes has a fuzz target in `fuzz/` (nightly and cargo-fuzz; see
+[fuzz/README.md](fuzz/README.md)). `cargo deny check` and `cargo semver-checks` run in CI
+(`.github/workflows/supply-chain.yml`), as does a build with the oldest Rust each crate promises: 1.85, and 1.88
+for `shruti-native` and the crates that use it.
+
 ## Contents
 
 1. [The code standard](#the-code-standard)
