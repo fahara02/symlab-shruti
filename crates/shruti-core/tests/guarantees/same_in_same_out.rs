@@ -343,7 +343,7 @@ fn seeded_clients_rebuild_the_same_state_after_every_step() {
 /// must come out the same on every system; a change of the encoding or of the core's decisions
 /// changes them, and then they are computed again on purpose (and `ENCODING_VERSION` considered).
 const GOLDEN: [u64; 21] = [
-    0x1a12_a9e4_3e4c_16aa,
+    0xd2a5_ce4c_50bb_bc73,
     0x775a_f66e_1b39_eb78,
     0x51a4_bcc2_c8ac_ccdf,
     0xff89_a63e_c269_cb8f,
@@ -356,7 +356,7 @@ const GOLDEN: [u64; 21] = [
     0xdeae_0781_edf5_fed3,
     0x5c75_23d8_9bbd_1100,
     0xa940_c458_01df_014c,
-    0xf4aa_0691_3ff9_5979,
+    0x8b1c_a5f1_cc13_bf11,
     0xc830_199e_8fa0_3ca8,
     0xea65_6ec9_a10b_3be5,
     0x0fc3_ed28_d54c_49bf,

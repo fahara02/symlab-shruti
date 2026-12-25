@@ -307,8 +307,8 @@ fn last_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, Dec
             target: Span::decode(input)?,
             with: Span::decode(input)?,
         },
-        21 => EventKind::NotCarriedOut(UnmadeChange::decode(input)?),
-        22 => EventKind::LateText {
+        30 => EventKind::NotCarriedOut(UnmadeChange::decode(input)?),
+        31 => EventKind::LateText {
             part: PartNo::decode(input)?,
             text: Spoken::decode(input)?,
         },
@@ -369,8 +369,8 @@ impl EventKind {
             EventKind::LeftNotPlaced { .. } => 18,
             EventKind::Spoken { .. } => 19,
             EventKind::Corrected { .. } => 20,
-            EventKind::NotCarriedOut(_) => 21,
-            EventKind::LateText { .. } => 22,
+            EventKind::NotCarriedOut(_) => 30,
+            EventKind::LateText { .. } => 31,
         }
     }
 }

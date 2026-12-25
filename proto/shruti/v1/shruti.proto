@@ -494,8 +494,8 @@ message Event {
     LeftNotPlaced left_not_placed = 20;
     Spoken spoken = 21;
     Corrected corrected = 22;
-    NotCarriedOut not_carried_out = 23;
-    LateText late_text = 24;
+    NotCarriedOut not_carried_out = 30;
+    LateText late_text = 31;
   }
 }
 
