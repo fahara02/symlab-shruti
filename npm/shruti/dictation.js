@@ -80,6 +80,7 @@ export class BoardView {
   #questions = [];
   #leftOut = [];
   #focus = null;
+  #spokenOrder = [];
   /** The last event the view has seen; 0 before the first update. */
   seq = 0;
 
@@ -100,6 +101,7 @@ export class BoardView {
     this.#questions = changes.questions;
     this.#leftOut = changes.leftOut;
     this.#focus = changes.focus;
+    this.#spokenOrder = changes.spokenOrder ?? [];
     this.seq = changes.seq;
     return true;
   }
@@ -115,6 +117,7 @@ export class BoardView {
       reading: parts.flatMap(([, words]) => words),
       leftOut: this.#leftOut,
       focus: this.#focus,
+      spokenOrder: this.#spokenOrder,
     };
   }
 }

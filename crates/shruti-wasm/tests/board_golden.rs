@@ -18,8 +18,10 @@ mod driver;
 
 use shruti_core::fnv1a;
 
-/// The digest of every board JSON of the script, joined by newlines, as 0.1.0 gave it.
-const GOLDEN: u64 = 0x5eb7_9704_9286_c37e;
+/// The digest of every board JSON of the script, joined by newlines. Pinned first as 0.1.0
+/// gave it (the fast writer changed no byte); pinned again for 1.0.0-rc.1, whose board adds
+/// `spokenOrder` and each question's `text`, keys only added.
+const GOLDEN: u64 = 0xa004_a71a_b534_ae50;
 
 // covers: REQ-PERF-001
 #[test]

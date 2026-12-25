@@ -47,7 +47,7 @@ impl View {
             let words = phrase["words"].as_array().unwrap().clone();
             self.reading.insert(phrase["part"].as_u64().unwrap(), words);
         }
-        for key in ["questions", "leftOut", "focus"] {
+        for key in ["questions", "leftOut", "focus", "spokenOrder"] {
             self.rest.insert(key.to_owned(), changes[key].clone());
         }
         self.seq = changes["seq"].as_u64().unwrap();
@@ -60,6 +60,7 @@ impl View {
             "reading": self.reading.values().flatten().cloned().collect::<Vec<Value>>(),
             "leftOut": self.rest["leftOut"],
             "focus": self.rest["focus"],
+            "spokenOrder": self.rest["spokenOrder"],
         })
     }
 }

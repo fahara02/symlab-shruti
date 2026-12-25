@@ -628,6 +628,8 @@ export type BoardChanges =
       /** Whole, as in `Board`. */
       leftOut: Item[];
       focus: Focus;
+      /** Whole, as in `Board`: the ids of `items` in spoken order. */
+      spokenOrder: number[];
     }
   /** The event asked about is not one of the dictation's yet: read the whole board. */
   | { kind: "readWhole"; seq: number };

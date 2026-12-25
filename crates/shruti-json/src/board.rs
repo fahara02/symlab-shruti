@@ -48,12 +48,7 @@ pub fn board_json_text(board: &Board, focus: &Focus) -> String {
     out.push_str(",\"reading\":");
     push_words(&mut out, board, &board.reading());
     out.push_str(",\"spokenOrder\":");
-    let order: Vec<u64> = board
-        .items_in_spoken_order()
-        .into_iter()
-        .map(|item| item.id.0)
-        .collect();
-    out.push_str(&Value::from(order).to_string());
+    out.push_str(&spoken_order(board).to_string());
     out.push('}');
     out
 }
@@ -93,8 +88,20 @@ pub fn board_changes_json_text(changes: &BoardSince, board: &Board, focus: &Focu
     out.push_str(&changes.seq.0.to_string());
     out.push_str(",\"since\":");
     out.push_str(&changes.since.0.to_string());
+    out.push_str(",\"spokenOrder\":");
+    out.push_str(&spoken_order(board).to_string());
     out.push('}');
     out
+}
+
+/// The ids of the items in spoken order, as JSON.
+fn spoken_order(board: &Board) -> Value {
+    let order: Vec<u64> = board
+        .items_in_spoken_order()
+        .into_iter()
+        .map(|item| item.id.0)
+        .collect();
+    Value::from(order)
 }
 
 /// A JSON array of values.
@@ -173,6 +180,10 @@ pub fn board_changes_json(changes: &BoardSince, board: &Board, focus: &Focus) ->
         .map(|(part, words)| json!({ "part": part.0, "words": words_json(board, words.clone()) }));
     let questions = board.questions.values().map(question_json);
     let left_out = board.left_out_items();
+    let order = board
+        .items_in_spoken_order()
+        .into_iter()
+        .map(|item| item.id.0);
     json!({
         "kind": "changes",
         "since": changes.since.0,
@@ -183,6 +194,7 @@ pub fn board_changes_json(changes: &BoardSince, board: &Board, focus: &Focus) ->
         "questions": questions.collect::<Vec<Value>>(),
         "leftOut": left_out.iter().map(item_json).collect::<Vec<Value>>(),
         "focus": focus_json(focus),
+        "spokenOrder": order.collect::<Vec<u64>>(),
     })
 }
 
