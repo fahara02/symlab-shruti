@@ -240,6 +240,7 @@ the field, for &quot;go to &lt;name&gt;&quot;.</p>
 <tr><td><code>undo</code></td><td><code>part?</code></td><td>Takes a phrase out; left out or <code>null</code>: the last one.</td></tr>
 <tr><td><code>answer</code></td><td><code>question</code>, <code>reply</code></td><td>The person's reply to a question.</td></tr>
 <tr><td><code>edited</code></td><td><code>items</code> (item ids)</td><td>The person changed these items: they are the person's now.</td></tr>
+<tr><td><code>lateText</code></td><td><code>part</code>, <code>text</code></td><td>The text of a part that ended not heard or missing, come later (heard again, or typed for it). A spoken change waiting on the part is carried out on it. Once per part; refused for any other part.</td></tr>
 <tr><td><code>stop</code></td><td><code>nextPart</code></td><td>The dictation ends once parts before <code>nextPart</code> are done.</td></tr>
 <tr><td><code>tick</code></td><td></td><td>Time passed; send one at <code>step.nextDeadline</code>.</td></tr>
 <tr><td><code>result</code></td><td><code>wish</code>, <code>answer</code></td><td>The answer to a wish.</td></tr>
@@ -332,6 +333,8 @@ it is a 64-bit number and so comes as decimal text, the one number that is not a
 <tr><td><code>leftNotPlaced</code></td><td><code>why</code>: a placement fault</td></tr>
 <tr><td><code>spoken</code></td><td><code>part</code>, <code>command</code>: a phrase was a spoken command (<code>&quot;undoLast&quot;</code>, <code>&quot;correctLast&quot;</code>, <code>&quot;change&quot;</code>, <code>&quot;nextRow&quot;</code>, <code>&quot;goTo&quot;</code>, <code>&quot;nextField&quot;</code>, <code>&quot;previousField&quot;</code>, <code>&quot;stopDictation&quot;</code>); what it does follows in the same step, and the command's own phrase is taken out (<code>undone</code>). On <code>&quot;stopDictation&quot;</code> the host stops the dictation. Text commands (<code>&quot;newLine&quot;</code>, <code>&quot;newParagraph&quot;</code>, <code>&quot;fullStop&quot;</code>) make no event: their words are placed and the item's <code>forms</code> show the mark</td></tr>
 <tr><td><code>corrected</code></td><td><code>target</code>, <code>with</code> (spans): the heard words <code>with</code>, said in the command's phrase, stand in for the words <code>target</code>, which are replaced</td></tr>
+<tr><td><code>notCarriedOut</code></td><td><code>change</code>: <code>{ part, command, reason, waitsFor }</code>, a spoken change not carried out; its phrase stays as words. <code>reason.kind</code> is <code>&quot;targetUnknown&quot;</code> (<code>missingPart</code>: it waits on that part not heard), <code>&quot;noTarget&quot;</code>, <code>&quot;severalTargets&quot;</code>, <code>&quot;alreadyThatValue&quot;</code>, <code>&quot;hiddenInLongerWord&quot;</code> (<code>word</code>), <code>&quot;belongsToPerson&quot;</code> (<code>item</code>, <code>null</code> for typed text) or <code>&quot;waitsOnQuestion&quot;</code> (<code>question</code>); <code>waitsFor</code> is the part it waits on, or <code>null</code></td></tr>
+<tr><td><code>lateText</code></td><td><code>part</code>, <code>text</code>: the text of a part not heard came later; its words are the part's phrase now</td></tr>
 <tr><td><code>placeAsked</code></td><td>the host asked for a new placement (<code>placeAgain</code>)</td></tr>
 <tr><td><code>fieldAdded</code></td><td><code>field</code>: <code>{ id, fields, holdsAlone, words, names }</code>, every key written: the field added at the end of the layout (<code>addField</code>)</td></tr>
 <tr><td><code>finished</code></td><td><code>phrases</code>, <code>revision</code></td></tr>
@@ -362,7 +365,7 @@ and send the reply as for any other.</li>
 from them, so they are what was given to <code>Dictation.start</code>.</p>
 <h2 id="the-board"><a class="anchor" href="#the-board">The board</a></h2>
 <pre><code class="language-ts">{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
-  spokenOrder: number[] }</code></pre>
+  spokenOrder: number[], changesNotMade: UnmadeChange[], changedReadings: [{ source, now, was }] }</code></pre>
 <ul>
 <li><code>items</code>: every item, by id.</li>
 <li><code>spokenOrder</code>: the ids of <code>items</code> in spoken order, by the first word of each. Show the items of a field in this
@@ -376,6 +379,12 @@ where they follow each other.</li>
 <li><code>leftOut</code>: the &quot;not placed&quot; items the core makes for every run of words that no item or question holds, with ids
 from the next free one: what a placement would leave out. They are not on the board until a placement is taken.</li>
 <li><code>focus</code>: the person's cursor.</li>
+<li><code>changesNotMade</code>: the spoken changes not carried out, by part, <code>{ part, command, reason, waitsFor }</code> as in the
+<code>notCarriedOut</code> event. Tell the person why (&quot;no, right&quot; was not carried out: part 1 was not heard); their words stay
+and may be placed. A change waiting on a part not heard (<code>waitsFor</code>) is carried out when a <code>lateText</code> command gives
+that part's text, and leaves the list; so does a change whose phrase is undone.</li>
+<li><code>changedReadings</code>: what each carried-out spoken change of a decisive word reads now and read before. Show both,
+&quot;right (was left)&quot;: the items holding the new words are shown to confirm.</li>
 </ul>
 <p><code>board()</code> writes the whole board each time: about 0.7 KB per phrase. A page that reads it at every step pays for the
 whole dictation at every step. To pay only for what changed, keep the board with <code>boardChanges</code>.</p>
@@ -428,8 +437,9 @@ giving one line per item. Kinds: <code>started</code> (<code>language</code>), <
 <code>doubt</code>), <code>notHeard</code> (<code>part</code>, <code>reason</code>), <code>discarded</code>, <code>missing</code> (<code>first</code>, <code>last</code>), <code>languageSet</code>, <code>focusSet</code>,
 <code>paused</code>, <code>unpaused</code>, <code>placed</code> (<code>item</code>, <code>place</code>, <code>text</code>, <code>certainty</code>, <code>new</code>), <code>removed</code> (<code>item</code>), <code>undone</code>, <code>edited</code>,
 <code>asked</code> (<code>question</code>, <code>questionKind</code>, <code>part</code>, <code>options</code>, <code>recommended</code>), <code>answered</code> (<code>question</code>, <code>reply</code>), <code>spoken</code>,
-<code>corrected</code> (<code>target</code>, <code>replaced</code>, <code>with</code>: both texts), <code>leftNotPlaced</code>, <code>stopping</code>, <code>finished</code>, <code>placeAsked</code>,
-<code>fieldAdded</code> (<code>field</code>: its id). It holds the words:
+<code>corrected</code> (<code>target</code>, <code>replaced</code>, <code>with</code>: both texts), <code>notCarriedOut</code> (<code>part</code>, <code>command</code>, <code>reason</code>), <code>lateText</code>
+(<code>part</code>, <code>text</code>), <code>leftNotPlaced</code>, <code>stopping</code>, <code>finished</code>, <code>placeAsked</code>, <code>fieldAdded</code> (<code>field</code>: its id). It holds the
+words:
 it is the host's record.</p>
 <h2 id="a-whole-dictation"><a class="anchor" href="#a-whole-dictation">A whole dictation</a></h2>
 <pre><code class="language-js">import { Dictation } from &quot;@fhr-den/symlab-shruti&quot;;

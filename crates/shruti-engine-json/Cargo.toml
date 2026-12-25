@@ -9,11 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
 # The JSON forms, shared with the server.
-shruti-json = { path = "../shruti-json", version = "1.0.0-rc.1" }
+shruti-json = { path = "../shruti-json", version = "1.0.0-rc.2" }
 # The rule placer, so that a place wish is answered with the same rules as the crate.
-shruti-place = { path = "../shruti-place", version = "1.0.0-rc.1" }
+shruti-place = { path = "../shruti-place", version = "1.0.0-rc.2" }
 # JSON values in and out; written by hand per type, no derives on the core's types.
 serde_json = "=1.0.157"
 

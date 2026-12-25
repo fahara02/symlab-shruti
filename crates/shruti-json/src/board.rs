@@ -85,7 +85,11 @@ pub fn board_changes_json_text(changes: &BoardSince, board: &Board, focus: &Focu
         BoardSince::Changes(changes) => changes,
     };
     let mut out = String::new();
-    out.push_str("{\"focus\":");
+    out.push_str("{\"changedReadings\":");
+    out.push_str(&changed_readings_json(board).to_string());
+    out.push_str(",\"changesNotMade\":");
+    push_values(&mut out, board.unmade.values().map(unmade_json));
+    out.push_str(",\"focus\":");
     out.push_str(&focus_json(focus).to_string());
     out.push_str(",\"items\":");
     push_values(&mut out, changes.items.iter().map(item_json));
@@ -207,6 +211,8 @@ pub fn board_changes_json(changes: &BoardSince, board: &Board, focus: &Focus) ->
         .into_iter()
         .map(|item| item.id.0);
     json!({
+        "changedReadings": changed_readings_json(board),
+        "changesNotMade": board.unmade.values().map(unmade_json).collect::<Vec<Value>>(),
         "kind": "changes",
         "since": changes.since.0,
         "seq": changes.seq.0,

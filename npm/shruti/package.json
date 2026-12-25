@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "The dictation state machine of Symlab Shruti as WebAssembly: JSON commands in, numbered events and wishes out. Not certified, not a medical device.",
   "license": "MIT",
   "repository": {

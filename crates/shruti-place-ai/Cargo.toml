@@ -17,9 +17,9 @@ anthropic = ["dep:ureq", "dep:rustls", "shruti-hear/http"]
 openai = ["dep:ureq", "dep:rustls", "shruti-hear/http"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
-shruti-place = { path = "../shruti-place", version = "1.0.0-rc.1" }
-shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.1" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
+shruti-place = { path = "../shruti-place", version = "1.0.0-rc.2" }
+shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.2" }
 serde_json = "=1.0.157"
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
 rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }

@@ -680,6 +680,10 @@ export type BoardChanges =
       focus: Focus;
       /** Whole, as in `Board`: the ids of `items` in spoken order. */
       spokenOrder: number[];
+      /** Whole, as in `Board`. */
+      changedReadings: { source: Source; now: string; was: string }[];
+      /** Whole, as in `Board`. */
+      changesNotMade: UnmadeChange[];
     }
   /** The event asked about is not one of the dictation's yet: read the whole board. */
   | { kind: "readWhole"; seq: number };

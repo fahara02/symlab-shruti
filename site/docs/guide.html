@@ -770,8 +770,8 @@ VoiceCommand::NextRow)]</code>. <strong>Patterns</strong> take heard words: a <c
 <tbody>
 <tr><td>&quot;scratch that&quot;</td><td>fixed, <code>UndoLast</code></td><td>The phrase before and the command itself are taken out, as if never said.</td></tr>
 <tr><td>&quot;next row&quot;</td><td>fixed, <code>NextRow</code></td><td>The cursor moves to the next row of its group.</td></tr>
-<tr><td>&quot;no, right&quot;</td><td>pattern <code>CorrectLast</code>, prefix &quot;no&quot;</td><td>The last decisive word of the phrase before becomes the heard word, which must itself be decisive.</td></tr>
-<tr><td>&quot;change twelve to fifteen&quot;</td><td>pattern <code>Change</code>, prefix &quot;change&quot;, middle &quot;to&quot;</td><td>The last occurrence of the heard &quot;twelve&quot; in the last five phrases becomes the heard &quot;fifteen&quot;.</td></tr>
+<tr><td>&quot;no, right&quot;</td><td>pattern <code>CorrectLast</code>, prefix &quot;no&quot;</td><td>The one decisive word of the phrase before becomes the heard word, which must itself be decisive.</td></tr>
+<tr><td>&quot;change twelve to fifteen&quot;</td><td>pattern <code>Change</code>, prefix &quot;change&quot;, middle &quot;to&quot;</td><td>The heard &quot;twelve&quot;, found once in the newest of the last five phrases that holds it, becomes the heard &quot;fifteen&quot;.</td></tr>
 <tr><td>&quot;go to notes&quot;</td><td>pattern <code>GoTo</code>, prefix &quot;go to&quot;</td><td>The cursor moves to the field the language names &quot;notes&quot; (<code>FieldDraft.names</code>).</td></tr>
 <tr><td>&quot;next field&quot;, &quot;previous field&quot;</td><td>fixed, <code>NextField</code>, <code>PreviousField</code></td><td>The cursor moves to the next or previous field of the layout that takes words; with no cursor, &quot;next field&quot; goes to the first.</td></tr>
 <tr><td>&quot;stop dictation&quot;</td><td>fixed, <code>StopDictation</code></td><td>A <code>Spoken</code> event the host acts on by sending <code>Command::Stop</code>; the core does not stop by itself.</td></tr>
@@ -783,10 +783,64 @@ normal form: marks that combine with a letter (vowel signs, hasanta, nukta) coun
 or danda (<code>।</code>, <code>॥</code>) is punctuation, so <code>(&quot;মুছে দাও&quot;, UndoLast)</code> matches &quot;মুছে দাও&quot;, &quot;মুছে দাও।&quot; and &quot;মুছে দাও ।&quot;.</p>
 <p>A phrase is a command only when all of it fits, so &quot;no crack seen&quot; stays words: &quot;no&quot; is followed by more than one
 word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,
-<code>Corrected</code>; the replaced word is marked replaced and still counted. A command that cannot act (nothing to correct,
-the person's own word, a word inside an open question, no such field) stays as words, shown, never dropped. A
+<code>Corrected</code>; the replaced word is marked replaced and still counted. A command that cannot act (no such field, no
+row) stays as words, shown, never dropped; a change that cannot be carried out for certain also says why (below). A
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like &quot;scratch that&quot;.</p>
+<h3 id="changes-not-carried-out"><a class="anchor" href="#changes-not-carried-out">Changes not carried out</a></h3>
+<p>A spoken change (&quot;scratch that&quot;, &quot;no, right&quot;, &quot;change left to right&quot;) is carried out only when what it means is
+certain. When it is not, an event <code>NotCarriedOut</code> says why, by one reason of a closed list (<code>NotCarriedOut</code>), the
+command's words stay as words, to be placed like any other, and the board lists the change (<code>Board::unmade</code>, JSON
+<code>changesNotMade</code>) until its phrase is undone. Show the person the reason: nothing was guessed, and nothing vanished.</p>
+<p><strong>Never past a part not heard.</strong> Parts 0, 1, 2: &quot;Crack in the left window.&quot; / part 1 not heard / &quot;No, right.&quot; What
+part 2 means may be in part 1, so &quot;no, right&quot;, &quot;change left to right&quot; and &quot;scratch that&quot; all come back as
+<code>TargetUnknown { missing_part: PartNo(1) }</code>, and wait. If the text of part 1 comes later (heard again by the host, or
+typed for it), send it:</p>
+<pre><code class="language-rust">dictation.step(now, &amp;Command::LateText { part: PartNo(1), text: Spoken::new(&quot;Crack in the left window.&quot;.into()) });</code></pre>
+<p>Its words become part 1's phrase, and the waiting change is carried out on part 1 in the same step, by events (a
+<code>LateText</code>, then <code>Spoken</code> and <code>Corrected</code> or <code>Undone</code>), so a replay of the journal gives the same result. If the change
+is still uncertain on part 1, a new <code>NotCarriedOut</code> says why and it waits no more. 0.1.0 changed part 0.</p>
+<p><strong>Uncertain changes.</strong> Each of these keeps its words and says why:</p>
+<div class="table"><table>
+<thead><tr><th>Before</th><th>Said</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>nothing, or &quot;A wooden door.&quot;</td><td>&quot;No, right.&quot;</td><td><code>NoTarget</code></td></tr>
+<tr><td>&quot;Left window and right door.&quot;</td><td>&quot;No, right.&quot;</td><td><code>SeveralTargets</code> (which side was meant?)</td></tr>
+<tr><td>&quot;Left window and left door.&quot;</td><td>&quot;Change left to right.&quot;</td><td><code>SeveralTargets</code></td></tr>
+<tr><td>&quot;Right window.&quot;</td><td>&quot;No, right.&quot;</td><td><code>AlreadyThatValue</code></td></tr>
+<tr><td>&quot;A left-to-right crack.&quot;</td><td>&quot;No, right.&quot;</td><td><code>HiddenInLongerWord { word: &quot;left-to-right&quot; }</code></td></tr>
+<tr><td>&quot;বাম জানালা আর ডান দরজা।&quot;</td><td>&quot;না, ডান।&quot;</td><td><code>SeveralTargets</code></td></tr>
+<tr><td>&quot;ডান জানালা।&quot;</td><td>&quot;না, ডান।&quot;</td><td><code>AlreadyThatValue</code></td></tr>
+<tr><td>&quot;বামপাশে ফাটল।&quot;</td><td>&quot;না, ডান।&quot;</td><td><code>HiddenInLongerWord { word: &quot;বামপাশে&quot; }</code></td></tr>
+</tbody>
+</table></div>
+<p>&quot;No, right.&quot; after &quot;Crack in the left window.&quot; (one decisive word, another value) is carried out.</p>
+<p><strong>A change of a decisive word is confirmed.</strong> A carried-out change that replaces or brings a decisive word (&quot;Crack in
+the left window.&quot; / &quot;No, right.&quot;) is never written as settled: the items holding the new words are shown to confirm,
+and <code>Board::changed_readings()</code> gives both readings, <code>ChangedReading { now: &quot;right.&quot;, was: &quot;left&quot;, .. }</code>, so the page
+shows &quot;Crack in the right window.&quot; with &quot;right (was left)&quot;. The person confirms as with any item to confirm (an
+<code>Edited</code> makes it theirs). A change of other words (&quot;change window to door&quot;) needs no mark.</p>
+<p><strong>The person's words.</strong> A change that means words of an item the person edited (&quot;Crack in the left window.&quot; placed,
+edited, then &quot;No, right.&quot;) comes back as <code>BelongsToPerson { item: Some(id) }</code>; text the person typed in answer to a
+question gives <code>item: None</code>; words a question waits on give <code>WaitsOnQuestion</code>. Only that change is refused: its words
+stay, and the next placement is taken as usual. A placement is still taken or refused as a whole (guarantee 4): a
+placer that claims a word of an edited item has its whole placement refused (<code>PersonsWords</code>), as in 0.1.0.</p>
+<p><strong>Decisive words hidden in longer words.</strong> A recogniser may write a side or a negation inside a longer word; a change
+near one could mean a part of it. List such words per language in <code>hidden_decisive</code> (JSON <code>hiddenDecisive</code>, default
+none). The lists tested in <code>spoken_changes.rs</code>:</p>
+<div class="table"><table>
+<thead><tr><th>Language</th><th><code>hidden_decisive</code></th></tr></thead>
+<tbody>
+<tr><td>English</td><td><code>&quot;left-to-right&quot;</code>, <code>&quot;rightward&quot;</code>, <code>&quot;leftward&quot;</code></td></tr>
+<tr><td>Bangla</td><td><code>&quot;ডানদিকটা&quot;</code> (the right side), <code>&quot;বামপাশে&quot;</code> (on the left side)</td></tr>
+</tbody>
+</table></div>
+<p>Without the list, such a word is no decisive word, and &quot;No, left.&quot; after &quot;The rightward frame is loose.&quot; says
+<code>NoTarget</code>.</p>
+<p><strong>Agreement is no change.</strong> &quot;No, that's right.&quot; agrees. A language's <code>agreements</code> (JSON <code>agreements</code>) lists its phrases
+of agreement; left out (<code>None</code>), English has &quot;that's right&quot;, &quot;that is right&quot; and &quot;correct&quot;, other languages none. A
+typographic apostrophe counts as a plain one. Set <code>Some(vec![])</code> to have none at all; for Bangla, for example,
+<code>Some(vec![&quot;ঠিক আছে&quot;.into()])</code>.</p>
 <h2 id="one-sentence-or-two"><a class="anchor" href="#one-sentence-or-two">One sentence or two</a></h2>
 <p>Two runs of words meet in two places: words the person typed and words said after them, and two parts the
 recogniser cut apart where the speaker paused mid-sentence. Written as one sentence when they are two, the second is

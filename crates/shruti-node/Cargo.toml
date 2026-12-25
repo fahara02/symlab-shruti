@@ -17,8 +17,8 @@ doctest = false
 
 [dependencies]
 # The engine driven by JSON, the same one the WebAssembly package wraps.
-shruti-engine-json = { path = "../shruti-engine-json", version = "1.0.0-rc.1" }
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
+shruti-engine-json = { path = "../shruti-engine-json", version = "1.0.0-rc.2" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
 # The Node-API bridge: classes, strings, typed arrays and thrown errors. MIT.
 # napi6 brings BigInt; dyn-symbols finds Node's functions when the addon is loaded, so no import library is needed.
 napi = { version = "=3.18.0", default-features = false, features = ["napi6", "dyn-symbols"] }

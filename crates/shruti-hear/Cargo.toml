@@ -19,8 +19,8 @@ contract = []
 http = ["dep:ureq", "dep:rustls", "dep:serde_json"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
-shruti-place = { path = "../shruti-place", version = "1.0.0-rc.1" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
+shruti-place = { path = "../shruti-place", version = "1.0.0-rc.2" }
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
 rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 serde_json = { version = "=1.0.157", optional = true }

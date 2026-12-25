@@ -26,13 +26,13 @@ default = ["ai-placers"]
 ai-placers = ["dep:shruti-place-ai"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
-shruti-json = { path = "../shruti-json", version = "1.0.0-rc.1" }
-shruti-server = { path = "../shruti-server", version = "1.0.0-rc.1", features = ["file-journal"] }
-shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.1", features = ["http", "contract"] }
-shruti-native = { path = "../shruti-native", version = "1.0.0-rc.1" }
-shruti-place = { path = "../shruti-place", version = "1.0.0-rc.1" }
-shruti-place-ai = { path = "../shruti-place-ai", version = "1.0.0-rc.1", features = ["anthropic", "openai"], optional = true }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
+shruti-json = { path = "../shruti-json", version = "1.0.0-rc.2" }
+shruti-server = { path = "../shruti-server", version = "1.0.0-rc.2", features = ["file-journal"] }
+shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.2", features = ["http", "contract"] }
+shruti-native = { path = "../shruti-native", version = "1.0.0-rc.2" }
+shruti-place = { path = "../shruti-place", version = "1.0.0-rc.2" }
+shruti-place-ai = { path = "../shruti-place-ai", version = "1.0.0-rc.2", features = ["anthropic", "openai"], optional = true }
 # The async runtime: sockets, timers, signals, and the blocking pool the hub's calls run on.
 # MIT.
 tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }

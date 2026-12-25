@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti-node-linux-x64-gnu",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "The native addon of @fhr-den/symlab-shruti-node for x86_64-unknown-linux-gnu. Install @fhr-den/symlab-shruti-node instead; it picks this package itself.",
   "license": "MIT",
   "repository": {

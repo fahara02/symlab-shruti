@@ -13,7 +13,7 @@ readme = "README.md"
 publish = true
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
 
 [lints]
 workspace = true

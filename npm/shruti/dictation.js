@@ -81,6 +81,8 @@ export class BoardView {
   #leftOut = [];
   #focus = null;
   #spokenOrder = [];
+  #changedReadings = [];
+  #changesNotMade = [];
   /** The last event the view has seen; 0 before the first update. */
   seq = 0;
 
@@ -102,6 +104,8 @@ export class BoardView {
     this.#leftOut = changes.leftOut;
     this.#focus = changes.focus;
     this.#spokenOrder = changes.spokenOrder ?? [];
+    this.#changedReadings = changes.changedReadings ?? [];
+    this.#changesNotMade = changes.changesNotMade ?? [];
     this.seq = changes.seq;
     return true;
   }
@@ -118,6 +122,8 @@ export class BoardView {
       leftOut: this.#leftOut,
       focus: this.#focus,
       spokenOrder: this.#spokenOrder,
+      changedReadings: this.#changedReadings,
+      changesNotMade: this.#changesNotMade,
     };
   }
 }

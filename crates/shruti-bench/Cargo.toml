@@ -18,9 +18,9 @@ name = "shruti-bench"
 path = "src/bin/shruti-bench.rs"
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
-shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.1", features = ["http"] }
-shruti-native = { path = "../shruti-native", version = "1.0.0-rc.1" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.2" }
+shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.2", features = ["http"] }
+shruti-native = { path = "../shruti-native", version = "1.0.0-rc.2" }
 # The manifest only: TOML or JSON into plain structs, and the JSON report. MIT OR Apache-2.0.
 serde = { version = "=1.0.230", features = ["derive"] }
 # Manifests written in TOML. MIT OR Apache-2.0.
