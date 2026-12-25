@@ -111,9 +111,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
   lower" and "The right frame is loose." read as one sentence, while a real continuation ("the left lower" + "lobe
   is clear.") was routed alone. Now a part goes on the sentence before only where that cannot end or the part cannot
   begin (`Language::joint`); otherwise the two are two items, and a stop written after a word that cannot end
-  ("There is no. Water.") does not cut (REQ-JOIN-002, 007). A noun phrase left open at a part's end takes its
-  head from the next part: "on the north" + "Wall is wet."; in Bangla a genitive and one word + a case-marked word
-  (REQ-JOIN-008). Bangla, with no capitals, is decided by its words and
+  ("There is no. Water.") does not cut (REQ-JOIN-002, 007). A noun phrase left open at a part's end ("on the
+  north" + "Wall is wet."; in Bangla a genitive and one word + a case-marked word) cannot be told from words: it is
+  kept apart and marked unsure with its reason, joined only when word times show no pause (REQ-JOIN-008). Bangla, with no capitals, is decided by its words and
   the danda.
 - The rule reads a grammar per language, not words in code: `LanguageDraft::grammar` (`GrammarDraft`: closed
   word classes by their Universal Dependencies tags, words that need a head, case endings, head direction and

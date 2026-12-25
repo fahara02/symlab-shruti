@@ -75,6 +75,12 @@ pub enum JoinReason {
     RightBegins,
     /// The text joins on weak evidence, and the speaker paused.
     PauseAgainstText,
+    /// The left ends on an adposition's object of one word that may lack its head, and the
+    /// right may begin with it ("on the north" + "Wall is wet."): it may also end there.
+    OpenObject,
+    /// Head-final: the left ends on a genitive and one word, and the right begins with a
+    /// case-marked word that may be their head: the left may also end there.
+    OpenGenitive,
 }
 
 /// The decision and its reason.
@@ -414,6 +420,15 @@ impl Language {
         let end = left_end(grammar, &left_tokens);
         let start = right_start(self, right, &right_tokens, evidence.cased);
         let (join, reason, weak) = decide(end, start);
+        if join == Join::Unsure {
+            // An open phrase: the words cannot tell; word times can.
+            let join = match evidence.paused {
+                Some(false) => Join::One,
+                Some(true) => Join::Two,
+                None => Join::Unsure,
+            };
+            return Joint { join, reason };
+        }
         if join == Join::One && weak && evidence.paused == Some(true) {
             return Joint {
                 join: Join::Unsure,
@@ -465,8 +480,13 @@ fn decide(end: Left, start: Right) -> (Join, JoinReason, bool) {
         Left::NeedsHead => goes_on(start.head_first),
         Left::MayNeedHead => goes_on(start.open_only),
         Left::OneWordPhrase => goes_on(start.one_word),
-        Left::OpenObject => goes_on(start.one_word || start.head_first),
-        Left::OpenGenitive => goes_on(start.case_marked_first),
+        Left::OpenObject if start.one_word || start.head_first => {
+            (Join::Unsure, JoinReason::OpenObject, false)
+        }
+        Left::OpenGenitive if start.case_marked_first => {
+            (Join::Unsure, JoinReason::OpenGenitive, false)
+        }
+        Left::OpenObject | Left::OpenGenitive => goes_on(false),
         Left::Ends => goes_on(false),
     }
 }

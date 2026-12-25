@@ -862,8 +862,8 @@ tags, and the side heads stand on. Its decision table:
 | a word that needs a head (a side said before its noun) | starts with one open-class word before a closed-class word or the end | one | that word is the head ("the right lower" + "pane is seen") |
 | a word that is a determiner and a pronoun | is open-class words only | one | "en la" + "ventana" |
 | a one-word phrase after DET, the negator or NUM | is one open-class word | one | "No visible" + "Crack." |
-| ADP, DET and one word: an object that may lack its head (head-initial) | starts with one open-class word before a closed-class word or the end | one | "on the north" + "wall is wet"; a new noun phrase ("The wall", "Small crack") stays two |
-| a genitive and one word without a case ending (head-final) | starts with a case-marked word | one | "ঘরের উত্তর" + "কোণায় ফাটল আছে" |
+| ADP, DET and one word: an object that may lack its head (head-initial) | starts with one open-class word before a closed-class word or the end | unsure (`OpenObject`); one with word times and no pause, two with a pause | "on the north" + "Wall is wet." reads like "on the floor" + "Window is cracked."; a new noun phrase ("The wall", "Small crack") is two |
+| a genitive and one word without a case ending (head-final) | starts with a case-marked word | unsure (`OpenGenitive`); word times decide as above | "ঘরের উত্তর" + "কোণায় ফাটল আছে" |
 | anything that can end | starts with ADP or CCONJ and has no clause of its own, starts with AUX (head-initial) or AUX or the negator (head-final), or is a number and units alone | one | "Crack" + "of the left window"; "The crack measures" + "12 mm." |
 | anything that can end | has a small first letter, its first word can be a head, no word that opens a sentence, and no statement of its own, in a text that shows case | one | case is evidence only where the recogniser writes capitals |
 | anything else | | two | |

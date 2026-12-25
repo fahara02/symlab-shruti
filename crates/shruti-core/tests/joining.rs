@@ -12,7 +12,11 @@
     missing_docs,
     unused_results
 )]
-#![allow(clippy::field_reassign_with_default, clippy::cognitive_complexity)]
+#![allow(
+    clippy::field_reassign_with_default,
+    clippy::cognitive_complexity,
+    clippy::too_many_lines
+)]
 
 use shruti_core::*;
 
@@ -353,23 +357,41 @@ fn a_grammar_the_host_gives_is_kept_through_the_byte_form() {
 
 // covers: REQ-JOIN-002, REQ-JOIN-008
 #[test]
-fn a_noun_phrase_left_open_at_the_part_end_takes_its_head_from_the_next_part() {
-    // An adposition, a determiner and one word: its head may follow, even with a verb after.
+fn a_noun_phrase_left_open_at_the_part_end_is_unsure_unless_word_times_decide() {
+    let en = language("en");
+    let open = |left: &str, right: &str, paused: Option<bool>| {
+        en.joint(
+            left,
+            right,
+            Evidence {
+                cased: true,
+                paused,
+            },
+        )
+    };
+    // An adposition, a determiner and one word: the next part may be its head, or may begin
+    // a sentence of its own. The words cannot tell: kept apart, marked, with the reason.
+    let joint = open("Water on the north", "Wall is wet.", None);
+    assert_eq!(joint.join, Join::Unsure);
+    assert_eq!(joint.reason, JoinReason::OpenObject);
+    let joint = open("Water on the floor", "Window is cracked.", None);
+    assert_eq!(joint.join, Join::Unsure, "{joint:?}");
+    // Word times decide: no pause, cut mid-phrase; a pause, two sentences.
     assert_eq!(
-        parts("en", "Water on the north", "Wall is wet.").join,
+        open("Water on the north", "Wall is wet.", Some(false)).join,
         Join::One
     );
     assert_eq!(
-        parts("en", "Water on the north", "wall is wet.").join,
-        Join::One
+        open("Water on the floor", "Window is cracked.", Some(true)).join,
+        Join::Two
     );
     // A new noun phrase after it is no head: a determiner, or a modifier and a noun.
     assert_eq!(
-        parts("en", "Water on the north", "The wall is wet.").join,
+        open("Water on the north", "The wall is wet.", None).join,
         Join::Two
     );
     assert_eq!(
-        parts("en", "Water on the north", "Small crack in the wall.").join,
+        open("Water on the north", "Small crack in the wall.", None).join,
         Join::Two
     );
     // A phrase not governed by an adposition is not held open by this.
@@ -377,13 +399,23 @@ fn a_noun_phrase_left_open_at_the_part_end_takes_its_head_from_the_next_part() {
         parts("en", "There is a crack", "Window is loose.").join,
         Join::Two
     );
-    // Head-final: a genitive and one plain word wait for a case-marked head.
-    assert_eq!(parts("bn", "ঘরের উত্তর", "কোণায় ফাটল আছে।").join, Join::One);
+    // Head-final: a genitive and one plain word, then a case-marked word.
+    let bn = language("bn");
+    let joint = bn.joint("ঘরের উত্তর", "কোণায় ফাটল আছে।", Evidence::default());
+    assert_eq!(joint.join, Join::Unsure);
+    assert_eq!(joint.reason, JoinReason::OpenGenitive);
+    let no_pause = Evidence {
+        cased: false,
+        paused: Some(false),
+    };
+    assert_eq!(
+        bn.joint("ঘরের উত্তর", "জানালাতে ফাটল নেই।", no_pause).join,
+        Join::One
+    );
     assert_eq!(
         parts("bn", "ঘরের দেয়াল পরিষ্কার", "দরজায় দাগ আছে।").join,
         Join::Two
     );
-    assert_eq!(parts("bn", "ঘরের উত্তর", "জানালাতে ফাটল নেই।").join, Join::One);
     assert_eq!(parts("bn", "ঘরের দেয়াল", "দরজা ঠিক আছে।").join, Join::Two);
     // The cases that must stay two still are.
     for (left, right) in [
