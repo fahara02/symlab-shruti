@@ -441,6 +441,7 @@ mod tests {
         };
         let mut commands = sound_commands();
         commands.extend(persons_commands());
+        commands.extend(host_commands());
         commands.extend(
             answers()
                 .into_iter()
@@ -495,6 +496,11 @@ mod tests {
             Command::Stop {
                 next_part: PartNo(3),
             },
+        ]
+    }
+
+    fn host_commands() -> Vec<Command> {
+        vec![
             Command::PlaceAgain,
             Command::AddField {
                 field: FieldDraft::plain("extra"),
