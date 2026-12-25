@@ -20,6 +20,7 @@
   },
   "files": [
     "index.js",
+    "dictation.js",
     "index.d.ts",
     "pkg/shruti_wasm.js",
     "pkg/shruti_wasm_bg.wasm",

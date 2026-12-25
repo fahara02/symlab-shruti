@@ -288,6 +288,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-PLACE-003</td><td>A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once.</td></tr>
 <tr><td>REQ-PLACE-004</td><td>The core takes every proposal of the rule placer: no refusal and no word left out.</td></tr>
 <tr><td>REQ-PLACE-005</td><td>Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (<code>. , ; : ! ?</code>), so a sign, unit or currency is part of the value (&quot;-5&quot; never matches &quot;5&quot;, nor &quot;5%&quot;); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently.</td></tr>
+<tr><td>REQ-PLACE-006</td><td>The rule placer answers JavaScript too (<code>dictation.placeByRules(wish, description)</code> in <code>@fhr-den/symlab-shruti</code>, <code>Engine::place_by_rules</code> in <code>shruti-wasm</code>): for the same dictation and the same fields it gives the <code>placed</code> answer <code>RulePlacer</code> gives, byte for byte as <code>wish_answer_json</code> writes it, and the core takes it with no refusal; a wish that is not a <code>place</code> wish, or a description that is not one or does not fit the layout, is an error that names every fault.</td></tr>
 </tbody>
 </table></div>
 <h1 id="requirements-of-shruti-place-ai"><a class="anchor" href="#requirements-of-shruti-place-ai">Requirements of shruti-place-ai</a></h1>
@@ -469,6 +470,15 @@ language. See <a href="bench.html">bench.md</a>.</p>
 <tbody>
 <tr><td>REQ-HEAR-001</td><td>The driver gives a placer the time the core still gives its wish (<code>Place::propose(dictation, wish, left)</code>), so a placer never answers later than the core waits.</td></tr>
 <tr><td>REQ-HEAR-002</td><td>The recogniser contract suite checks the keyed hearing (<code>hear_keyed</code>) as well: it hears the speech in time, and word times, when given, are one per word, never backwards, and inside the clip.</td></tr>
+</tbody>
+</table></div>
+<h1 id="requirements-of-the-native-nodejs-package"><a class="anchor" href="#requirements-of-the-native-nodejs-package">Requirements of the native Node.js package</a></h1>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-NODE-001</td><td><code>@fhr-den/symlab-shruti-node</code> has the same JavaScript API and the same <code>index.d.ts</code> as <code>@fhr-den/symlab-shruti</code>, so switching between them is one import: the tests of <code>npm/shruti</code> pass through both packages.</td></tr>
+<tr><td>REQ-NODE-002</td><td>The native addon (<code>crates/shruti-node</code>) and the WebAssembly module (<code>crates/shruti-wasm</code>) wrap one engine, <code>shruti-engine-json</code>: the same commands at the same moments give the same JSON from both, at every step, and the same wrong input throws an <code>Error</code> with the same message.</td></tr>
+<tr><td>REQ-NODE-003</td><td>The native package loads the prebuilt addon of its platform package on linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc, darwin-x64 and darwin-arm64; anywhere else, or when that package is missing, it throws an <code>Error</code> that names the platform, each place it tried and why, and the WebAssembly package as the way out.</td></tr>
 </tbody>
 </table></div>
         </article>

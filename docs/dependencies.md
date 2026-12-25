@@ -22,8 +22,10 @@ is at the edges, and most of it only behind a cargo feature you turn on.
 | | `serde_json =1.0.157` | MIT OR Apache-2.0 | Reading a model's `tokenizer.json`. | `tflite` |
 | | `rustix =1.1.7` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Process groups and signals for the supervised worker, without `unsafe`. | Unix |
 | `shruti-json` | `serde_json =1.0.157` | MIT OR Apache-2.0 | The JSON forms, written by hand per type. | |
+| `shruti-engine-json` | `serde_json =1.0.157` | MIT OR Apache-2.0 | JSON in and out: the engine both JavaScript packages wrap. | |
 | `shruti-wasm` | `wasm-bindgen =0.2.130` | MIT OR Apache-2.0 | The bridge to JavaScript. | |
-| | `serde_json =1.0.157` | MIT OR Apache-2.0 | JSON in and out. | |
+| `shruti-node` | `napi =3.18.0`, `napi-derive =3.9.0` | MIT | The bridge to Node.js (Node-API), with Node's functions found at load time. | |
+| | build: `napi-build =2.8.0` | MIT | The linker flags an addon needs on each platform. | |
 | `shruti-server` | `getrandom =0.4.4` | MIT OR Apache-2.0 | Dictation ids nobody can guess. | `random-ids` (default) |
 | `shruti-serve` | `tokio =1.55.0` | MIT | The async runtime, and the blocking pool the hub's calls run on. | |
 | | `axum =0.8.9`, `hyper =1.13.1`, `hyper-util =0.1.22`, `tower =0.5.3` | MIT | HTTP/1.1 and HTTP/2, WebSocket and server-sent events on one listener. | |

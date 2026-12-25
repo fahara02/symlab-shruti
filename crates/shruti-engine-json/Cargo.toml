@@ -1,0 +1,21 @@
+[package]
+name = "shruti-engine-json"
+description = "A dictation of shruti-core driven by JSON text, with the rule placer of shruti-place: the one engine behind the WebAssembly and the native Node.js packages."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+shruti-core = { path = "../shruti-core", version = "0.1.0" }
+# The JSON forms, shared with the server.
+shruti-json = { path = "../shruti-json", version = "0.1.0" }
+# The rule placer, so that a place wish is answered with the same rules as the crate.
+shruti-place = { path = "../shruti-place", version = "0.1.0" }
+# JSON values in and out; written by hand per type, no derives on the core's types.
+serde_json = "=1.0.157"
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+{
+  "name": "@fhr-den/symlab-shruti-node-darwin-arm64",
+  "version": "0.1.0",
+  "description": "The native addon of @fhr-den/symlab-shruti-node for aarch64-apple-darwin. Install @fhr-den/symlab-shruti-node instead; it picks this package itself.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti-node/npm/darwin-arm64"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "main": "shruti-node.darwin-arm64.node",
+  "files": [
+    "shruti-node.darwin-arm64.node",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

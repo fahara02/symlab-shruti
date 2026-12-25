@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Dictation } from "../index.js";
+import { Dictation } from "./subject.js";
 import { settings, tone } from "./settings.js";
 
 /** Runs one dictation and returns the JSON text of every step, board and event list. */

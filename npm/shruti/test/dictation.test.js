@@ -1,9 +1,10 @@
 // A whole dictation through the package: settings, frames, cut, the hear wish, the place wish,
-// stop, finished.
+// stop, finished. The native package runs these tests too (npm/shruti-node/scripts/test-shared.js).
+// covers: REQ-NODE-001
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Dictation } from "../index.js";
+import { Dictation } from "./subject.js";
 import { settings, tone } from "./settings.js";
 
 const FRAME = 1600;
