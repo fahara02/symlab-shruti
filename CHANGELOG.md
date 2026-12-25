@@ -6,6 +6,8 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-26
+
 ### Added
 
 - `dictation.afterTyped(typed, said, code?)` in both npm packages (and `Engine::after_typed` in shruti-engine-json): what goes between words a person typed and words said after them, by the language's joining rule.
