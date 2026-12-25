@@ -113,6 +113,15 @@ export class Dictation {
     return this.#live().wishSound(Number(epoch), whole(id.number, "wishSound: number"));
   }
 
+  /**
+   * The problems an `addField` command would meet with this field, as `checkSettings` gives
+   * them; an empty array when it would be added. Changes nothing. Throws an Error when the
+   * value is not a field at all.
+   */
+  checkField(field) {
+    return JSON.parse(this.#live().checkField(jsonText(field, "field")));
+  }
+
   /** Items, open questions, the reading in spoken order, and the focus. */
   board() {
     return JSON.parse(this.#live().board());

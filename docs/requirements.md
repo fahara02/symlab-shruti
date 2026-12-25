@@ -67,6 +67,12 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-WORD-002 | A span outside its source, of a source that is gone, or of withdrawn or replaced words is refused. |
 | REQ-WORD-003 | Changes of form come only from named rules of the engine (numbers, units, by the language's settings): a placer names a rule for a span inside an item, the core computes what it writes, keeps the link to the words heard, and refuses the whole placement when the rule does not apply or the form lies outside its item or over another. |
 
+## Placement on request
+| Id | Requirement |
+|---|---|
+| REQ-AGAIN-001 | `Command::PlaceAgain` asks for a placement although nothing new was heard: a `place` wish in the same step, or, with one under way, exactly one more once it is answered (however often it was asked meanwhile). It is the event `PlaceAsked` and a history line. With placement off it is ignored with `Ignored::PlacementOff` and changes nothing; a finished dictation refuses it. |
+| REQ-LAYOUT-001 | `Command::AddField` adds a field, or a group with its fields, at the end of the layout for the rest of the dictation. It is checked as the settings check a layout, with the fields already there; a field the check refuses is refused with `Refused::BadField`, changes nothing, and `Dictation::check_field` lists every problem. Items keep their places; the event `FieldAdded` holds the field, a journal with it reads back, and a rebuild has the same settings; a placement is asked for. Fields are only added. |
+
 ## Sentence ends
 | Id | Requirement |
 |---|---|

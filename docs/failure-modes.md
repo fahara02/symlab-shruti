@@ -43,6 +43,8 @@ Rules that hold for every row:
 | Answer floods: too long, too many words for the sound, control characters | Refused; the next recogniser is asked | `Failure::AnswerRefused` with `AnswerFault::TooLong`, `TooManyWords` or `ControlCharacters` | Check the recogniser |
 | Answers flood: repeated, late or for unknown wishes | Change nothing | `Answer::Ignored(Ignored::LateAnswer)` or `Ignored::UnknownWish` | Nothing; stop sending them if you can |
 | Answer of the wrong kind for its wish | Changes nothing; the wish is still awaited | `Answer::Ignored(Ignored::WrongKind)` | Fix the host's routing of answers |
+| `PlaceAgain` with placement off in the settings | Changes nothing | `Answer::Ignored(Ignored::PlacementOff)` | Place yourself, or start with `placement: true` |
+| `AddField` with a field the layout check refuses (an id already there, a bad name, too deep, a spoken name in a language not set) | Changes nothing | `Answer::Refused(Refused::BadField)` | `Dictation::check_field` lists every problem; fix the field |
 | Every recogniser in the order was asked and failed, timed out or was refused | No phrase for the part; later parts go on. Each recogniser has a time budget of its own, so a slow one never uses up the next one's time | `EventKind::NotHeard` with `NotHeardReason::AllFailed`; `NoRecogniser` when no recogniser serves the language | Tell the person the part was not heard |
 | Fallback recogniser wrote the text | The phrase counts, as provisional | `Phrase::doubt.provisional`; its items are `Certainty::ToConfirm` | Show the text as not settled |
 | Confidence below `low_confidence_permille` | The phrase counts, marked low | `Phrase::doubt.low_confidence`; items `ToConfirm` | Show the text as not settled |

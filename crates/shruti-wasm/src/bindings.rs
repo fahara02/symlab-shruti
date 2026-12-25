@@ -73,6 +73,14 @@ impl RawDictation {
         self.engine.wish_sound(id)
     }
 
+    /// The problems an `addField` command would meet with this field, as a JSON array; `[]`
+    /// when it would be added.
+    #[wasm_bindgen(js_name = checkField)]
+    pub fn check_field(&self, field: &str) -> Result<String, JsError> {
+        let problems = self.engine.check_field(field);
+        problems.map_err(|problem| JsError::new(&problem.to_string()))
+    }
+
     /// The board as JSON text.
     pub fn board(&self) -> String {
         self.engine.board()

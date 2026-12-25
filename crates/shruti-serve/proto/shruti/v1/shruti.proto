@@ -320,6 +320,7 @@ enum IgnoredKind {
   IGNORED_KIND_UNKNOWN_WISH = 1;
   IGNORED_KIND_LATE_ANSWER = 2;
   IGNORED_KIND_WRONG_KIND = 3;
+  IGNORED_KIND_PLACEMENT_OFF = 4; // a placement was asked for, but placement is off
 }
 
 message AlreadyHad {} // sent twice: counted once
@@ -345,6 +346,7 @@ enum RefusedKind {
   REFUSED_KIND_UNKNOWN_LANGUAGE = 10;
   REFUSED_KIND_UNKNOWN_FIELD = 11;
   REFUSED_KIND_NOTHING_TO_UNDO = 12;
+  REFUSED_KIND_BAD_FIELD = 13; // a field to add that the layout check refuses
 }
 
 // A rule of the engine's own broke; the dictation takes no more commands.
@@ -494,6 +496,8 @@ message Event {
     LeftNotPlaced left_not_placed = 20;
     Spoken spoken = 21;
     Corrected corrected = 22;
+    PlaceAsked place_asked = 23;
+    FieldAdded field_added = 24;
   }
 }
 
@@ -732,6 +736,15 @@ enum VoiceCommand {
 message Corrected {
   Span target = 1; // the words replaced: one source
   Span with = 2; // the heard words that replace them
+}
+
+// The host asked for a new placement although nothing new was heard.
+message PlaceAsked {}
+
+// A field, or a group with its fields, was added at the end of the layout.
+message FieldAdded {
+  string id = 1;
+  repeated string fields = 2; // the ids of a group's fields, in page order
 }
 
 // A phrase was a spoken command; what it does follows in the same step.

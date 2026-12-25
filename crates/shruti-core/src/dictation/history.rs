@@ -11,6 +11,7 @@ use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
 use crate::model::form::VoiceCommand;
 use crate::model::item::{Certainty, Change, Place};
+use crate::model::layout::FieldId;
 use crate::model::outcome::PlacementFault;
 use crate::model::phrase::{Doubt, NotHeardReason};
 use crate::model::question::{Question, QuestionKind, Reply};
@@ -166,6 +167,13 @@ pub enum Happened {
         /// The last placement's revision.
         revision: Revision,
     },
+    /// The host asked for a new placement.
+    PlaceAsked,
+    /// A field was added to the layout.
+    FieldAdded {
+        /// The field's id; a group's fields came with it.
+        field: FieldId,
+    },
 }
 
 /// The words of the record so far, to give spans their text.
@@ -221,6 +229,10 @@ impl Words {
             EventKind::Asked(question) => vec![self.asked(question)],
             EventKind::Answered { question, reply } => vec![self.answered(*question, reply)],
             EventKind::Corrected { target, with } => vec![self.corrected(*target, *with)],
+            EventKind::PlaceAsked => vec![Happened::PlaceAsked],
+            EventKind::FieldAdded(field) => vec![Happened::FieldAdded {
+                field: FieldId(field.id.clone()),
+            }],
             EventKind::Started(_)
             | EventKind::Rebuilt { .. }
             | EventKind::NotHeard(_)
@@ -359,6 +371,7 @@ fn sound_and_settings(kind: &EventKind) -> Option<Happened> {
         EventKind::Edited { .. } | EventKind::Spoken { .. } => return None,
         EventKind::LeftNotPlaced { .. } | EventKind::Stopping { .. } => return None,
         EventKind::Finished { .. } => return None,
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => return None,
     })
 }
 
@@ -396,5 +409,6 @@ fn person_and_end(kind: &EventKind) -> Option<Happened> {
         EventKind::Asked(_) | EventKind::Answered { .. } | EventKind::Corrected { .. } => {
             return None;
         }
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => return None,
     })
 }
