@@ -6,6 +6,17 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
+  `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
+  no longer writes its own placer. The description lists the fields in page order as
+  `{ fields: [{ id, title, otherNames, terms }] }`; the answer is the same `placed` answer as the crate's, byte for
+  byte, ready for a `result` command. A wrong wish or description throws an `Error` naming every fault. New types
+  `PlaceField`, `PlaceDescription`, `RulePlace`, `RulePlacedItem` and `RulePlacedAnswer` in `index.d.ts`.
+- `shruti-wasm`: `Engine::place_by_rules`, `rule_answer`, `read_description` and `read_place_wish` behind it, and a
+  dependency on `shruti-place`.
+
 ## [0.1.0] - 2026-12-25
 
 The first version.
