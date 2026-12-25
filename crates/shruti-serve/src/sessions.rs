@@ -161,10 +161,10 @@ impl HttpSessions {
             stale.iter().filter_map(|id| table.remove(id)).collect()
         };
         for session in gone {
-            if let Ok(mut stream) = session.stream.try_lock() {
-                if let Some(open) = stream.take() {
-                    open.pumping.abort();
-                }
+            if let Ok(mut stream) = session.stream.try_lock()
+                && let Some(open) = stream.take()
+            {
+                open.pumping.abort();
             }
         }
     }

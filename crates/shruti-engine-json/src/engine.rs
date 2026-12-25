@@ -10,8 +10,8 @@ use shruti_core::{
 };
 
 use shruti_json::{
-    JsonProblem, board_json, event_json, parse, problems_json, read_command, read_field,
-    read_settings, step_json,
+    JsonProblem, board_changes_json_text, board_json_text, event_json, parse, problems_json,
+    read_command, read_field, read_settings, step_json,
 };
 
 /// The problems of a settings draft given as JSON text, as a JSON array; empty when valid.
@@ -98,11 +98,43 @@ impl Engine {
         Ok(problems_json(&self.dictation.check_field(&field)).to_string())
     }
 
+    /// What goes between words a person typed and words said after them, by the joining rule
+    /// of the language `code` (the dictation's language when `code` is empty), as JSON text:
+    /// `{ "join": "one" | "two" | "unsure", "reason": "...", "between": " " | ". " | null }`.
+    /// `between: null` means: keep the said words in an item of their own (shown to confirm
+    /// when the join is unsure). Nothing changes.
+    pub fn after_typed(&self, code: &str, typed: &str, said: &str) -> Result<String, JsonProblem> {
+        let settings = self.dictation.settings();
+        let wanted = if code.is_empty() {
+            settings.starting_language()
+        } else {
+            code
+        };
+        let Some(language) = settings.language(wanted) else {
+            return Err(JsonProblem::new(
+                "language",
+                "not a language of these settings",
+            ));
+        };
+        let after = language.after_typed(typed, said);
+        Ok(joining_json(&after).to_string())
+    }
+
     /// The board's JSON: items, questions, the reading and the focus.
     #[must_use]
     pub fn board(&self) -> String {
         let focus = &self.dictation.durable().focus;
-        board_json(self.dictation.board(), focus).to_string()
+        board_json_text(self.dictation.board(), focus)
+    }
+
+    /// What changed on the board after event `since_seq`, as JSON (`board_changes_json`):
+    /// only the items and phrases that changed, so that a page that keeps the board pays for
+    /// the change, not for the whole dictation. An event not reached yet answers `readWhole`.
+    #[must_use]
+    pub fn board_changes(&self, since_seq: u64) -> String {
+        let focus = &self.dictation.durable().focus;
+        let changes = self.dictation.board_changes(Seq(since_seq));
+        board_changes_json_text(&changes, self.dictation.board(), focus)
     }
 
     /// The answer of the rule placer of `shruti-place` to a `place` wish, as JSON text: the
@@ -189,6 +221,25 @@ impl Engine {
         }
         step_json(step).to_string()
     }
+}
+
+/// The JSON of a joining decision after typed words.
+fn joining_json(after: &shruti_core::AfterTyped) -> serde_json::Value {
+    let join = match after.joint.join {
+        shruti_core::Join::One => "one",
+        shruti_core::Join::Two => "two",
+        shruti_core::Join::Unsure => "unsure",
+    };
+    let reason = lower_first(&format!("{:?}", after.joint.reason));
+    serde_json::json!({ "join": join, "reason": reason, "between": after.between })
+}
+
+/// The text with its first letter in lower case: `LeftCannotEnd` becomes `leftCannotEnd`.
+fn lower_first(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
 }
 
 #[cfg(test)]
@@ -282,6 +333,26 @@ mod tests {
     #[test]
     fn the_same_commands_give_the_same_json() {
         assert_eq!(run(), run());
+    }
+
+    // covers: REQ-JOIN-009
+    #[test]
+    fn after_typed_answers_by_the_joining_rule() {
+        let (engine, _) = Engine::start(SETTINGS, 0).unwrap();
+        let one = parsed(
+            &engine
+                .after_typed("", "There is no", "broken glass.")
+                .unwrap(),
+        );
+        assert_eq!(one["join"], "one");
+        assert_eq!(one["between"], " ");
+        let two = parsed(
+            &engine
+                .after_typed("", "No broken glass", "Small crack here.")
+                .unwrap(),
+        );
+        assert_eq!(two["join"], "two");
+        assert!(engine.after_typed("xx", "a", "b").is_err());
     }
 
     // covers: REQ-AGAIN-001

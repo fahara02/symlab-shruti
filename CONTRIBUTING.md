@@ -26,6 +26,16 @@ Two more tasks:
 The simulator runs 2000 seeded dictations by default. `SHRUTI_SEEDS=100000` runs more; `SHRUTI_SEED=1234` runs one
 seed alone, and `SHRUTI_TRACE=1` prints its commands.
 
+The wire formats are pinned by golden files: the journal's bytes (`crates/shruti-core/tests/wire_journal.rs`), the JSON
+shapes (`crates/shruti-json/tests/wire_json.rs`) and the worker protocol (`crates/shruti-native/tests/wire_golden.rs`).
+A change that moves one fails them; when it is on purpose, run the test with `SHRUTI_BLESS=1` to write the new files
+and say so in `CHANGELOG.md`. The journals written by 0.1.0 are never blessed: they must keep reading.
+
+Every decoder and parser of outside bytes has a fuzz target in `fuzz/` (nightly and cargo-fuzz; see
+[fuzz/README.md](fuzz/README.md)). `cargo deny check` and `cargo semver-checks` run in CI
+(`.github/workflows/supply-chain.yml`), as does a build with the oldest Rust each crate promises: 1.85, and 1.88
+for `shruti-native` and the crates that use it.
+
 ## Contents
 
 1. [The code standard](#the-code-standard)
@@ -218,7 +228,7 @@ From G. J. Holzmann, "The Power of 10: Rules for Developing Safety-Critical Code
 |---|---|
 | 1 Simple control flow, no recursion | No recursion, direct or indirect; the xtask recursion check reports a function that calls itself. Nested data is walked with a list and a depth limit (`FIELD_DEPTH_MAX`). |
 | 2 Every loop has a fixed upper bound | Loops run over bounded collections or up to a named limit. The server's long-running loops (the ticker, the listeners, the pumps) end on shutdown and each wait in them has a time limit. |
-| 3 No heap use after initialisation | Adapted. Room for sound is reserved when a dictation starts, within its limits, and reused; a sound frame allocates nothing in the core afterwards (REQ-BOUND-004). Words and events may allocate up to their limits. |
+| 3 No heap use after initialisation | Adapted. Room for sound is bounded when a dictation starts, made as sound needs it (by doubling, never past `kept_sound_ms_max`) and reused; a sound frame allocates nothing in the core unless the room grows (REQ-BOUND-004, REQ-PERF-004). Words and events may allocate up to their limits. |
 | 4 Short functions | 40 lines (the rule says 60). |
 | 5 Two assertions per function on average | Adapted: `ensure` checks where state changes, returning an internal fault instead of stopping (see [Internal faults](#internal-faults)). |
 | 6 Smallest scope for data | Private by default; `pub(crate)` needs a reason; no global state. |
@@ -251,7 +261,7 @@ foreign models. These rules do not apply here; they are not deviations.
 | TigerStyle | Why not here | Instead |
 |---|---|---|
 | Stop the program when an assertion fails | Guarantee 1: the host's program is not ours to stop | `InternalFault` for that dictation only |
-| All memory allocated at startup, none afterwards | Dictations come and go, words vary in length, the model runtime allocates by itself | A limit per dictation and in total; sound room reserved when a dictation starts |
+| All memory allocated at startup, none afterwards | Dictations come and go, words vary in length, the model runtime allocates by itself | A limit per dictation and in total; sound room bounded when a dictation starts and made as needed |
 | No dependencies at all | Models, network and TLS need proven libraries | None in the core; few and justified elsewhere |
 | At least two assertions per function | Fills small functions with noise | Checks where state changes |
 | No `usize` | Rust needs it for indexing | Not in events, the encoding or public types |

@@ -4,6 +4,9 @@
 //! else its words stay words. Its own words are withdrawn; "scratch that" also withdraws the
 //! sentence before it (the whole phrase, when it has no other sentence, is undone).
 //!
+//! A text command at the end ("…, new line.") is no action here: its words stay, and the item
+//! holding them writes its mark (`placement/forms.rs`).
+//!
 //! The words a command takes are worked out again from the phrase's words when the `Spoken`
 //! event is applied, so the events alone rebuild them.
 
@@ -70,7 +73,13 @@ pub fn trailing(
         VoiceCommand::CorrectLast
         | VoiceCommand::Change
         | VoiceCommand::NextRow
-        | VoiceCommand::GoTo => start,
+        | VoiceCommand::GoTo
+        | VoiceCommand::NewLine
+        | VoiceCommand::NewParagraph
+        | VoiceCommand::FullStop
+        | VoiceCommand::StopDictation
+        | VoiceCommand::NextField
+        | VoiceCommand::PreviousField => start,
     };
     let range = |from: usize| -> Option<WordRange> {
         Some(WordRange {
@@ -226,6 +235,9 @@ impl Stepper<'_> {
         let words = words_of(phrase.text.as_str());
         let pause = command_pause(&self.settings);
         let found = trailing(language, &words, &phrase.times, pause)?;
+        if found.command.text_rule().is_some() {
+            return None;
+        }
         let straddles =
             |words: WordRange| words.start < found.taken.start && words.end > found.taken.start;
         let blocked = disputes
@@ -245,7 +257,13 @@ impl Stepper<'_> {
             | VoiceCommand::CorrectLast
             | VoiceCommand::Change
             | VoiceCommand::NextRow
-            | VoiceCommand::GoTo => {}
+            | VoiceCommand::GoTo
+            | VoiceCommand::NewLine
+            | VoiceCommand::NewParagraph
+            | VoiceCommand::FullStop
+            | VoiceCommand::StopDictation
+            | VoiceCommand::NextField
+            | VoiceCommand::PreviousField => {}
         }
     }
 }

@@ -113,6 +113,14 @@ name = "silence"
 path = "tests/guarantees/silence.rs"
 
 [[test]]
+name = "headings_misheard"
+path = "tests/guarantees/headings_misheard.rs"
+
+[[test]]
+name = "more_commands"
+path = "tests/guarantees/more_commands.rs"
+
+[[test]]
 name = "placement_on_request"
 path = "tests/guarantees/placement_on_request.rs"
 

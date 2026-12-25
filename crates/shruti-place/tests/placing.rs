@@ -593,3 +593,71 @@ fn a_value_heard_in_more_than_one_place_is_shown_to_confirm() {
 // Deliberate break: in crates/shruti-place/src/anchor.rs, `strict_form` returning
 // `shruti_core::normal_form(word)`: `a_sign_or_a_unit_is_part_of_the_value` fails ("-5" anchors
 // to "5").
+
+// covers: REQ-JOIN-007
+#[test]
+fn a_part_that_goes_on_the_sentence_before_is_placed_with_it() {
+    // "lobe" holds no term: cut off at the part's end it would go nowhere.
+    let (mut dictation, wish) = heard(&["Water in the left lower", "lobe is clear."]);
+    let placer = RulePlacer::new(description(dictation.settings()));
+    let step = {
+        let proposal = placer.propose(&dictation);
+        propose(&mut dictation, wish.unwrap(), proposal)
+    };
+    assert!(refusals(&step).is_empty(), "{:?}", step.failures);
+    assert_eq!(
+        texts_by_field(&dictation),
+        [(
+            "comments".to_owned(),
+            "Water in the left lower lobe is clear.".to_owned()
+        )]
+    );
+}
+
+// covers: REQ-JOIN-007
+#[test]
+fn a_new_sentence_after_a_part_without_its_stop_is_an_item_of_its_own() {
+    let (mut dictation, wish) = heard(&[
+        "Comments.",
+        "A crack in the left lower",
+        "The right frame is loose.",
+    ]);
+    let placer = RulePlacer::new(description(dictation.settings()));
+    let step = {
+        let proposal = placer.propose(&dictation);
+        propose(&mut dictation, wish.unwrap(), proposal)
+    };
+    assert!(refusals(&step).is_empty(), "{:?}", step.failures);
+    assert_eq!(
+        texts_by_field(&dictation),
+        [
+            ("instruction".to_owned(), "Comments.".to_owned()),
+            (
+                "comments".to_owned(),
+                "A crack in the left lower".to_owned()
+            ),
+            (
+                "comments".to_owned(),
+                "The right frame is loose.".to_owned()
+            ),
+        ],
+        "never one sentence"
+    );
+}
+
+// covers: REQ-JOIN-003, REQ-JOIN-007
+#[test]
+fn a_stop_the_recogniser_wrote_inside_a_denial_does_not_cut_it() {
+    let (mut dictation, wish) = heard(&["There is no. Water."]);
+    let placer = RulePlacer::new(description(dictation.settings()));
+    let step = {
+        let proposal = placer.propose(&dictation);
+        propose(&mut dictation, wish.unwrap(), proposal)
+    };
+    assert!(refusals(&step).is_empty(), "{:?}", step.failures);
+    assert_eq!(
+        texts_by_field(&dictation),
+        [("comments".to_owned(), "There is no. Water.".to_owned())],
+        "one denial, in the field its term names"
+    );
+}

@@ -40,6 +40,7 @@
           <li><a href="#11-bounded">11 Bounded</a></li>
           <li><a href="#12-leaves-nothing-behind">12 Leaves nothing behind</a></li>
           <li><a href="#13-same-in-same-out">13 Same in, same out</a></li>
+          <li><a href="#one-sentence-or-two">One sentence or two</a></li>
           <li><a href="#fixed-when-it-compiles">Fixed when it compiles</a></li>
           <li><a href="#silence-short-words-and-provisional-answers">Silence, short words and provisional answers</a></li>
           <li><a href="#traced-to-the-sound">Traced to the sound</a></li>
@@ -47,8 +48,10 @@
           <li><a href="#ready-to-sign">Ready to sign</a></li>
           <li><a href="#audit-trail">Audit trail</a></li>
           <li><a href="#spoken-commands">Spoken commands</a></li>
+          <li><a href="#headings-misheard">Headings misheard</a></li>
           <li><a href="#live-words">Live words</a></li>
           <li><a href="#simulation">Simulation</a></li>
+          <li><a href="#cost-as-a-dictation-grows">Cost as a dictation grows</a></li>
           <li><a href="#the-http-recogniser-feature-http">The HTTP recogniser (feature <code>http</code>)</a></li>
           <li><a href="#the-configurable-json-recogniser-feature-http">The configurable JSON recogniser (feature <code>http</code>)</a></li>
           <li><a href="#the-supervised-worker">The supervised worker</a></li>
@@ -179,11 +182,13 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-DOUBT-008</td><td>Words chosen in answer to a question keep the place of the words they replace, also for words only the second hearing had; the core reads the dictation in spoken order with them in it.</td></tr>
 <tr><td>REQ-DOUBT-009</td><td>A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole.</td></tr>
 <tr><td>REQ-DOUBT-010</td><td>An answer that is nothing but a phrase the language lists as invented over silence, or that repeats one run of words more than <code>repeats_max</code> times in a row, is refused, and the next recogniser is asked.</td></tr>
+<tr><td>REQ-DOUBT-015</td><td>Two hearings that say one quantity in other words raise no question: a spoken number against its digits (&quot;twenty five&quot;, &quot;25&quot;), a decimal spoken against its digits, a number glued to its unit against the two apart, a unit word against how the language writes it. A quantity that differs, number words that make no number (&quot;five five&quot;), and a word heard as a number (&quot;to&quot;, &quot;2&quot;) still do.</td></tr>
 <tr><td>REQ-DOUBT-013</td><td>Decimal digits of every script (Unicode Nd) count as the same digits when two hearings are compared: &quot;১২&quot; and &quot;12&quot; raise no question, &quot;১২&quot; and &quot;13&quot; do. A language's <code>digit_zero</code> writes every digit of its phrases, of the second hearing's option and of the number rule in the script of that zero; left out, digits stay as heard.</td></tr>
 <tr><td>REQ-DOUBT-014</td><td>Two hearings that differ in spelling only raise no question: a letter Unicode writes in two ways, a joiner, a number word and its value in digits, words of one group of <code>equivalents</code>. A word whose compared form is that of a decisive word, or holds a digit, is decisive itself, so a difference in it (presence or absence, a side, a number) still raises one.</td></tr>
 <tr><td>REQ-DOUBT-006</td><td>Decisive words and word lists belong to a language; a hearing wish carries its own language's list only.</td></tr>
 <tr><td>REQ-DOUBT-011</td><td>A hearing's word list is its language's list and the words of the field the cursor stands in that are written in the language's scripts, each once, within <code>word_list_max</code>; when the limit is reached the field's words are kept and the language's fill the rest.</td></tr>
 <tr><td>REQ-DOUBT-012</td><td>With <code>third_hearing</code> set, two hearings that differ in a decisive word are put to the next recogniser of the language before the phrase is written, while the part's sound is held and within the part's budget; its question then names the option two of the three hearings agree on (<code>recommended</code>), and nothing is settled without the person. Without a third recogniser, a third answer, or time left, the question is raised as before, with no recommendation.</td></tr>
+<tr><td>REQ-DOUBT-016</td><td>Every kind of question has the same fields in the same places (Rust <code>Question</code>, JSON <code>{ id, kind, part, words, text, options, recommended }</code>): <code>text</code> is the words to show (option 0) and <code>options</code> the choices, so a page that does not know a kind still shows the question by its text and options. Unknown kinds may be ignored for events and wishes, never for questions.</td></tr>
 </tbody>
 </table></div>
 <h2 id="11-bounded"><a class="anchor" href="#11-bounded">11 Bounded</a></h2>
@@ -193,7 +198,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-BOUND-001</td><td>Sound held by one dictation never passes its limit, whatever the rate and block length; a frame over it is refused and changes nothing.</td></tr>
 <tr><td>REQ-BOUND-002</td><td>Open parts, parts, part length, gaps, events, items, spans and questions each have a limit, and reaching one is a typed answer. New parts and the person's commands stop at the events limit less a reserve that lets work already begun finish, so the events of a dictation never pass their limit; each rebuild adds at most two.</td></tr>
 <tr><td>REQ-BOUND-003</td><td>Every wish has a moment after which it is no longer awaited.</td></tr>
-<tr><td>REQ-BOUND-004</td><td>After start, a sound frame allocates no memory in the core.</td></tr>
+<tr><td>REQ-BOUND-004</td><td>A sound frame allocates no memory in the core, except when the room for sound grows: by doubling, never past <code>kept_sound_ms_max</code>, so a few times in a whole dictation. A frame that fits in the room already made allocates nothing.</td></tr>
 </tbody>
 </table></div>
 <h2 id="12-leaves-nothing-behind"><a class="anchor" href="#12-leaves-nothing-behind">12 Leaves nothing behind</a></h2>
@@ -214,6 +219,24 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-SAME-003</td><td>Rebuilding from the events gives the same durable state as the live run, at every step.</td></tr>
 <tr><td>REQ-SAME-004</td><td>Fixed seeds give fixed digests, the same on Linux and Windows.</td></tr>
 <tr><td>REQ-SAME-005</td><td>The journal's bytes decode back to the same events, strictly: a truncated, damaged or non-canonical journal is a typed error, never a panic or a different journal.</td></tr>
+</tbody>
+</table></div>
+<h2 id="one-sentence-or-two"><a class="anchor" href="#one-sentence-or-two">One sentence or two</a></h2>
+<p>Where typed words meet said words, and where a part ends without its stop, the words are one
+sentence only where the first cannot end or the second cannot begin (<code>Language::joint</code>,
+<code>Language::after_typed</code>; the guide's &quot;One sentence or two&quot;).</p>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-JOIN-001</td><td>Words said after words the person typed never join a typed sentence silently: <code>Language::after_typed</code> says one sentence only where the typed words cannot end there (a determiner, an adposition, a conjunction, in a head-initial language an auxiliary or a negator, or in a head-final one a word with a case ending); otherwise it gives the language's stop (a stop of the rule, not a heard word) to write between, or, when the language has no stop or the evidence disagrees, says to keep the said words in an item of their own.</td></tr>
+<tr><td>REQ-JOIN-002</td><td>Two parts are one sentence only where the first cannot end, or the second cannot begin: an adposition or coordinator first without a clause of its own, an auxiliary first, a number and its units alone, or a word to be the head of a side said before its noun. A capital or small first letter counts only where the text shows case.</td></tr>
+<tr><td>REQ-JOIN-003</td><td>A yes or no after a label (<code>:</code>, <code>-</code>, <code>?</code>) or after a word that does not govern it closes its sentence; a command, or a yes or no and a comma, never joins; a stop written after a word that cannot end is not believed.</td></tr>
+<tr><td>REQ-JOIN-004</td><td>A pause in the word times only adds evidence: where a join rests on weak evidence (a head, a one-word phrase, case) and the speaker paused at least <code>JOIN_PAUSE_MS</code>, the two are kept apart and marked unsure; without word times the words decide alone, and none of the ordinary cases of the tests is left unsure.</td></tr>
+<tr><td>REQ-JOIN-005</td><td>The rule names no word of any language: it reads the language's grammar, and a test checks its source for words.</td></tr>
+<tr><td>REQ-JOIN-007</td><td>The rule placer cuts sentences by this rule: a part that goes on the sentence before is routed with it, a stop written after a word that cannot end does not cut, and two sentences cut where a part ended without its stop are two items, never one, also in one field; a new sentence the rule was unsure of is shown &quot;to confirm&quot;.</td></tr>
+<tr><td>REQ-JOIN-008</td><td>A noun phrase left open at a part's end is undecidable from the words: in a head-initial language an adposition, a determiner and one word (&quot;on the north&quot;) before a next part whose first word can be its head; in a head-final one a genitive and one word without a case ending before a word that is, or by an ending the language lists as ambiguous (case or verb) may be, case-marked. Without word times the two are kept apart and marked unsure, with the reason (<code>JoinReason::OpenObject</code>, <code>OpenGenitive</code>); with word times, no pause joins them and a pause keeps them two. A next part that starts a new noun phrase (a determiner, or a modifier and a noun) is two.</td></tr>
+<tr><td>REQ-JOIN-009</td><td>The joining rule after typed words is offered to hosts through the JSON engine and both npm packages (<code>afterTyped(typed, said, code?)</code>), as <code>{ join, reason, between }</code>; a language the settings do not have is refused with an error naming it.</td></tr>
+<tr><td>REQ-JOIN-006</td><td>The grammar is a language setting (<code>LanguageDraft::grammar</code>): closed word classes by their Universal Dependencies tags, words that need a head, case endings, head direction and stop. Data is shipped for <code>en</code>, <code>bn</code> and <code>es</code>; a grammar the host gives is kept through the byte form; a language with no grammar never joins on its words.</td></tr>
 </tbody>
 </table></div>
 <h2 id="fixed-when-it-compiles"><a class="anchor" href="#fixed-when-it-compiles">Fixed when it compiles</a></h2>
@@ -279,6 +302,21 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-VOICE-006</td><td>A fixed command the language switches on in <code>trailing_commands</code> also acts at the end of a longer phrase, but only where it is a sentence of its own or stands after a pause of <code>command_pause_ms</code> in the word times; anywhere else, and when a dispute meets its words, it stays as words. Its own words are withdrawn; &quot;scratch that&quot; there undoes its phrase (or, with <code>undo_last_sentence</code>, only the sentence before it). Nothing is switched on by default, and a command that moves the cursor cannot be switched on. The words taken are worked out again from the events.</td></tr>
 <tr><td>REQ-VOICE-008</td><td>With a language's <code>undo_last_sentence</code> on, &quot;scratch that&quot; (said alone, or at the end of a phrase) takes back only the last sentence of the phrase, back to a sentence end or a pause in the word times: its words are withdrawn and the engine's items holding them go. A phrase of one sentence, or a last sentence with a word the person holds or a question waits on, is undone as a whole. Off (the default), the whole phrase goes, as in 0.1.0.</td></tr>
 <tr><td>REQ-VOICE-007</td><td>Corrections never eat findings: &quot;no&quot; followed by anything but one heard decisive word (&quot;No crack.&quot;, &quot;No left window.&quot;, &quot;No.&quot;), in any language (&quot;না ফাটল।&quot;), stays as words, and so does a correction with no decisive word before it.</td></tr>
+<tr><td>REQ-VOICE-009</td><td>Text commands (<code>NewLine</code>, <code>NewParagraph</code>, <code>FullStop</code>), each a phrase said alone, are no action: their words stay, and the item holding all of them gets the form of the rule of the same name from the core, so its text shows a line break, an empty line or a full stop joined to the word before, with the heard words as the source. Several phrases may name one command; inside a longer phrase they are words. The rule placer sends such a phrase where the sentence before it went.</td></tr>
+<tr><td>REQ-VOICE-010</td><td><code>StopDictation</code> is a <code>Spoken</code> event the host acts on, its words withdrawn; <code>NextField</code> and <code>PreviousField</code> move the cursor to the next or previous field of the layout that takes words (with no cursor, &quot;next field&quot; goes to the first), as an event; a move that cannot be made stays words.</td></tr>
+<tr><td>REQ-VOICE-011</td><td>A phrase is compared with its words in normal form, where marks that combine with a letter (vowel signs, hasanta, nukta) count as letters and a closing full stop or danda (<code>।</code>, <code>॥</code>) is punctuation: <code>মুছে দাও</code> matches with and without <code>।</code>.</td></tr>
+</tbody>
+</table></div>
+<h2 id="headings-misheard"><a class="anchor" href="#headings-misheard">Headings misheard</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-HEAD-001</td><td>A phrase that, as a whole and said alone, is close to a spoken name of a field in its language (<code>FieldDraft::names</code>) but not equal to it raises a question of kind <code>NearHeading</code>, holding all its words, with the phrase as heard as option 0 and the name as option 1; never a silent guess. While it is open, every engine item holding a word of a later phrase (or of an answer standing in one) names it and is shown to confirm; choosing the name makes it the phrase's words, and everything is placed again.</td></tr>
+<tr><td>REQ-HEAD-002</td><td>Closeness is letter edits per thousand letters of the longer of the phrase and the name, in normal form; the limit is a setting per language, <code>near_heading_permille</code> (0 to 500, 0 never asks), with a measured default (300) that separates misheard headings from ordinary short answers, held by a table in a test.</td></tr>
+<tr><td>REQ-HEAD-003</td><td>Stays text, with no question: a phrase holding a decisive word the name does not hold (&quot;Not cracked.&quot;, &quot;No.&quot;, &quot;Left.&quot;), a phrase of more words than the name and one more (a name inside a longer sentence), and the exact name.</td></tr>
+<tr><td>REQ-HEAD-004</td><td>The limit is read from settings with a default when left out, so earlier settings load unchanged; it is written in a journal only when not 0, behind a flag bit, so the encoding version stays 5 and a 0.1.0 journal reads (with the limit at 0, as it ran) and encodes to the same bytes.</td></tr>
+<tr><td>REQ-HEAD-005</td><td>When the first hearing is close to a name and the second hearing wrote that name exactly, the second hearing's answer is the phrase, with no question.</td></tr>
+<tr><td>REQ-HEAD-006</td><td>The rule placer shows a phrase waiting in a <code>NearHeading</code> question as not placed, to confirm, and routes the sentences after it to confirm until the next heading.</td></tr>
 </tbody>
 </table></div>
 <h2 id="live-words"><a class="anchor" href="#live-words">Live words</a></h2>
@@ -294,6 +332,16 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <thead><tr><th>Id</th><th>Requirement</th></tr></thead>
 <tbody>
 <tr><td>REQ-SIM-001</td><td>Seeded whole dictations with every fault of the world keep all checks at every step; a failing seed is printed and runs again alone.</td></tr>
+</tbody>
+</table></div>
+<h2 id="cost-as-a-dictation-grows"><a class="anchor" href="#cost-as-a-dictation-grows">Cost as a dictation grows</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-PERF-001</td><td>Reading the board in spoken order costs time in line with the words, not words times phrases. The board's JSON is written straight out and is byte for byte what 0.1.0 wrote for the same commands.</td></tr>
+<tr><td>REQ-PERF-002</td><td><code>board_changes(since)</code> gives only the items and phrase readings that changed after event <code>since</code>. Applied in order to an empty board, the changes give the board after every step, through undos, late and refused answers, edits and rebuilds. An event not reached yet answers <code>ReadWhole</code>, never a partial list.</td></tr>
+<tr><td>REQ-PERF-003</td><td>Finding the events after an event costs time in line with the events returned, not with all the events.</td></tr>
+<tr><td>REQ-PERF-004</td><td>The room for sound is made as sound needs it, up to <code>kept_sound_ms_max</code> and never past it. Blocks given back are reused first.</td></tr>
 </tbody>
 </table></div>
 <h1 id="requirements-of-shruti-place"><a class="anchor" href="#requirements-of-shruti-place">Requirements of shruti-place</a></h1>

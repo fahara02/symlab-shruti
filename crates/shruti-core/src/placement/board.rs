@@ -10,6 +10,7 @@ use crate::model::question::{Question, Reply};
 use crate::model::unmade::UnmadeChange;
 use crate::model::words::{Source, Span, WordRange};
 use crate::placement::items::Items;
+use crate::placement::marks::Marks;
 use crate::placement::sources::{SourceText, Sources, WordState};
 
 /// A word: its source and its position there.
@@ -40,6 +41,8 @@ pub struct Board {
     /// Spoken changes not carried out, by the part of their phrase, whose words stay: the
     /// board tells the person why. One that waits on a part not heard says which.
     pub unmade: BTreeMap<PartNo, UnmadeChange>,
+    /// The last event that changed each item and each phrase's reading.
+    pub marks: Marks,
 }
 
 impl Board {

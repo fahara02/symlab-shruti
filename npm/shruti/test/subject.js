@@ -6,4 +6,4 @@ import { pathToFileURL } from "node:url";
 const where = process.env.SHRUTI_SUBJECT;
 const subject = await import(where ? pathToFileURL(where).href : "../index.js");
 
-export const { Dictation, checkSettings } = subject;
+export const { Dictation, checkSettings, BoardView } = subject;

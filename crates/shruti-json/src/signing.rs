@@ -156,16 +156,18 @@ fn asked_json(what: &Happened) -> Option<Value> {
     Some(json!({
         "kind": "asked", "question": question.0, "part": part.0,
         "questionKind": question_kind(*kind),
+        "text": options.first().map_or("", |option| option.as_str()),
         "options": options.iter().map(|option| option.as_str()).collect::<Vec<&str>>(),
         "recommended": recommended,
     }))
 }
 
-/// `"heardDifferently"` or `"heardOnce"`.
+/// `"heardDifferently"`, `"heardOnce"` or `"nearHeading"`.
 fn question_kind(kind: shruti_core::QuestionKind) -> &'static str {
     match kind {
         shruti_core::QuestionKind::HeardDifferently => "heardDifferently",
         shruti_core::QuestionKind::HeardOnce => "heardOnce",
+        shruti_core::QuestionKind::NearHeading => "nearHeading",
     }
 }
 

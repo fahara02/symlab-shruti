@@ -3,7 +3,8 @@ name = "shruti-bench"
 description = "Measures recognisers on recorded test clips: word error rate, decisive-word error rate and deletions, latency per second of sound, refusals and timeouts, per recogniser and language, so a host can choose which recogniser comes first."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# shruti-native (which it depends on) needs 1.88.
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

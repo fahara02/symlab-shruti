@@ -24,7 +24,9 @@ pub use describe::{
 };
 pub use words::{Word, free_words, sentences};
 
-use shruti_core::{Dictation, Proposal};
+use std::collections::BTreeSet;
+
+use shruti_core::{Board, Certainty, Dictation, Place, Proposal, QuestionKind, Source, Spoken};
 
 /// Places by rules: headings, terms and the cursor, in that order (see the `route` module).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,13 +46,49 @@ impl RulePlacer {
     pub fn propose(&self, dictation: &Dictation) -> Proposal {
         let board = dictation.board();
         let words = free_words(board);
-        let sentences = sentences(&words);
+        let cut = words::sentences_by_grammar(dictation, &words);
+        let sentences: Vec<&[Word]> = cut.iter().map(|(sentence, _)| *sentence).collect();
+        let near_headings = near_heading_words(board);
+        let text_commands = text_command_words(dictation);
         let context = route::RouteContext {
             description: &self.description,
             layout: dictation.settings().layout(),
             focus: &dictation.durable().focus,
+            near_headings: &near_headings,
+            text_commands: &text_commands,
         };
-        let routed = route::route(&sentences, context);
+        let mut routed = route::route(&sentences, context);
+        for (sentence, (_, unsure)) in routed.iter_mut().zip(&cut) {
+            if *unsure && sentence.place != Place::Instruction {
+                sentence.certainty = Certainty::ToConfirm;
+            }
+        }
         assemble::assemble(&routed, board)
     }
+}
+
+/// Words of the open questions about a heading misheard.
+fn near_heading_words(board: &Board) -> BTreeSet<(Source, u32)> {
+    let asked = board.questions.values();
+    let near = asked.filter(|question| question.kind == QuestionKind::NearHeading);
+    near.flat_map(|question| {
+        let source = Source::Part(question.part);
+        (question.words.start..question.words.end).map(move |word| (source, word))
+    })
+    .collect()
+}
+
+/// Words of phrases that are, as a whole, text commands of their language ("new line").
+fn text_command_words(dictation: &Dictation) -> BTreeSet<(Source, u32)> {
+    let settings = dictation.settings();
+    let sources = dictation.board().sources.iter();
+    let commands = sources.filter(|(source, text)| {
+        let words: Vec<&str> = text.words.iter().map(Spoken::as_str).collect();
+        let language = settings.language(&text.language);
+        let command = language.and_then(|language| language.command(&words.join(" ")));
+        matches!(source, Source::Part(_)) && command.is_some_and(|c| c.text_rule().is_some())
+    });
+    commands
+        .flat_map(|(source, text)| (0..text.len()).map(move |word| (*source, word)))
+        .collect()
 }

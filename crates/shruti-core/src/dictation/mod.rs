@@ -13,6 +13,7 @@ pub mod person_commands;
 pub mod readiness;
 pub mod results;
 pub mod sound_commands;
+pub mod spoken_changes;
 pub mod stepper;
 pub mod trailing;
 pub mod voice;

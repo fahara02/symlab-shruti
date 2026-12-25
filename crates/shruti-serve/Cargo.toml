@@ -3,7 +3,8 @@ name = "shruti-serve"
 description = "The transports of a Symlab Shruti hub: gRPC, WebSocket, server-sent events with HTTP, over HTTP/1.1 and HTTP/2 (plain or TLS) from one listener, and the shruti-server binary with its config file."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# shruti-native (which it depends on) needs 1.88.
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

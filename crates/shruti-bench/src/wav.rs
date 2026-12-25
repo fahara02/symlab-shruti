@@ -96,10 +96,8 @@ pub fn read_wav(bytes: &[u8]) -> Result<Sound, WavProblem> {
         }
         if id == b"data" {
             let rate_hz = rate_hz.ok_or(WavProblem::NoFormat)?;
-            let samples = body
-                .chunks_exact(2)
-                .map(|pair| i16::from_le_bytes([first(pair), pair.get(1).copied().unwrap_or(0)]))
-                .collect();
+            let (pairs, _odd_byte) = body.as_chunks::<2>();
+            let samples = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
             return Ok(Sound { samples, rate_hz });
         }
         at = next;
@@ -197,11 +195,6 @@ fn between(samples: &[i16], position: u64, to: u64) -> i16 {
     let to = i64::try_from(to).unwrap_or(1);
     let step = rise.saturating_mul(fraction).checked_div(to).unwrap_or(0);
     i16::try_from(i64::from(before).saturating_add(step)).unwrap_or(before)
-}
-
-/// The first byte, or 0.
-fn first(bytes: &[u8]) -> u8 {
-    bytes.first().copied().unwrap_or(0)
 }
 
 /// Two bytes as an array; zeros when short.

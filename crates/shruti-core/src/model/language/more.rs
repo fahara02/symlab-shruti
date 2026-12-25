@@ -7,20 +7,27 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::encoding::reader::{DecodeError, Decoder};
-use crate::encoding::writer::Encoder;
+use crate::base::units::Permille;
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
+use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::WORD_LIST_MAX;
 use crate::model::form::VoiceCommand;
+use crate::model::grammar::{Grammar, data};
 use crate::model::language::{Language, LanguageDraft, normal_form, normal_phrase};
 use crate::model::problem::SettingsProblem;
 use crate::model::spelling::{folded, is_digit_zero, written_with};
 
 /// The bit of the `digits_are_decisive` byte that says the new settings follow.
 const EXTENDED: u8 = 2;
+/// The bit that says a grammar the host gave follows (after the new settings, when they do).
+const GRAMMAR: u8 = 4;
+/// The bit that says a near-heading limit other than 0 follows (after the grammar, when it
+/// does): a language read from 0.1.0 has none, so it never asks about a misheard heading.
+const NEAR_HEADING: u8 = 8;
 
 /// The bit of the `digits_are_decisive` byte that says the settings of spoken changes follow:
 /// the decisive words hidden in longer words, and the phrases of agreement.
-const CHANGES: u8 = 4;
+const CHANGES: u8 = 16;
 
 /// The phrases of agreement of English, when its settings name none.
 const ENGLISH_AGREEMENTS: [&str; 3] = ["that's right", "that is right", "correct"];
@@ -38,6 +45,10 @@ pub struct More {
     hidden_decisive: BTreeSet<String>,
     /// Phrases of agreement in normal form; `None`: the language's defaults.
     agreements: Option<BTreeSet<String>>,
+    /// The grammar the host gave; empty: the one shipped for the code.
+    given_grammar: Grammar,
+    /// Derived: the grammar in use, the host's or the one shipped.
+    grammar: Grammar,
     /// Derived: the compared forms of the decisive words.
     pub(super) decisive_forms: BTreeSet<String>,
     /// Derived: the number words in their folded spelling, with their values.
@@ -46,7 +57,12 @@ pub struct More {
 
 impl More {
     /// The newer settings of a draft; the derived forms follow with `Language::derive`.
-    pub(super) fn of(draft: &LanguageDraft) -> More {
+    pub(super) fn of(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) -> More {
+        let grammar = if draft.grammar.is_empty() {
+            Grammar::default()
+        } else {
+            Grammar::of(&draft.grammar, problems)
+        };
         More {
             trailing: draft.trailing_commands.iter().copied().collect(),
             digit_zero: draft.digit_zero,
@@ -62,6 +78,7 @@ impl More {
                     .map(|phrase| agreement_form(phrase))
                     .collect()
             }),
+            given_grammar: grammar,
             ..More::default()
         }
     }
@@ -69,6 +86,19 @@ impl More {
     /// True when every newer setting has its default.
     fn is_default(&self) -> bool {
         self.trailing.is_empty() && self.digit_zero.is_none() && !self.undo_last_sentence
+    }
+
+    /// Writes the settings of spoken changes, the hidden decisive words and the agreements,
+    /// when one is not its default.
+    fn encode_changes(&self, out: &mut Encoder) {
+        if self.changes_default() {
+            return;
+        }
+        out.list(&self.hidden_decisive.iter().cloned().collect::<Vec<_>>());
+        out.bool(self.agreements.is_some());
+        if let Some(agreements) = &self.agreements {
+            out.list(&agreements.iter().cloned().collect::<Vec<_>>());
+        }
     }
 
     /// True when the settings of spoken changes have their defaults.
@@ -107,11 +137,21 @@ impl More {
         }
     }
 
-    /// Writes `digits_are_decisive`, and the newer settings when one is not its default.
-    pub(super) fn encode_with(&self, digits_are_decisive: bool, out: &mut Encoder) {
+    /// Writes `digits_are_decisive`, the newer settings when one is not its default, the
+    /// grammar the host gave, and the near-heading limit when it is not 0.
+    pub(super) fn encode_with(
+        &self,
+        (digits_are_decisive, near_heading): (bool, Permille),
+        out: &mut Encoder,
+    ) {
         let extended = !self.is_default();
-        let changes = !self.changes_default();
-        let flag = if extended { EXTENDED } else { 0 } | if changes { CHANGES } else { 0 };
+        let grammar = !self.given_grammar.is_empty();
+        let near = near_heading.get() != 0;
+        let changes = if self.changes_default() { 0 } else { CHANGES };
+        let flag = if extended { EXTENDED } else { 0 }
+            | if grammar { GRAMMAR } else { 0 }
+            | if near { NEAR_HEADING } else { 0 }
+            | changes;
         out.tag(u8::from(digits_are_decisive) | flag);
         if extended {
             out.list(&self.trailing.iter().copied().collect::<Vec<_>>());
@@ -119,28 +159,37 @@ impl More {
             out.option(zero.as_ref());
             out.bool(self.undo_last_sentence);
         }
-        if changes {
-            out.list(&self.hidden_decisive.iter().cloned().collect::<Vec<_>>());
-            out.bool(self.agreements.is_some());
-            if let Some(agreements) = &self.agreements {
-                out.list(&agreements.iter().cloned().collect::<Vec<_>>());
-            }
+        if grammar {
+            self.given_grammar.encode(out);
         }
+        if near {
+            near_heading.encode(out);
+        }
+        self.encode_changes(out);
     }
 
-    /// Reads what `encode_with` wrote: `digits_are_decisive` and the newer settings.
-    pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More), DecodeError> {
+    /// Reads what `encode_with` wrote: `digits_are_decisive`, the newer settings, the grammar
+    /// and the near-heading limit (0 when none was written).
+    pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More, Permille), DecodeError> {
         let at = input.position();
         let byte = input.tag()?;
-        if byte > (CHANGES | EXTENDED | 1) {
+        if byte > (CHANGES | NEAR_HEADING | GRAMMAR | EXTENDED | 1) {
             return Err(DecodeError::BadTag { at });
         }
         let digits_are_decisive = (byte & 1) == 1;
         let mut more = if byte & EXTENDED == 0 {
             More::default()
         } else {
-            More::decoded_extended(input, at)?
+            More::decoded_newer(input, at)?
         };
+        if byte & GRAMMAR != 0 {
+            let grammar_at = input.position();
+            more.given_grammar = Grammar::decoded(input)?;
+            if more.given_grammar.is_empty() {
+                return Err(DecodeError::NotCanonical { at: grammar_at });
+            }
+        }
+        let near_heading = Self::near_heading(input, byte)?;
         if byte & CHANGES != 0 {
             more.hidden_decisive = input.ordered_list()?.into_iter().collect();
             let agreements = if input.bool()? {
@@ -153,11 +202,24 @@ impl More {
                 return Err(DecodeError::NotCanonical { at });
             }
         }
-        Ok((digits_are_decisive, more))
+        Ok((digits_are_decisive, more, near_heading))
     }
 
-    /// Reads the settings behind the `EXTENDED` bit.
-    fn decoded_extended(input: &mut Decoder<'_>, at: u64) -> Result<More, DecodeError> {
+    /// The near-heading limit after the byte, when its bit says one follows; 0 otherwise.
+    fn near_heading(input: &mut Decoder<'_>, byte: u8) -> Result<Permille, DecodeError> {
+        if byte & NEAR_HEADING == 0 {
+            return Ok(Permille::default());
+        }
+        let near_at = input.position();
+        let near = Permille::decode(input)?;
+        if near.get() == 0 {
+            return Err(DecodeError::NotCanonical { at: near_at });
+        }
+        Ok(near)
+    }
+
+    /// Reads the newer settings that follow the flag `EXTENDED`.
+    fn decoded_newer(input: &mut Decoder<'_>, at: u64) -> Result<More, DecodeError> {
         let trailing = input.ordered_list::<VoiceCommand>()?.into_iter().collect();
         let zero_at = input.position();
         let zero = input.option::<u64>()?;
@@ -185,6 +247,11 @@ impl More {
 impl Language {
     /// Works out the derived forms, once the lists are in place.
     pub(super) fn derive(&mut self) {
+        self.more.grammar = if self.more.given_grammar.is_empty() {
+            data::shipped(&self.code).unwrap_or_default()
+        } else {
+            self.more.given_grammar.clone()
+        };
         self.more.numbers_folded = self
             .numbers
             .iter()
@@ -224,6 +291,13 @@ impl Language {
                 .contains(command)
                 .then_some((*command, start))
         })
+    }
+
+    /// The grammar that tells where a sentence may end and begin: the host's, or the one
+    /// shipped for the language's code; empty for a code with none.
+    #[must_use]
+    pub fn grammar(&self) -> &Grammar {
+        &self.more.grammar
     }
 
     /// True when "scratch that" takes back only the last sentence of a phrase.
@@ -269,6 +343,7 @@ fn agreement_form(phrase: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::More;
+    use crate::base::units::Permille;
     use crate::encoding::reader::{DecodeError, Decoder};
     use crate::encoding::writer::Encoder;
     use crate::model::form::VoiceCommand;
@@ -276,7 +351,7 @@ mod tests {
     fn bytes(more: &More, digits: bool) -> Vec<u8> {
         let mut out = Encoder::new();
         let start = out.bytes().len();
-        more.encode_with(digits, &mut out);
+        more.encode_with((digits, Permille::default()), &mut out);
         out.bytes()[start..].to_vec()
     }
 
@@ -294,7 +369,7 @@ mod tests {
         let written = bytes(&set, true);
         assert_eq!(written[0], 3);
         let read = More::decoded(&mut Decoder::new(&written)).unwrap();
-        assert_eq!(read, (true, set));
+        assert_eq!(read, (true, set, Permille::default()));
     }
 
     // covers: REQ-FIX-005, REQ-SAME-002
@@ -306,18 +381,18 @@ mod tests {
             ..More::default()
         };
         let written = bytes(&set, true);
-        assert_eq!(written[0], 5);
+        assert_eq!(written[0], 17);
         let read = More::decoded(&mut Decoder::new(&written)).unwrap();
-        assert_eq!(read, (true, set));
+        assert_eq!(read, (true, set, Permille::default()));
         let both = More {
             undo_last_sentence: true,
             agreements: Some(std::collections::BTreeSet::new()),
             ..More::default()
         };
         let written = bytes(&both, false);
-        assert_eq!(written[0], 6);
+        assert_eq!(written[0], 18);
         let read = More::decoded(&mut Decoder::new(&written)).unwrap();
-        assert_eq!(read, (false, both));
+        assert_eq!(read, (false, both, Permille::default()));
     }
 
     // covers: REQ-SAME-002
@@ -326,12 +401,27 @@ mod tests {
         let empty = [2, 0, 0, 0];
         let read = More::decoded(&mut Decoder::new(&empty));
         assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
-        let read = More::decoded(&mut Decoder::new(&[8]));
+        let read = More::decoded(&mut Decoder::new(&[32]));
         assert_eq!(read, Err(DecodeError::BadTag { at: 0 }));
-        let no_change_settings = [4, 0, 0];
+        let no_change_settings = [16, 0, 0];
         let read = More::decoded(&mut Decoder::new(&no_change_settings));
         assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
         let bad_zero = [2, 0, 1, 0x80, 0x80, 0xC4, 0x00, 0];
         assert!(More::decoded(&mut Decoder::new(&bad_zero)).is_err());
+    }
+
+    // covers: REQ-HEAD-004
+    #[test]
+    fn a_near_heading_limit_is_written_only_when_not_zero() {
+        let mut out = Encoder::new();
+        let start = out.bytes().len();
+        let limit = Permille::new(300).unwrap();
+        More::default().encode_with((true, limit), &mut out);
+        let written = out.bytes()[start..].to_vec();
+        assert_eq!(written, vec![9, 0xAC, 0x02]);
+        let read = More::decoded(&mut Decoder::new(&written)).unwrap();
+        assert_eq!(read, (true, More::default(), limit));
+        let zero = More::decoded(&mut Decoder::new(&[8, 0]));
+        assert_eq!(zero, Err(DecodeError::NotCanonical { at: 1 }));
     }
 }

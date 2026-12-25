@@ -7,14 +7,16 @@ use std::sync::Arc;
 
 use crate::base::fault::{InternalFault, ensure};
 use crate::base::spoken::Spoken;
-use crate::base::units::{Epoch, PartNo, QuestionId, Revision, SampleOffset, Seq};
+use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
+use crate::model::item::Change;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::Reply;
 use crate::model::settings::Settings;
 use crate::model::words::{Source, Span};
 use crate::placement::board::Board;
+use crate::placement::marks::Marked;
 use crate::placement::sources::WordState;
 
 /// The state rebuilt from events.
@@ -143,10 +145,12 @@ impl Durable {
                 ensure(self.phrases.contains(part), "undo-a-phrase")?;
                 self.phrases.retain(|phrase| phrase != part);
                 self.board.withdraw(*part);
+                self.mark(Marked::Part(*part));
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Edited { items } => {
                 self.board.items.give_to_person(items);
+                self.mark_items(items.iter().copied());
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Placed(placement) => {
@@ -155,6 +159,10 @@ impl Durable {
                     "placements-in-order",
                 )?;
                 self.board.apply_changes(&placement.changes);
+                self.mark_items(placement.changes.iter().map(|change| match change {
+                    Change::Added(item) | Change::Replaced(item) => item.id,
+                    Change::Removed(id) => *id,
+                }));
                 self.placement_revision = placement.revision;
             }
             EventKind::Asked(question) => self.board.ask(question),
@@ -184,6 +192,7 @@ impl Durable {
         ensure(self.unheard.remove(&part), "late-text-of-a-part-not-heard")?;
         ensure(!text.as_str().trim().is_empty(), "late-text-has-words")?;
         self.board.add_phrase(part, text, false);
+        self.mark(Marked::Part(part));
         let code = self.language_of(part).to_owned();
         self.mark_decisive(Source::Part(part), &code);
         let at = self.phrases.partition_point(|phrase| *phrase < part);
@@ -211,6 +220,9 @@ impl Durable {
         )?;
         let part = self.board.questions.get(&question).map(|open| open.part);
         let amendment = self.board.answer(question, reply);
+        if let Some(part) = part {
+            self.mark(Marked::Part(part));
+        }
         if let (Some(source), Some(part)) = (amendment, part) {
             let code = self.language_heard(part);
             self.mark_decisive(source, &code);
@@ -250,6 +262,7 @@ impl Durable {
         })?;
         let part = self.board.sources.get(source).and_then(|text| text.answers);
         if let Some(part) = part {
+            self.mark(Marked::Part(part));
             let code = self.language_heard(part);
             self.mark_decisive(source, &code);
         }
@@ -283,6 +296,21 @@ impl Durable {
         }
     }
 
+    /// Records that the event being applied changed `marked` on the board.
+    fn mark(&mut self, marked: Marked) {
+        self.board.marks.mark(marked, self.last_seq);
+    }
+
+    /// Records that the event being applied changed these items: on the board, or taken off
+    /// it. An id that was never an item is not marked.
+    fn mark_items(&mut self, ids: impl Iterator<Item = ItemId>) {
+        for id in ids {
+            if id < self.board.items.next_id() {
+                self.mark(Marked::Item(id));
+            }
+        }
+    }
+
     /// Withdraws the words a spoken command takes besides its phrase (a command at the end of
     /// a phrase, the last sentence "scratch that" takes back), worked out again from the board.
     fn take_trailing(&mut self, part: PartNo, command: crate::model::form::VoiceCommand) {
@@ -290,6 +318,13 @@ impl Durable {
         if let Some(span) = taken {
             if let Some(text) = self.board.sources.get_mut(span.source) {
                 text.set_state(span.words, WordState::Withdrawn);
+            }
+            let phrase = match span.source {
+                Source::Part(phrase) => Some(phrase),
+                Source::Amendment(_) => self.board.sources.get(span.source).and_then(|t| t.answers),
+            };
+            if let Some(phrase) = phrase {
+                self.mark(Marked::Part(phrase));
             }
             self.owner_revision = self.owner_revision.next();
         }
@@ -335,6 +370,7 @@ impl Durable {
             text.times = phrase.times.clone();
         }
         self.phrases.push(phrase.part);
+        self.mark(Marked::Part(phrase.part));
         self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())
     }

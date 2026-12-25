@@ -8,6 +8,32 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- `dictation.afterTyped(typed, said, code?)` in both npm packages (and `Engine::after_typed` in shruti-engine-json): what goes between words a person typed and words said after them, by the language's joining rule.
+
+- Headings misheard: a phrase that, as a whole and said alone, is close to a field's spoken name in its language
+  (`FieldDraft::names`) but not equal to it ("Sommery." for "Summary") raises a question of the new kind
+  `QuestionKind::NearHeading` (JSON `"nearHeading"`), option 0 the words as heard, option 1 the name; never a silent
+  guess. While it is open, every engine item holding words said after it names the question in `disputes` and is
+  shown to confirm; choosing the name makes it the phrase's words and everything is placed again. A second hearing
+  that wrote the name exactly settles it with no question. A phrase with a decisive word the name lacks ("Not
+  cracked.", "No.", "Left."), a name inside a longer sentence and the exact name stay text.
+- Setting `LanguageDraft::near_heading_permille` (JSON `nearHeadingPermille`): how far, in letter edits per
+  thousand letters, such a phrase may be from the name; 0 to 500, 0 never asks, default 300, measured on a table of
+  misheard headings and ordinary short answers (`recognition/heading.rs`). Left out, it takes the default, so 0.1.0
+  settings load unchanged.
+- `shruti-place`: the rule placer shows a phrase waiting in a `NearHeading` question as not placed, to confirm, and
+  routes the sentences after it to confirm until the next heading.
+- More spoken commands, fixed phrases set per language as before, several phrases per command:
+  `VoiceCommand::NewLine`, `NewParagraph` and `FullStop` (JSON `"newLine"`, `"newParagraph"`, `"fullStop"`) are text
+  commands: their words stay and the item holding them gets a form of the new rules `Rule::NewLine`,
+  `Rule::NewParagraph`, `Rule::FullStop`, so its text shows `\n`, `\n\n` or a full stop joined to the word before,
+  with the words said as the source. `StopDictation` (`"stopDictation"`) is a `spoken` event the host acts on;
+  `NextField` and `PreviousField` (`"nextField"`, `"previousField"`) move the cursor in page order, as a `focusSet`
+  event. The rule placer sends a text command where the sentence before it went.
+
+- Every question kind has the same shape: JSON questions (and `asked` history entries) carry `text`, the words to
+  show (option 0), beside `options`; `Question::text()` in Rust; `QuestionBase` in `index.d.ts`. A page may ignore an
+  unknown event or wish kind, never a question.
 - `@fhr-den/symlab-shruti-node`: the dictation as a native Node.js addon (napi-rs, crate `shruti-node`), for Node,
   Bun, Deno and Electron without WebAssembly. The same API and `index.d.ts` as `@fhr-den/symlab-shruti`, so
   switching is one import, and the same JSON for the same commands, byte for byte (a parity test compares every
@@ -75,6 +101,19 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `PlaceField`, `PlaceDescription`, `RulePlace`, `RulePlacedItem` and `RulePlacedAnswer` in `index.d.ts`.
 - `shruti-wasm`: `Engine::place_by_rules`, `rule_answer`, `read_description` and `read_place_wish` behind it, and a
   dependency on `shruti-place`.
+- Board changes since an event (REQ-PERF-002). `shruti-core`: `Dictation::board_changes(since)` gives
+  `BoardSince::Changes(BoardChanges { since, seq, items, removed, reading })`, only the items and phrase readings that
+  changed after event `since`, or `BoardSince::ReadWhole { seq }` for an event not reached yet (never a partial list).
+  `Board::reading_of(parts)` gives the reading of some phrases. `Board::marks` (`Marks`, `Marked`) holds the last event
+  that changed each item and phrase. It is written only while events are applied, so replay gives the same.
+  `shruti-json`: `board_changes_json`, `board_changes_json_text`. npm: `dictation.boardChanges(sinceSeq)`, the
+  `BoardChanges` and `PhraseReading` types, and `BoardView`, which keeps a board up to date from the changes.
+- `shruti-json`: `board_json_text`, the board's JSON written straight out; the same bytes as `board_json(..).to_string()`.
+- `WordKey` is exported from `shruti-core`.
+- docs: how to show later parts while an earlier one is still being heard (javascript.md), and the design of an option
+  that emits them at once (design/later-parts.md).
+- Measurements: `crates/shruti-wasm/tests/length.rs` (native and through the JSON engine) and
+  `npm/shruti/bench/length.js` (through the package) time each phrase at 10, 100 and 300 parts.
 - Commands at the end of a phrase: `LanguageDraft::trailing_commands` (JSON `trailingCommands`, default none) lets a
   fixed command also act at the end of a longer phrase, where it is a sentence of its own or stands after a pause of
   300 ms (`command_pause_ms`) in the word times: "Twelve millimetres. Scratch that." Anywhere else, or when a dispute
@@ -103,11 +142,15 @@ All notable changes to Symlab Shruti are documented here. The format follows
   typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
-
 - "no, <word>" replaces the decisive word of the phrase before only when it has exactly one: "The left door is not
   open." / "No, right." no longer replaces "not" (0.1.0 took the last decisive word) but says `SeveralTargets`.
   "change <a> to <b>" changes the words only when the newest phrase holding them holds them once.
 
+- The room for sound is a bound, not a reservation (REQ-PERF-004). A dictation used to set aside all of
+  `kept_sound_ms_max` when it started (19.2 MB for 600 s). The room is now made as sound comes, by doubling, never past
+  the bound, and blocks given back are reused first. A frame allocates only when the room grows (REQ-BOUND-004 says so
+  now). Frames past the limit are still refused.
+- The WebAssembly build uses `wasm-opt -O3` in place of `-Oz`, for speed.
 - With `number_words` set, number words are decisive (they compare as digits): "twelve" / "thirteen" now raises a
   question, as a number must.
 - Enums a host or a transport matches on are `#[non_exhaustive]`: `HearFailure`, `HttpSetupError`, `Body`, `Sent`
@@ -125,14 +168,49 @@ All notable changes to Symlab Shruti are documented here. The format follows
   key is `HttpSetupError::BadKey`); `Secret::reveal` is public. `shruti_place_ai::Question` is now `ModelQuestion`.
 - The worker's code (`shruti_native::worker`) and shruti-serve's plumbing modules are `#[doc(hidden)]`: not part of
   the API.
+- Phrases are compared with marks that combine with a letter (vowel signs, hasanta, nukta) as letters, so a closing
+  hasanta is no longer cut off; a closing full stop or danda (`।`, `॥`) is still punctuation (`normal_form`).
+- A language's near-heading limit is written behind bit 2 of its `digits_are_decisive` byte, only when not 0;
+  the encoding version stays 5, and 0.1.0 journals read (the limit at 0, as they ran) to the same bytes. The golden
+  `fixed-dictation.journal` grows by those two bytes (its language has the default limit, 300), and the golden JSON
+  of questions gains `text`.
 
 ### Fixed
-
+- Reading the board cost words times phrases (REQ-PERF-001). `Board::reading` scanned every source for answers at
+  every word of every phrase. That made `board()` (with its JSON) and the rule placer quadratic: at 300 phrases a page
+  paid about 220 ms a phrase through the npm package. The answers are now indexed once. `board()` gives the same bytes
+  as before (a golden digest from 0.1.0 checks it) and is written straight out, not built as JSON values first.
+- `Dictation::events_after` (npm `events(afterSeq)`) finds its start by halving, not by a scan from the first event
+  (REQ-PERF-003).
 - `shruti-wasm` builds again: the rule placer's messages no longer match `DescriptionProblem` exhaustively, which
   the 1.0 freeze made `non_exhaustive`; a fault it does not know yet is named by its debug form.
 
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
+- Words said after words the person typed no longer join a typed sentence silently. Typed "No crack" and said
+  "small chip in the left pane" read as one denied sentence. `Language::after_typed(typed, said)` now says what goes
+  between them: a space where the typed words cannot end there ("There is no" + "broken glass": one sentence), the
+  language's stop where they can ("No crack" + "Small chip ...": `. `; Bangla `। `), or nothing, with the said words
+  in an item of their own, where the language has no stop or the evidence disagrees (REQ-JOIN-001, 003). The same
+  holds in Bangla: typed "বাম জানালায়" and said "কোনো দাগ নেই।" are one sentence (the case ending needs its
+  predicate); typed "না" or "নেই" and a said finding are two.
+- Two spoken sentences cut apart by a part's end without a stop no longer run into one. The rule placer cut every
+  part off at its end and then joined neighbouring sentences of one field into one item, so "A crack in the left
+  lower" and "The right frame is loose." read as one sentence, while a real continuation ("the left lower" + "lobe
+  is clear.") was routed alone. Now a part goes on the sentence before only where that cannot end or the part cannot
+  begin (`Language::joint`); otherwise the two are two items, and a stop written after a word that cannot end
+  ("There is no. Water.") does not cut (REQ-JOIN-002, 007). A noun phrase left open at a part's end ("on the
+  north" + "Wall is wet."; in Bangla a genitive and one word + a case-marked word) cannot be told from words: it is
+  kept apart and marked unsure with its reason, joined only when word times show no pause (REQ-JOIN-008). Bangla, with no capitals, is decided by its words and
+  the danda.
+- The rule reads a grammar per language, not words in code: `LanguageDraft::grammar` (`GrammarDraft`: closed
+  word classes by their Universal Dependencies tags, words that need a head, case endings, head direction and
+  stop), shipped for `en`, `bn` and `es` and used when the field is left empty. A pause in the word times only adds
+  doubt (`Join::Unsure`, shown "to confirm"), never a join (REQ-JOIN-004 to 006). A grammar the host sets is written
+  behind its own bit of the `digits_are_decisive` byte, so settings without one encode as before.
+- Two hearings that say one quantity in other words no longer raise a question: "twenty five" and "25", "twelve
+  point five" and "12.5", "12mm" and "12 mm", "12 millimetres" and "12mm". A different quantity, number words that
+  make no number, and a word heard as a number ("to" and "2") still ask (REQ-DOUBT-015).
 - The danda `।` (U+0964) and double danda `॥` (U+0965) end a sentence like `.`: a decisive word before them no longer
   has to stay with the next word, so `ডান জানালা না। বাম জানালা ভাঙা।` may go to two items without `splitsDecisive`.
   The rule placer (`shruti_place::sentences`) cuts sentences there too, and anchoring treats them as closing

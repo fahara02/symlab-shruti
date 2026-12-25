@@ -892,6 +892,7 @@
         ],
         "part": 0,
         "recommended": null,
+        "text": "left",
         "words": {
           "end": 1,
           "start": 0
@@ -1262,6 +1263,7 @@
         ],
         "part": 0,
         "recommended": null,
+        "text": "left",
         "words": {
           "end": 3,
           "start": 2

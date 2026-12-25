@@ -21,3 +21,4 @@ if (typeof process === "object" && process.versions?.node && wasmUrl.protocol ==
 }
 
 export const { Dictation, checkSettings } = createApi({ RawDictation, checkSettings: rawCheckSettings });
+export { BoardView } from "./dictation.js";

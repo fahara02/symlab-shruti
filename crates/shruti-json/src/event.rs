@@ -112,7 +112,8 @@ pub fn not_carried_out_json(reason: &NotCarriedOut) -> Value {
     }
 }
 
-/// `"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"` or `"goTo"`.
+/// `"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`, `"newLine"`,
+/// `"newParagraph"`, `"fullStop"`, `"stopDictation"`, `"nextField"` or `"previousField"`.
 #[must_use]
 pub fn voice_command_json(command: VoiceCommand) -> Value {
     Value::from(match command {
@@ -121,6 +122,12 @@ pub fn voice_command_json(command: VoiceCommand) -> Value {
         VoiceCommand::Change => "change",
         VoiceCommand::NextRow => "nextRow",
         VoiceCommand::GoTo => "goTo",
+        VoiceCommand::NewLine => "newLine",
+        VoiceCommand::NewParagraph => "newParagraph",
+        VoiceCommand::FullStop => "fullStop",
+        VoiceCommand::StopDictation => "stopDictation",
+        VoiceCommand::NextField => "nextField",
+        VoiceCommand::PreviousField => "previousField",
     })
 }
 
@@ -251,13 +258,15 @@ pub fn item_json(item: &Item) -> Value {
     })
 }
 
-/// `{ id, kind, part, words, options, recommended }`; `recommended` is the option two of three
+/// `{ id, kind, part, words, text, options, recommended }`, the same keys for every kind, so a
+/// page shows any question by `text` and `options`; `recommended` is the option two of three
 /// hearings agree on, or `null`.
 #[must_use]
 pub fn question_json(question: &Question) -> Value {
     let kind = match question.kind {
         QuestionKind::HeardDifferently => "heardDifferently",
         QuestionKind::HeardOnce => "heardOnce",
+        QuestionKind::NearHeading => "nearHeading",
     };
     let options = question.options.iter().map(|option| option.as_str());
     json!({
@@ -265,7 +274,60 @@ pub fn question_json(question: &Question) -> Value {
         "kind": kind,
         "part": question.part.0,
         "words": word_range_json(question.words),
+        "text": question.text(),
         "options": options.collect::<Vec<&str>>(),
         "recommended": question.recommended,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use shruti_core::{PartNo, Question, QuestionId, QuestionKind, Spoken, WordRange};
+
+    use super::question_json;
+
+    /// Every kind of question; the match fails to compile when a kind is added and not listed.
+    fn every_kind() -> Vec<QuestionKind> {
+        let listed = [
+            QuestionKind::HeardDifferently,
+            QuestionKind::HeardOnce,
+            QuestionKind::NearHeading,
+        ];
+        for kind in listed {
+            match kind {
+                QuestionKind::HeardDifferently
+                | QuestionKind::HeardOnce
+                | QuestionKind::NearHeading => {}
+            }
+        }
+        listed.to_vec()
+    }
+
+    // covers: REQ-DOUBT-016
+    #[test]
+    fn every_question_kind_has_the_same_keys_and_shows_its_text_and_options() {
+        let mut shapes = Vec::new();
+        for kind in every_kind() {
+            let question = Question {
+                id: QuestionId(0),
+                kind,
+                part: PartNo(1),
+                words: WordRange { start: 0, end: 1 },
+                options: vec![
+                    Spoken::new("Sommery.".to_owned()),
+                    Spoken::new("x".to_owned()),
+                ],
+                recommended: None,
+            };
+            let written = question_json(&question);
+            let object = written.as_object().expect("an object");
+            let keys: Vec<&String> = object.keys().collect();
+            assert_eq!(written["text"], "Sommery.", "{kind:?}");
+            assert_eq!(written["options"][1], "x", "{kind:?}");
+            assert!(written["kind"].is_string(), "{kind:?}");
+            shapes.push(keys.into_iter().cloned().collect::<Vec<String>>());
+        }
+        shapes.dedup();
+        assert_eq!(shapes.len(), 1, "one shape for every kind: {shapes:?}");
+    }
 }

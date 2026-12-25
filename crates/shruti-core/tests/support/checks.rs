@@ -17,6 +17,76 @@ pub struct Observer {
     pub steps: u64,
     /// Situations this run reached, to prove the seeds reach every one (situation counters).
     pub seen: BTreeSet<&'static str>,
+    /// The board as a host keeps it from `board_changes` alone.
+    pub mirror: Mirror,
+}
+
+/// A board kept from `Dictation::board_changes` alone, as a host keeps it (REQ-PERF-002).
+#[derive(Debug, Default)]
+pub struct Mirror {
+    pub seq: Seq,
+    pub items: BTreeMap<ItemId, Item>,
+    pub reading: BTreeMap<PartNo, Vec<WordKey>>,
+}
+
+impl Mirror {
+    /// Applies changes; false for `ReadWhole`.
+    pub fn apply(&mut self, changes: BoardSince) -> bool {
+        let BoardSince::Changes(changes) = changes else {
+            return false;
+        };
+        for item in changes.items {
+            self.items.insert(item.id, item);
+        }
+        for id in changes.removed {
+            self.items.remove(&id);
+        }
+        self.reading.extend(changes.reading);
+        self.seq = changes.seq;
+        true
+    }
+
+    /// Brings the mirror up to date and checks that it is the board: the same items, by id,
+    /// and the same reading. Every so often a mirror built from event 0 is checked too, and an
+    /// event not reached yet must answer `ReadWhole`.
+    pub fn check(&mut self, label: &str, dictation: &Dictation, from_scratch: bool) {
+        assert!(
+            self.apply(dictation.board_changes(self.seq)),
+            "{label}: board changes since a seen event answered ReadWhole"
+        );
+        self.compare(label, dictation);
+        let last = dictation.durable().last_seq;
+        for future in [Seq(last.0 + 1), Seq(u64::MAX)] {
+            assert_eq!(
+                dictation.board_changes(future),
+                BoardSince::ReadWhole { seq: last },
+                "{label}: a later event must answer ReadWhole"
+            );
+        }
+        if from_scratch {
+            let mut fresh = Mirror::default();
+            assert!(fresh.apply(dictation.board_changes(Seq(0))));
+            fresh.compare(label, dictation);
+        }
+    }
+
+    fn compare(&self, label: &str, dictation: &Dictation) {
+        let board = dictation.board();
+        let items: Vec<&Item> = board.items.iter().collect();
+        let ours: Vec<&Item> = self.items.values().collect();
+        assert_eq!(ours, items, "{label}: items from board changes differ");
+        let reading: Vec<WordKey> = self.reading.values().flatten().copied().collect();
+        assert_eq!(
+            reading,
+            board.reading(),
+            "{label}: reading from board changes differs"
+        );
+        assert_eq!(
+            self.seq,
+            dictation.durable().last_seq,
+            "{label}: changes seq"
+        );
+    }
 }
 
 impl Observer {
@@ -30,6 +100,7 @@ impl Observer {
             endings: Vec::new(),
             steps: 0,
             seen: BTreeSet::new(),
+            mirror: Mirror::default(),
         }
     }
 
@@ -62,6 +133,7 @@ impl Observer {
             self.seen.insert("an item names a dispute");
         }
         self.check_board(dictation);
+        self.mirror.check(&label, dictation, deep);
         self.check_readiness(dictation);
         if deep {
             check_history(&label, dictation.events());

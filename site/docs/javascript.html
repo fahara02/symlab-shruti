@@ -39,6 +39,7 @@
           <li><a href="#ready-to-sign">Ready to sign</a></li>
           <li><a href="#history">History</a></li>
           <li><a href="#a-whole-dictation">A whole dictation</a></li>
+          <li><a href="#typed-words-then-said-words">Typed words, then said words</a></li>
           <li><a href="#placing-by-rules">Placing by rules</a></li>
           <li><a href="#native-addon-for-nodejs">Native addon for Node.js</a></li>
           <li><a href="#building-and-testing">Building and testing</a></li>
@@ -115,6 +116,8 @@ alphabetical order.</li>
 <tr><td><code>dictation.wishSound(id)</code></td><td><code>Int16Array | undefined</code></td><td>The sound of an awaited <code>hear</code> or <code>readLive</code> wish. It is kept until the wish is answered (answer <code>taken</code> or <code>alreadyHad</code>), forgotten (a <code>forget</code> wish) or the dictation is finished; then <code>undefined</code>.</td></tr>
 <tr><td><code>dictation.checkField(field)</code></td><td><code>SettingsProblem[]</code></td><td>The problems an <code>addField</code> command would meet with this field, as <code>checkSettings</code> gives them; <code>[]</code> when it would be added. Changes nothing; throws when the value is not a field at all.</td></tr>
 <tr><td><code>dictation.board()</code></td><td><code>Board</code></td><td>Items, open questions, every live word in spoken order, the words left out, and the focus.</td></tr>
+<tr><td><code>dictation.boardChanges(sinceSeq)</code></td><td><code>BoardChanges</code></td><td>Only what changed on the board after event <code>sinceSeq</code> (see <a href="#board-changes">Board changes</a>).</td></tr>
+<tr><td><code>new BoardView()</code></td><td><code>BoardView</code></td><td>A board kept up to date from <code>boardChanges</code>: <code>view.update(dictation)</code>, then <code>view.board()</code>.</td></tr>
 <tr><td><code>dictation.events(afterSeq = 0)</code></td><td><code>Event[]</code></td><td>The events numbered after <code>afterSeq</code>, to send again after a lost connection.</td></tr>
 <tr><td><code>dictation.placeByRules(wish, description)</code></td><td><code>RulePlacedAnswer</code></td><td>Answers a <code>place</code> wish by the rules of <code>shruti-place</code>, from this dictation's board: the same answer as the crate's (see <a href="#placing-by-rules">Placing by rules</a>). Changes nothing; send the answer in a <code>result</code> command.</td></tr>
 <tr><td><code>dictation.readiness()</code></td><td><code>Readiness</code></td><td>What still stands between the dictation and its signature (see <a href="#ready-to-sign">Ready to sign</a>). Changes nothing.</td></tr>
@@ -122,7 +125,7 @@ alphabetical order.</li>
 <tr><td><code>dictation.free()</code></td><td></td><td>Gives the memory back. A later call throws; a second <code>free()</code> does nothing.</td></tr>
 </tbody>
 </table></div>
-<p><code>nowMs</code>, <code>partStart</code>, <code>offset</code> and <code>afterSeq</code> may be numbers or <code>BigInt</code>s. <code>part</code> is a number from 0 to 4294967295.</p>
+<p><code>nowMs</code>, <code>partStart</code>, <code>offset</code>, <code>afterSeq</code> and <code>sinceSeq</code> may be numbers or <code>BigInt</code>s. <code>part</code> is a number from 0 to 4294967295.</p>
 <h2 id="errors"><a class="anchor" href="#errors">Errors</a></h2>
 <p>Two kinds of trouble, kept apart:</p>
 <ul>
@@ -157,13 +160,15 @@ recogniser is in <code>step.failures</code>. Nothing the core says is thrown.</l
 </table></div>
 <p><code>LanguageDraft</code>: <code>{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
 numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, trailingCommands?,
-digitZero? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
+digitZero?, undoLastSentence?, nearHeadingPermille? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
 <code>&quot;greek&quot;</code>, <code>&quot;han&quot;</code>, <code>&quot;other&quot;</code>. <code>digitsAreDecisive</code> is <code>true</code> and <code>foreignSharePermille</code> the core's default when left
 out. <code>phantoms</code> are phrases recognisers write over silence; <code>numberWords</code> (<code>[{ word: &quot;eighteen&quot;, value: 18 }]</code>),
 <code>numberJoiners</code> (<code>[&quot;and&quot;]</code>) and <code>units</code> (<code>[{ word: &quot;millimetres&quot;, written: &quot;mm&quot; }]</code>) serve the <code>number</code> and <code>unit</code>
 rules, with <code>decimalPoints</code> (<code>[&quot;point&quot;]</code>) starting the decimal part of a number; <code>commands</code>
 (<code>[{ phrase: &quot;scratch that&quot;, command: &quot;undoLast&quot; }, { phrase: &quot;next row&quot;, command: &quot;nextRow&quot; }]</code>) are phrases that
-are commands when said on their own; <code>patterns</code> are commands with heard words in them, <code>{ command, prefix, middle? }</code>:
+are commands when said on their own, several phrases per command allowed: also <code>&quot;newLine&quot;</code>, <code>&quot;newParagraph&quot;</code>,
+<code>&quot;fullStop&quot;</code> (text commands, written in the item as a form), <code>&quot;stopDictation&quot;</code>, <code>&quot;nextField&quot;</code>, <code>&quot;previousField&quot;</code>;
+<code>patterns</code> are commands with heard words in them, <code>{ command, prefix, middle? }</code>:
 <code>{ command: &quot;correctLast&quot;, prefix: &quot;no&quot; }</code> (&quot;no, left&quot;: the last decisive word of the phrase before becomes the heard
 decisive word), <code>{ command: &quot;change&quot;, prefix: &quot;change&quot;, middle: &quot;to&quot; }</code> (&quot;change left to right&quot;: the last
 occurrence of the heard words in the recent phrases) and <code>{ command: &quot;goTo&quot;, prefix: &quot;go to&quot; }</code> (&quot;go to comments&quot;:
@@ -171,7 +176,13 @@ the field of that spoken name). A phrase is a command only when all of it fits; 
 <code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>); <code>trailingCommands</code> (<code>[&quot;undoLast&quot;]</code>)
 lets a fixed command also act at the end of a phrase, when it is a sentence of its own or stands after a pause in the
 word times (&quot;Twelve millimetres. Scratch that.&quot;); <code>digitZero</code> (<code>&quot;০&quot;</code>) writes every digit of a phrase, and of the
-<code>number</code> rule, in that script.</p>
+<code>number</code> rule, in that script.
+<code>nearHeadingPermille</code> (0 to 500,
+default 300; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language (the
+field's <code>names</code>) and still be asked about as that heading misheard: a question of kind <code>&quot;nearHeading&quot;</code> whose option
+1 is the name, never a silent guess. It is counted in letter edits per thousand letters of the longer of the two. A
+phrase with a decisive word the name lacks (&quot;no&quot;, &quot;left&quot;), a name inside a longer sentence, and the exact name are
+never asked about; a second hearing that wrote the name exactly settles it with no question.</p>
 <p><code>RecogniserDraft</code>: <code>{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }</code>. <code>languages</code> empty or left out: all.
 <code>shortestMs</code> (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
 next recogniser that takes it, and when none does, it is not heard (see <code>cut</code> and <code>notHeard</code>).</p>
@@ -210,7 +221,7 @@ the field, for &quot;go to &lt;name&gt;&quot;.</p>
 <tr><td><code>Span</code></td><td><code>{ source, words }</code></td></tr>
 <tr><td><code>Place</code></td><td><code>{ kind: &quot;field&quot;, field, row }</code>, <code>{ kind: &quot;notPlaced&quot; }</code>, or <code>{ kind: &quot;instruction&quot; }</code> for words said to steer the dictation, such as a spoken heading. <code>row</code> is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0).</td></tr>
 <tr><td><code>Certainty</code></td><td><code>&quot;certain&quot;</code> or <code>&quot;toConfirm&quot;</code></td></tr>
-<tr><td><code>Rule</code></td><td><code>&quot;number&quot;</code> (spoken numbers as digits) or <code>&quot;unit&quot;</code> (a unit word as the language writes it)</td></tr>
+<tr><td><code>Rule</code></td><td><code>&quot;number&quot;</code> (spoken numbers as digits), <code>&quot;unit&quot;</code> (a unit word as the language writes it), <code>&quot;newLine&quot;</code>, <code>&quot;newParagraph&quot;</code> or <code>&quot;fullStop&quot;</code> (the words of a text command, written as <code>&quot;\n&quot;</code>, <code>&quot;\n\n&quot;</code> or <code>&quot;.&quot;</code> joined to the word before)</td></tr>
 <tr><td><code>Reply</code></td><td><code>{ kind: &quot;choose&quot;, option }</code>, <code>{ kind: &quot;typed&quot;, text }</code> or <code>{ kind: &quot;dismiss&quot; }</code>. Option 0 keeps the words as first heard.</td></tr>
 <tr><td><code>Focus</code></td><td><code>{ field, row, only }</code>; <code>field</code> is <code>null</code> when there is no cursor</td></tr>
 </tbody>
@@ -319,7 +330,7 @@ it is a 64-bit number and so comes as decimal text, the one number that is not a
 <tr><td><code>answered</code></td><td><code>question</code> (its id), <code>reply</code></td></tr>
 <tr><td><code>stopping</code></td><td><code>nextPart</code></td></tr>
 <tr><td><code>leftNotPlaced</code></td><td><code>why</code>: a placement fault</td></tr>
-<tr><td><code>spoken</code></td><td><code>part</code>, <code>command</code>: a phrase was a spoken command (<code>&quot;undoLast&quot;</code>, <code>&quot;correctLast&quot;</code>, <code>&quot;change&quot;</code>, <code>&quot;nextRow&quot;</code>, <code>&quot;goTo&quot;</code>); what it does follows in the same step, and the command's own phrase is taken out (<code>undone</code>)</td></tr>
+<tr><td><code>spoken</code></td><td><code>part</code>, <code>command</code>: a phrase was a spoken command (<code>&quot;undoLast&quot;</code>, <code>&quot;correctLast&quot;</code>, <code>&quot;change&quot;</code>, <code>&quot;nextRow&quot;</code>, <code>&quot;goTo&quot;</code>, <code>&quot;nextField&quot;</code>, <code>&quot;previousField&quot;</code>, <code>&quot;stopDictation&quot;</code>); what it does follows in the same step, and the command's own phrase is taken out (<code>undone</code>). On <code>&quot;stopDictation&quot;</code> the host stops the dictation. Text commands (<code>&quot;newLine&quot;</code>, <code>&quot;newParagraph&quot;</code>, <code>&quot;fullStop&quot;</code>) make no event: their words are placed and the item's <code>forms</code> show the mark</td></tr>
 <tr><td><code>corrected</code></td><td><code>target</code>, <code>with</code> (spans): the heard words <code>with</code>, said in the command's phrase, stand in for the words <code>target</code>, which are replaced</td></tr>
 <tr><td><code>placeAsked</code></td><td>the host asked for a new placement (<code>placeAgain</code>)</td></tr>
 <tr><td><code>fieldAdded</code></td><td><code>field</code>: <code>{ id, fields, holdsAlone, words, names }</code>, every key written: the field added at the end of the layout (<code>addField</code>)</td></tr>
@@ -334,9 +345,18 @@ the same clock, one per word; empty when the recogniser gave no word times.</li>
 <li>An item: <code>{ id, owner, place, certainty, spans, text, disputes, forms }</code>; <code>owner</code> is <code>&quot;engine&quot;</code> or <code>&quot;person&quot;</code>,
 <code>disputes</code> the ids of the questions about its words, <code>forms</code> the words written by a rule:
 <code>[{ rule, span, written }]</code>, with <code>text</code> holding what the rule wrote.</li>
-<li>A question: <code>{ id, kind, part, words, options, recommended }</code>; <code>kind</code> is <code>&quot;heardDifferently&quot;</code> or <code>&quot;heardOnce&quot;</code>,
-<code>options</code> the texts to choose from, <code>recommended</code> the option two of three hearings agree on (a third hearing was
-asked and agreed with one of them), or <code>null</code>. It is a hint: nothing is settled without the person's reply.</li>
+<li>A question: <code>{ id, kind, part, words, text, options, recommended }</code>, the same keys for every kind; <code>kind</code> is
+<code>&quot;heardDifferently&quot;</code>, <code>&quot;heardOnce&quot;</code> or <code>&quot;nearHeading&quot;</code>, <code>text</code> the words to show (option 0), <code>options</code> the texts to
+choose from, <code>recommended</code> the option two of three hearings agree on (a
+third hearing was asked and agreed with one of them), or <code>null</code>. It is a hint: nothing is settled without the
+person's reply. A <code>&quot;nearHeading&quot;</code> question holds every word of a phrase said alone that is close to a field's
+spoken name, such as <code>{ &quot;id&quot;: 0, &quot;kind&quot;: &quot;nearHeading&quot;, &quot;part&quot;: 2, &quot;words&quot;: { &quot;start&quot;: 0, &quot;end&quot;: 1 }, &quot;options&quot;:
+[&quot;Sommery.&quot;, &quot;summary&quot;], &quot;text&quot;: &quot;Sommery.&quot;, &quot;recommended&quot;: null }</code>; option 1 is the name in normal form. While it is open, every
+item holding words said after it names it in <code>disputes</code> and is shown to confirm; choosing 1 makes the name the
+phrase's words, and the next placement places everything again.</li>
+<li><strong>Show every question.</strong> A page may ignore an event or wish kind it does not know, never a question: every question
+kind carries the same fields (<code>QuestionBase</code> in <code>index.d.ts</code>), so show an unknown kind by its <code>text</code> and <code>options</code>
+and send the reply as for any other.</li>
 </ul>
 <p>The <code>started</code> event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to <code>Dictation.start</code>.</p>
@@ -357,6 +377,43 @@ where they follow each other.</li>
 from the next free one: what a placement would leave out. They are not on the board until a placement is taken.</li>
 <li><code>focus</code>: the person's cursor.</li>
 </ul>
+<p><code>board()</code> writes the whole board each time: about 0.7 KB per phrase. A page that reads it at every step pays for the
+whole dictation at every step. To pay only for what changed, keep the board with <code>boardChanges</code>.</p>
+<h3 id="board-changes"><a class="anchor" href="#board-changes">Board changes</a></h3>
+<p><code>dictation.boardChanges(sinceSeq)</code> gives what changed after event <code>sinceSeq</code>:</p>
+<pre><code class="language-ts">{ kind: &quot;changes&quot;, since, seq, items: Item[], removed: number[], reading: [{ part, words: ReadingWord[] }],
+  questions: Question[], leftOut: Item[], focus: Focus }</code></pre>
+<ul>
+<li><code>items</code>: the items added or changed, as they are now. <code>removed</code>: the ids of items taken off.</li>
+<li><code>reading</code>: the reading of each phrase that changed (new words, or words withdrawn or replaced), in spoken order. Its
+<code>words</code> stand in the place of that phrase's earlier words; <code>[]</code> when none is live any more.</li>
+<li><code>questions</code>, <code>leftOut</code> and <code>focus</code> come whole, as in <code>board()</code>; they are small.</li>
+<li><code>seq</code>: the last event included. Ask from it next time.</li>
+</ul>
+<p><code>boardChanges(0)</code> is the whole board as changes. Every event of the dictation is kept, so any event from 0 to the last
+can be asked about. An event not reached yet answers <code>{ kind: &quot;readWhole&quot;, seq }</code>, never a partial list: read <code>board()</code>
+again (or start a new view) and go on from <code>seq</code>. To apply the changes yourself: put each item in by its id, take out
+the removed ids, replace each phrase's reading by <code>part</code>, and join the phrases' readings in order of <code>part</code>.
+<code>BoardView</code> does exactly that:</p>
+<pre><code class="language-js">import { BoardView } from &quot;@fhr-den/symlab-shruti&quot;;
+const view = new BoardView();
+// after each step:
+view.update(dictation);            // asks boardChanges(view.seq) and applies it
+const board = view.board();        // the same as dictation.board()</code></pre>
+<p>The changes cost as much as the change. At 300 phrases, a phrase's changes are about 1 KB; the whole board is 215 KB.</p>
+<h3 id="later-parts-while-an-earlier-one-is-still-being-heard"><a class="anchor" href="#later-parts-while-an-earlier-one-is-still-being-heard">Later parts while an earlier one is still being heard</a></h3>
+<p>The core puts parts in the order spoken (guarantee 6). A part still being heard holds back the <code>phrase</code> events of the
+parts after it, even when their answers are in. Until it is answered, fails or runs out of time, the board has no words
+of the later parts. The words are not lost. To show them with the gap marked:</p>
+<ol>
+<li><code>dictation.readiness().beingHeard</code> lists the parts being heard, and <code>awaited</code> the run of parts awaited.</li>
+<li>The page sent the <code>heard</code> answers itself, so it has the text of the later parts. Show that text after
+<code>board().reading</code>, apart from it (for example greyed out), with a gap marked for each part in <code>beingHeard</code>.</li>
+<li>When the <code>phrase</code> events for those parts arrive, the core puts their words on the board in spoken order and asks for
+a new placement. Drop the shown text then.</li>
+</ol>
+<p>An option that emits the later phrases at once, with the late part named before them, is designed in
+<a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/design/later-parts.md">design/later-parts.md</a>. 1.0 does not have it.</p>
 <h2 id="ready-to-sign"><a class="anchor" href="#ready-to-sign">Ready to sign</a></h2>
 <p><code>dictation.readiness()</code>:</p>
 <pre><code class="language-ts">{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }</code></pre>
@@ -415,6 +472,18 @@ const stopped = dictation.step(1700, { kind: &quot;stop&quot;, nextPart: 1 });
 dictation.free();</code></pre>
 <p>The tests in <code>npm/shruti/test</code> run this dictation, the problems of settings, and the same run twice for the same
 JSON.</p>
+<h2 id="typed-words-then-said-words"><a class="anchor" href="#typed-words-then-said-words">Typed words, then said words</a></h2>
+<p>The engine does not see what a person types. When the person types into an item and then speaks, ask
+<code>dictation.afterTyped(typed, said, code?)</code> what goes between them, by the language's joining rule (the
+guide's &quot;One sentence or two&quot;):</p>
+<pre><code class="language-js">dictation.afterTyped(&quot;There is no&quot;, &quot;broken glass in the hall.&quot;);
+// { join: &quot;one&quot;, reason: &quot;leftCannotEnd&quot;, between: &quot; &quot; }
+dictation.afterTyped(&quot;No broken glass&quot;, &quot;Small crack in the left window.&quot;);
+// { join: &quot;two&quot;, reason: &quot;rightBegins&quot;, between: &quot;. &quot; }</code></pre>
+<p>Write <code>between</code> between the typed and the said words. <code>between: null</code> means: put the said words in an
+item of their own, shown &quot;to confirm&quot; when <code>join</code> is <code>&quot;unsure&quot;</code>; never join them silently. <code>code</code>
+picks the language (the dictation's language when left out); the grammar shipped for <code>en</code>, <code>bn</code> and
+<code>es</code> is used unless the settings give one.</p>
 <h2 id="placing-by-rules"><a class="anchor" href="#placing-by-rules">Placing by rules</a></h2>
 <p><code>dictation.placeByRules(wish, description)</code> answers a <code>place</code> wish with the rules of <code>shruti_place::RulePlacer</code>, run
 on this dictation's own board inside the WebAssembly module: for the same dictation and the same fields it returns

@@ -268,6 +268,27 @@ pub const FOREIGN_SHARE_PERMILLE: Bound = Bound {
     max: 1_000,
 };
 
+/// How far a phrase said alone may be from a field's spoken name and still be asked about as that
+/// heading misheard: edits of letters per thousand letters of the longer of the two. 300 is
+/// measured: misheard headings ("sommery" for "summary", "note" for "notes") lie at 285 or
+/// below, ordinary short answers ("no", "none", "sorry", "left") at 400 or above; see the
+/// table in `recognition/heading.rs`. 0: never asked. Above 500, half the letters could differ.
+pub const NEAR_HEADING_PERMILLE: Bound = Bound {
+    name: "near_heading_permille",
+    default: 300,
+    min: 0,
+    max: 500,
+};
+
+/// What the spoken command "new line" writes in an item's text.
+pub const NEW_LINE_WRITTEN: &str = "\n";
+
+/// What the spoken command "new paragraph" writes in an item's text.
+pub const NEW_PARAGRAPH_WRITTEN: &str = "\n\n";
+
+/// What the spoken command "full stop" writes in an item's text, joined to the word before.
+pub const FULL_STOP_WRITTEN: &str = ".";
+
 /// Confidence below which a phrase is shown as low. 0: never.
 pub const LOW_CONFIDENCE_PERMILLE: Bound = Bound {
     name: "low_confidence_permille",

@@ -81,6 +81,12 @@ export interface LanguageDraft {
    * language's defaults, for English "that's right", "that is right" and "correct".
    */
   agreements?: string[] | null;
+  /**
+   * How far a phrase said alone may be from a field's spoken name (the layout's `names`) and
+   * still be asked about as that heading misheard (question kind "nearHeading"), in letter
+   * edits per thousand letters, 0 to 500; 0 never asks. Default: 300.
+   */
+  nearHeadingPermille?: number;
 }
 
 /** A recogniser as the host writes it. */
@@ -211,10 +217,27 @@ export type Reply =
   | { kind: "dismiss" };
 
 /** A command spoken as a phrase of its own. */
-export type VoiceCommand = "undoLast" | "correctLast" | "change" | "nextRow" | "goTo";
+export type VoiceCommand =
+  | "undoLast"
+  | "correctLast"
+  | "change"
+  | "nextRow"
+  | "goTo"
+  /** Text commands: the phrase's words stay, written by the rule of the same name. */
+  | "newLine"
+  | "newParagraph"
+  | "fullStop"
+  /** A `spoken` event the host acts on by stopping the dictation. */
+  | "stopDictation"
+  /** The cursor moves; a `focusSet` event follows. */
+  | "nextField"
+  | "previousField";
+
+/** Why a question was raised. */
+export type QuestionKind = "heardDifferently" | "heardOnce" | "nearHeading";
 
 /** A rule of the engine that writes heard words another way. */
-export type Rule = "number" | "unit";
+export type Rule = "number" | "unit" | "newLine" | "newParagraph" | "fullStop";
 
 /** The person's cursor. */
 export interface Focus {
@@ -496,14 +519,28 @@ export interface Placement {
   changes: Change[];
 }
 
-export interface Question {
+/**
+ * What every question carries, whatever its kind. A page that does not know a kind still shows
+ * the question by `text` and `options`: unknown kinds may be ignored for events and wishes, never
+ * for questions.
+ */
+export interface QuestionBase {
   id: number;
-  kind: "heardDifferently" | "heardOnce";
+  kind: string;
   part: number;
+  /** The phrase's words the question holds. */
   words: WordRange;
+  /** The words to show: option 0, as written now (empty when only a second hearing has words). */
+  text: string;
+  /** The choices; 0 keeps the words. */
   options: string[];
   /** The option two of three hearings agree on, or null. A hint: the person still decides. */
   recommended: number | null;
+}
+
+export interface Question extends QuestionBase {
+  /** "nearHeading": a phrase alone close to a field's spoken name; option 1 is the name. */
+  kind: QuestionKind;
 }
 
 /** Checked settings as the `started` event shows them. */
@@ -616,6 +653,47 @@ export interface Board {
   changedReadings: { source: Source; now: string; was: string }[];
 }
 
+/** The reading of one phrase: these words stand in the place of its earlier words. */
+export interface PhraseReading {
+  part: number;
+  /** Empty when no word of the phrase is live any more. */
+  words: ReadingWord[];
+}
+
+/** What changed on the board after event `since`, up to event `seq`. */
+export type BoardChanges =
+  | {
+      kind: "changes";
+      since: number;
+      /** The last event included: ask from here next time. */
+      seq: number;
+      /** Items added or changed, as they are now, by id. */
+      items: Item[];
+      /** Ids of items taken off the board. */
+      removed: number[];
+      /** The reading of each changed phrase, in spoken order. */
+      reading: PhraseReading[];
+      /** Whole, as in `Board`. */
+      questions: Question[];
+      /** Whole, as in `Board`. */
+      leftOut: Item[];
+      focus: Focus;
+    }
+  /** The event asked about is not one of the dictation's yet: read the whole board. */
+  | { kind: "readWhole"; seq: number };
+
+/** A board kept up to date from `boardChanges`. */
+export class BoardView {
+  /** The last event the view has seen; 0 before the first update. */
+  seq: number;
+  /** Asks the dictation what changed since `seq` and applies it. */
+  update(dictation: Dictation): this;
+  /** Applies changes; false for `readWhole`. */
+  apply(changes: BoardChanges): boolean;
+  /** The board in the shape of `dictation.board()`. */
+  board(): Board;
+}
+
 /** A run of parts, first and last. */
 export interface PartRun {
   first: number;
@@ -659,8 +737,9 @@ export type HistoryEntry = { seq: number; at: number } & (
   | {
       kind: "asked";
       question: number;
-      questionKind: "heardDifferently" | "heardOnce";
+      questionKind: QuestionKind;
       part: number;
+      text: string;
       options: string[];
       recommended: number | null;
     }
@@ -770,11 +849,25 @@ export class Dictation {
    */
   checkField(field: FieldDraft | string): SettingsProblem[];
 
+  /**
+   * What goes between words a person typed and words said after them, by the joining rule of
+   * the language `code` (the dictation's language when left out). Changes nothing.
+   * @throws Error when `code` is not a language of these settings.
+   */
+  afterTyped(typed: string, said: string, code?: string): AfterTyped;
+
   /** Items, open questions, the reading in spoken order, and the focus. */
   board(): Board;
 
   /** The events numbered after `afterSeq`; 0 or left out: all of them. */
   events(afterSeq?: Whole): Event[];
+
+  /**
+   * What changed on the board after event `sinceSeq` (0: the whole board as changes). Costs as
+   * much as the change, not the length of the dictation. An event not reached yet answers
+   * `{ kind: "readWhole" }`, never a partial list. `BoardView` applies the changes.
+   */
+  boardChanges(sinceSeq: Whole): BoardChanges;
 
   /**
    * Answers a `place` wish by the rules of the `shruti-place` crate, from this dictation's
@@ -792,4 +885,30 @@ export class Dictation {
 
   /** Gives the dictation's memory back; any later call throws. */
   free(): void;
+}
+
+/** One sentence or two, and why. */
+export type Join = "one" | "two" | "unsure";
+
+/** Why the joining rule decided as it did. */
+export type JoinReason =
+  | "leftCannotEnd"
+  | "rightGivesHead"
+  | "rightCannotBegin"
+  | "leftIsAnswer"
+  | "command"
+  | "rightBegins"
+  | "pauseAgainstText"
+  | "openObject"
+  | "openGenitive";
+
+/**
+ * What goes between typed words and said words: `between` is a space (one sentence) or the
+ * language's stop and a space (two); `null` means the said words go in an item of their own,
+ * shown to confirm when `join` is `"unsure"`.
+ */
+export interface AfterTyped {
+  join: Join;
+  reason: JoinReason;
+  between: string | null;
 }

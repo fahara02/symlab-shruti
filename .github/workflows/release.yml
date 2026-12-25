@@ -35,7 +35,9 @@ jobs:
   crates:
     needs: check
     timeout-minutes: 150
-    if: startsWith(github.ref, 'refs/tags/')
+    # A test build (a tag with a hyphen, e.g. v1.0.0-rc.1) goes to npm's "next" tag only, never
+    # to crates.io: only final releases are published as crates.
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -73,7 +75,11 @@ jobs:
 
   npm:
     needs: crates
-    if: startsWith(github.ref, 'refs/tags/')
+    # Runs after the crates for a final release, and on its own for a test build (crates skipped).
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/') &&
+      (needs.crates.result == 'success' ||
+       (needs.crates.result == 'skipped' && contains(github.ref_name, '-')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -100,6 +106,7 @@ jobs:
       - name: Publish what is not yet published
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         run: |
           set -eu
           for dir in npm/shruti npm/shruti-client; do
@@ -110,7 +117,7 @@ jobs:
               echo "$name@$version is already published; skipped"
               continue
             fi
-            (cd "$dir" && npm publish --access public --tag latest)
+            (cd "$dir" && npm publish --access public --tag "$NPM_DIST_TAG")
           done
 
   # The native Node.js addon, the napi-rs way: one build per platform, each put in its platform
@@ -175,7 +182,9 @@ jobs:
   # dependencies are on npm when it is.
   node-publish:
     needs: [npm, node-addon]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/') &&
+      needs.npm.result == 'success' && needs.node-addon.result == 'success'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -193,6 +202,7 @@ jobs:
       - name: Publish the platform packages, then the main package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         run: |
           set -eu
           node scripts/copy-shared.js
@@ -203,7 +213,7 @@ jobs:
               echo "$name@$version is already published; skipped"
               return
             fi
-            (cd "$1" && npm publish --access public --tag latest)
+            (cd "$1" && npm publish --access public --tag "$NPM_DIST_TAG")
           }
           for dir in npm/*/; do
             platform=$(basename "$dir")

@@ -40,6 +40,8 @@ struct Trace {
     requirements: Vec<String>,
     /// Every coverage comment of the tests.
     coverage: Vec<Coverage>,
+    /// Ids that start more than one row of the list: each must be defined once.
+    defined_twice: Vec<String>,
 }
 
 /// `cargo xtask trace`: prints the trace table and this rule's breaches; true when none.
@@ -74,6 +76,7 @@ pub fn check(root: &Path, sources: &Sources) -> Vec<Breach> {
 fn load(root: &Path, sources: &Sources) -> Result<Trace, Breach> {
     let list_text = fs::read_to_string(root.join(LIST_PATH))
         .map_err(|_| Breach::general(format!("{LIST_PATH} missing")))?;
+    let defined_twice = defined_twice(&list_text);
     let mut requirements = requirement_ids(&list_text);
     requirements.sort();
     requirements.dedup();
@@ -92,7 +95,29 @@ fn load(root: &Path, sources: &Sources) -> Result<Trace, Breach> {
             .chain(documented)
             .chain(scripted)
             .collect(),
+        defined_twice,
     })
+}
+
+/// The ids that start more than one row (`| REQ-ABC-001 |`) of the requirement list.
+fn defined_twice(list_text: &str) -> Vec<String> {
+    let mut defined: Vec<String> = list_text
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix('|'))
+        .map(str::trim_start)
+        .filter(|row| row.starts_with("REQ-"))
+        .filter_map(|row| requirement_ids(row).into_iter().next())
+        .collect();
+    defined.sort();
+    let mut twice: Vec<String> = defined
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [first, second] if first == second => Some(first.clone()),
+            _ => None,
+        })
+        .collect();
+    twice.dedup();
+    twice
 }
 
 /// The JavaScript test files of the npm packages and the lab: `npm/*/test/*.js` and
@@ -218,6 +243,12 @@ fn breaches(trace: &Trace) -> Vec<Breach> {
         .filter(|id| covering_tests(trace, id).is_empty())
         .map(|id| Breach::in_file(LIST_PATH, format!("{id} has no covering test")))
         .collect();
+    breaches.extend(
+        trace
+            .defined_twice
+            .iter()
+            .map(|id| Breach::in_file(LIST_PATH, format!("{id} is defined by more than one row"))),
+    );
     let requirements = &trace.requirements;
     breaches.extend(
         trace

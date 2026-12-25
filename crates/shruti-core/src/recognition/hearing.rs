@@ -61,6 +61,43 @@ pub struct Heard {
     pub second: Option<Spoken>,
     /// The third hearing's text, when one was asked about a dispute and came.
     pub third: Option<Spoken>,
+    /// Who wrote the second text, with its confidence, word times and provisional mark.
+    pub second_by: Option<SecondBy>,
+}
+
+/// The rest of the second hearing's answer, for when its text is chosen after all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecondBy {
+    /// Who wrote it.
+    pub recogniser: RecogniserNo,
+    /// Its confidence.
+    pub confidence: Option<Permille>,
+    /// When each of its words was said; empty when unknown.
+    pub times: Vec<WordTime>,
+    /// Its recogniser said the text is provisional.
+    pub provisional: bool,
+}
+
+impl Heard {
+    /// The second hearing's answer as the chosen one, when it settles what the first misheard;
+    /// unchanged when there is none. It stands as its own second hearing: it was heard twice,
+    /// and nothing is left to compare.
+    #[must_use]
+    pub fn second_chosen(self) -> Heard {
+        let (Some(text), Some(by)) = (self.second.clone(), self.second_by.clone()) else {
+            return self;
+        };
+        Heard {
+            recogniser: by.recogniser,
+            second: Some(text.clone()),
+            text,
+            confidence: by.confidence,
+            times: by.times.clone(),
+            provisional: by.provisional,
+            third: None,
+            second_by: Some(by),
+        }
+    }
 }
 
 /// The hearing of one part.
@@ -261,7 +298,15 @@ impl Hearing {
         let Some((recogniser, text, confidence, (times, provisional))) = heard.next() else {
             return self.silence().ok_or_else(|| self.reason_for_nothing());
         };
-        let second = heard.next().map(|(_, text, _, _)| text.clone());
+        let second = heard.next();
+        let second_by = second.map(
+            |(recogniser, _, confidence, (times, provisional))| SecondBy {
+                recogniser,
+                confidence,
+                times: times.clone(),
+                provisional,
+            },
+        );
         let third = heard.next().map(|(_, text, _, _)| text.clone());
         Ok(Heard {
             recogniser,
@@ -269,8 +314,9 @@ impl Hearing {
             confidence,
             times: times.clone(),
             provisional,
-            second,
+            second: second.map(|(_, text, _, _)| text.clone()),
             third: third.filter(|_| self.escalated),
+            second_by,
         })
     }
 
@@ -285,6 +331,7 @@ impl Hearing {
             provisional: false,
             second: None,
             third: None,
+            second_by: None,
         })
     }
 

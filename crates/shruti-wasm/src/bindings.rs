@@ -75,6 +75,14 @@ impl RawDictation {
 
     /// The problems an `addField` command would meet with this field, as a JSON array; `[]`
     /// when it would be added.
+    /// What goes between typed words and words said after them, by the language's joining
+    /// rule, as JSON text; `code` empty means the dictation's language.
+    #[wasm_bindgen(js_name = afterTyped)]
+    pub fn after_typed(&self, code: &str, typed: &str, said: &str) -> Result<String, JsError> {
+        let decision = self.engine.after_typed(code, typed, said);
+        decision.map_err(|problem| JsError::new(&problem.to_string()))
+    }
+
     #[wasm_bindgen(js_name = checkField)]
     pub fn check_field(&self, field: &str) -> Result<String, JsError> {
         let problems = self.engine.check_field(field);
@@ -84,6 +92,12 @@ impl RawDictation {
     /// The board as JSON text.
     pub fn board(&self) -> String {
         self.engine.board()
+    }
+
+    /// What changed on the board after event `since_seq`, as JSON text.
+    #[wasm_bindgen(js_name = boardChanges)]
+    pub fn board_changes(&self, since_seq: u64) -> String {
+        self.engine.board_changes(since_seq)
     }
 
     /// The rule placer's `placed` answer to a `place` wish, as JSON text: the wish as a step

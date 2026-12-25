@@ -181,7 +181,7 @@ fn memory_per_dictation_with_sixty_seconds_of_waiting_sound() {
     }
     let waiting = IN_USE.load(Ordering::Relaxed) - before;
     println!(
-        "one dictation: {:.2} MB reserved at start, {:.2} MB with 60 s of sound waiting \
+        "one dictation: {:.2} MB at start, {:.2} MB with 60 s of sound waiting \
          (kept {} samples)",
         started as f64 / 1e6,
         waiting as f64 / 1e6,

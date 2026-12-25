@@ -76,13 +76,15 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
 | `dictation.checkField(field)` | `SettingsProblem[]` | The problems an `addField` command would meet with this field, as `checkSettings` gives them; `[]` when it would be added. Changes nothing; throws when the value is not a field at all. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
+| `dictation.boardChanges(sinceSeq)` | `BoardChanges` | Only what changed on the board after event `sinceSeq` (see [Board changes](#board-changes)). |
+| `new BoardView()` | `BoardView` | A board kept up to date from `boardChanges`: `view.update(dictation)`, then `view.board()`. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
 | `dictation.placeByRules(wish, description)` | `RulePlacedAnswer` | Answers a `place` wish by the rules of `shruti-place`, from this dictation's board: the same answer as the crate's (see [Placing by rules](#placing-by-rules)). Changes nothing; send the answer in a `result` command. |
 | `dictation.readiness()` | `Readiness` | What still stands between the dictation and its signature (see [Ready to sign](#ready-to-sign)). Changes nothing. |
 | `dictation.history()` | `HistoryEntry[]` | The events read as a history a person can follow (see [History](#history)). |
 | `dictation.free()` | | Gives the memory back. A later call throws; a second `free()` does nothing. |
 
-`nowMs`, `partStart`, `offset` and `afterSeq` may be numbers or `BigInt`s. `part` is a number from 0 to 4294967295.
+`nowMs`, `partStart`, `offset`, `afterSeq` and `sinceSeq` may be numbers or `BigInt`s. `part` is a number from 0 to 4294967295.
 
 ## Errors
 
@@ -119,13 +121,15 @@ A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may b
 
 `LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
 numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, trailingCommands?,
-digitZero? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+digitZero?, undoLastSentence?, nearHeadingPermille? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
 `"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
 out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
 rules, with `decimalPoints` (`["point"]`) starting the decimal part of a number; `commands`
 (`[{ phrase: "scratch that", command: "undoLast" }, { phrase: "next row", command: "nextRow" }]`) are phrases that
-are commands when said on their own; `patterns` are commands with heard words in them, `{ command, prefix, middle? }`:
+are commands when said on their own, several phrases per command allowed: also `"newLine"`, `"newParagraph"`,
+`"fullStop"` (text commands, written in the item as a form), `"stopDictation"`, `"nextField"`, `"previousField"`;
+`patterns` are commands with heard words in them, `{ command, prefix, middle? }`:
 `{ command: "correctLast", prefix: "no" }` ("no, left": the last decisive word of the phrase before becomes the heard
 decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
 occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
@@ -134,6 +138,12 @@ the field of that spoken name). A phrase is a command only when all of it fits; 
 lets a fixed command also act at the end of a phrase, when it is a sentence of its own or stands after a pause in the
 word times ("Twelve millimetres. Scratch that."); `digitZero` (`"০"`) writes every digit of a phrase, and of the
 `number` rule, in that script.
+`nearHeadingPermille` (0 to 500,
+default 300; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language (the
+field's `names`) and still be asked about as that heading misheard: a question of kind `"nearHeading"` whose option
+1 is the name, never a silent guess. It is counted in letter edits per thousand letters of the longer of the two. A
+phrase with a decisive word the name lacks ("no", "left"), a name inside a longer sentence, and the exact name are
+never asked about; a second hearing that wrote the name exactly settles it with no question.
 
 `RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }`. `languages` empty or left out: all.
 `shortestMs` (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
@@ -176,7 +186,7 @@ the field, for "go to <name>".
 | `Span` | `{ source, words }` |
 | `Place` | `{ kind: "field", field, row }`, `{ kind: "notPlaced" }`, or `{ kind: "instruction" }` for words said to steer the dictation, such as a spoken heading. `row` is 0 for a plain field, from 1 in a group's field; it may be left out on the way in (0). |
 | `Certainty` | `"certain"` or `"toConfirm"` |
-| `Rule` | `"number"` (spoken numbers as digits) or `"unit"` (a unit word as the language writes it) |
+| `Rule` | `"number"` (spoken numbers as digits), `"unit"` (a unit word as the language writes it), `"newLine"`, `"newParagraph"` or `"fullStop"` (the words of a text command, written as `"\n"`, `"\n\n"` or `"."` joined to the word before) |
 | `Reply` | `{ kind: "choose", option }`, `{ kind: "typed", text }` or `{ kind: "dismiss" }`. Option 0 keeps the words as first heard. |
 | `Focus` | `{ field, row, only }`; `field` is `null` when there is no cursor |
 
@@ -290,7 +300,7 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `answered` | `question` (its id), `reply` |
 | `stopping` | `nextPart` |
 | `leftNotPlaced` | `why`: a placement fault |
-| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`) |
+| `spoken` | `part`, `command`: a phrase was a spoken command (`"undoLast"`, `"correctLast"`, `"change"`, `"nextRow"`, `"goTo"`, `"nextField"`, `"previousField"`, `"stopDictation"`); what it does follows in the same step, and the command's own phrase is taken out (`undone`). On `"stopDictation"` the host stops the dictation. Text commands (`"newLine"`, `"newParagraph"`, `"fullStop"`) make no event: their words are placed and the item's `forms` show the mark |
 | `corrected` | `target`, `with` (spans): the heard words `with`, said in the command's phrase, stand in for the words `target`, which are replaced |
 | `notCarriedOut` | `change`: `{ part, command, reason, waitsFor }`, a spoken change not carried out; its phrase stays as words. `reason.kind` is `"targetUnknown"` (`missingPart`: it waits on that part not heard), `"noTarget"`, `"severalTargets"`, `"alreadyThatValue"`, `"hiddenInLongerWord"` (`word`), `"belongsToPerson"` (`item`, `null` for typed text) or `"waitsOnQuestion"` (`question`); `waitsFor` is the part it waits on, or `null` |
 | `lateText` | `part`, `text`: the text of a part not heard came later; its words are the part's phrase now |
@@ -305,9 +315,18 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 - An item: `{ id, owner, place, certainty, spans, text, disputes, forms }`; `owner` is `"engine"` or `"person"`,
   `disputes` the ids of the questions about its words, `forms` the words written by a rule:
   `[{ rule, span, written }]`, with `text` holding what the rule wrote.
-- A question: `{ id, kind, part, words, options, recommended }`; `kind` is `"heardDifferently"` or `"heardOnce"`,
-  `options` the texts to choose from, `recommended` the option two of three hearings agree on (a third hearing was
-  asked and agreed with one of them), or `null`. It is a hint: nothing is settled without the person's reply.
+- A question: `{ id, kind, part, words, text, options, recommended }`, the same keys for every kind; `kind` is
+  `"heardDifferently"`, `"heardOnce"` or `"nearHeading"`, `text` the words to show (option 0), `options` the texts to
+  choose from, `recommended` the option two of three hearings agree on (a
+  third hearing was asked and agreed with one of them), or `null`. It is a hint: nothing is settled without the
+  person's reply. A `"nearHeading"` question holds every word of a phrase said alone that is close to a field's
+  spoken name, such as `{ "id": 0, "kind": "nearHeading", "part": 2, "words": { "start": 0, "end": 1 }, "options":
+  ["Sommery.", "summary"], "text": "Sommery.", "recommended": null }`; option 1 is the name in normal form. While it is open, every
+  item holding words said after it names it in `disputes` and is shown to confirm; choosing 1 makes the name the
+  phrase's words, and the next placement places everything again.
+- **Show every question.** A page may ignore an event or wish kind it does not know, never a question: every question
+  kind carries the same fields (`QuestionBase` in `index.d.ts`), so show an unknown kind by its `text` and `options`
+  and send the reply as for any other.
 
 The `started` event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to `Dictation.start`.
@@ -337,6 +356,55 @@ from them, so they are what was given to `Dictation.start`.
   that part's text, and leaves the list; so does a change whose phrase is undone.
 - `changedReadings`: what each carried-out spoken change of a decisive word reads now and read before. Show both,
   "right (was left)": the items holding the new words are shown to confirm.
+
+`board()` writes the whole board each time: about 0.7 KB per phrase. A page that reads it at every step pays for the
+whole dictation at every step. To pay only for what changed, keep the board with `boardChanges`.
+
+### Board changes
+
+`dictation.boardChanges(sinceSeq)` gives what changed after event `sinceSeq`:
+
+```ts
+{ kind: "changes", since, seq, items: Item[], removed: number[], reading: [{ part, words: ReadingWord[] }],
+  questions: Question[], leftOut: Item[], focus: Focus }
+```
+
+- `items`: the items added or changed, as they are now. `removed`: the ids of items taken off.
+- `reading`: the reading of each phrase that changed (new words, or words withdrawn or replaced), in spoken order. Its
+  `words` stand in the place of that phrase's earlier words; `[]` when none is live any more.
+- `questions`, `leftOut` and `focus` come whole, as in `board()`; they are small.
+- `seq`: the last event included. Ask from it next time.
+
+`boardChanges(0)` is the whole board as changes. Every event of the dictation is kept, so any event from 0 to the last
+can be asked about. An event not reached yet answers `{ kind: "readWhole", seq }`, never a partial list: read `board()`
+again (or start a new view) and go on from `seq`. To apply the changes yourself: put each item in by its id, take out
+the removed ids, replace each phrase's reading by `part`, and join the phrases' readings in order of `part`.
+`BoardView` does exactly that:
+
+```js
+import { BoardView } from "@fhr-den/symlab-shruti";
+const view = new BoardView();
+// after each step:
+view.update(dictation);            // asks boardChanges(view.seq) and applies it
+const board = view.board();        // the same as dictation.board()
+```
+
+The changes cost as much as the change. At 300 phrases, a phrase's changes are about 1 KB; the whole board is 215 KB.
+
+### Later parts while an earlier one is still being heard
+
+The core puts parts in the order spoken (guarantee 6). A part still being heard holds back the `phrase` events of the
+parts after it, even when their answers are in. Until it is answered, fails or runs out of time, the board has no words
+of the later parts. The words are not lost. To show them with the gap marked:
+
+1. `dictation.readiness().beingHeard` lists the parts being heard, and `awaited` the run of parts awaited.
+2. The page sent the `heard` answers itself, so it has the text of the later parts. Show that text after
+   `board().reading`, apart from it (for example greyed out), with a gap marked for each part in `beingHeard`.
+3. When the `phrase` events for those parts arrive, the core puts their words on the board in spoken order and asks for
+   a new placement. Drop the shown text then.
+
+An option that emits the later phrases at once, with the late part named before them, is designed in
+[design/later-parts.md](design/later-parts.md). 1.0 does not have it.
 
 ## Ready to sign
 
@@ -409,6 +477,24 @@ dictation.free();
 
 The tests in `npm/shruti/test` run this dictation, the problems of settings, and the same run twice for the same
 JSON.
+
+## Typed words, then said words
+
+The engine does not see what a person types. When the person types into an item and then speaks, ask
+`dictation.afterTyped(typed, said, code?)` what goes between them, by the language's joining rule (the
+guide's "One sentence or two"):
+
+```js
+dictation.afterTyped("There is no", "broken glass in the hall.");
+// { join: "one", reason: "leftCannotEnd", between: " " }
+dictation.afterTyped("No broken glass", "Small crack in the left window.");
+// { join: "two", reason: "rightBegins", between: ". " }
+```
+
+Write `between` between the typed and the said words. `between: null` means: put the said words in an
+item of their own, shown "to confirm" when `join` is `"unsure"`; never join them silently. `code`
+picks the language (the dictation's language when left out); the grammar shipped for `en`, `bn` and
+`es` is used unless the settings give one.
 
 ## Placing by rules
 
