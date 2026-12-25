@@ -193,6 +193,10 @@ fn tokens(language: &Language, text: &str, cased: bool) -> Vec<Token> {
 enum Left {
     /// It cannot end here.
     CannotEnd,
+    /// It ends with a written sentence stop and can end there: a small first letter after it
+    /// is no sign of going on (a heading chosen in small letters, a recogniser's small word);
+    /// only a right side that cannot begin a sentence joins.
+    WrittenEnd,
     /// It ends on a word that needs a head.
     NeedsHead,
     /// It ends on a word that is a determiner and a pronoun: it may need a head.
@@ -223,11 +227,11 @@ fn left_end(grammar: &Grammar, left: &[Token]) -> Left {
         return match (last.has(WordClass::Pronoun), last.stop) {
             (false, _) => Left::CannotEnd,
             (true, false) => Left::MayNeedHead,
-            (true, true) => Left::Ends,
+            (true, true) => Left::WrittenEnd,
         };
     }
     if last.stop {
-        return Left::Ends;
+        return Left::WrittenEnd;
     }
     if last.has(WordClass::NeedsHead) {
         return Left::NeedsHead;
@@ -491,6 +495,8 @@ fn decide(end: Left, start: Right) -> (Join, JoinReason, bool) {
         }
         Left::OpenObject | Left::OpenGenitive => goes_on(false),
         Left::Ends => goes_on(false),
+        Left::WrittenEnd if start.cannot_begin => (Join::One, JoinReason::RightCannotBegin, false),
+        Left::WrittenEnd => (Join::Two, JoinReason::RightBegins, false),
     }
 }
 

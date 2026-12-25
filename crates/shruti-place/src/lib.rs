@@ -46,10 +46,10 @@ impl RulePlacer {
     pub fn propose(&self, dictation: &Dictation) -> Proposal {
         let board = dictation.board();
         let words = free_words(board);
-        let cut = words::sentences_by_grammar(dictation, &words);
-        let sentences: Vec<&[Word]> = cut.iter().map(|(sentence, _)| *sentence).collect();
         let near_headings = near_heading_words(board);
         let text_commands = text_command_words(dictation);
+        let cut = words::sentences_by_grammar(dictation, &words, &text_commands);
+        let sentences: Vec<&[Word]> = cut.iter().map(|(sentence, _)| *sentence).collect();
         let context = route::RouteContext {
             description: &self.description,
             layout: dictation.settings().layout(),

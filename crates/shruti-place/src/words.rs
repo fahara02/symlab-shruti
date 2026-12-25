@@ -98,6 +98,7 @@ pub(crate) type Sentence<'a> = (&'a [Word], bool);
 pub(crate) fn sentences_by_grammar<'a>(
     dictation: &Dictation,
     words: &'a [Word],
+    glue: &BTreeSet<(Source, u32)>,
 ) -> Vec<Sentence<'a>> {
     let mut found = Vec::new();
     let mut start = 0;
@@ -113,6 +114,9 @@ pub(crate) fn sentences_by_grammar<'a>(
         }
         let left = words.get(start..after).unwrap_or_default();
         let right = first_sentence(words.get(after..).unwrap_or_default());
+        if new_part && text_command_between(left, right, glue) {
+            continue;
+        }
         let join = joint(dictation, left, right);
         let cut = match join {
             Some((Join::One, JoinReason::LeftCannotEnd)) => false,
@@ -129,6 +133,27 @@ pub(crate) fn sentences_by_grammar<'a>(
         found.push((rest, unsure));
     }
     found
+}
+
+/// A text command ("new line", "full stop") is part of the item's text: when the part that
+/// ends `left`, or `right`, is one, they are never cut apart.
+fn text_command_between(left: &[Word], right: &[Word], glue: &BTreeSet<(Source, u32)>) -> bool {
+    let glued = |run: &[Word]| {
+        !run.is_empty()
+            && run
+                .iter()
+                .all(|word| glue.contains(&(word.source, word.index)))
+    };
+    let last_part = left.last().map(|word| word.part);
+    let in_last = left
+        .iter()
+        .rev()
+        .take_while(|word| Some(word.part) == last_part)
+        .count();
+    let tail = left
+        .get(left.len().saturating_sub(in_last)..)
+        .unwrap_or_default();
+    glued(tail) || glued(right)
 }
 
 /// The words up to the first that ends a sentence, in its part.
