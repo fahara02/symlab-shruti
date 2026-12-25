@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::base::fault::{InternalFault, ensure};
-use crate::base::units::{Epoch, PartNo, QuestionId, Revision, SampleOffset, Seq};
+use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
 use crate::model::item::Change;
@@ -125,11 +125,7 @@ impl Durable {
             }
             EventKind::Edited { items } => {
                 self.board.items.give_to_person(items);
-                for id in items {
-                    if self.board.items.get(*id).is_some() {
-                        self.mark(Marked::Item(*id));
-                    }
-                }
+                self.mark_items(items.iter().copied());
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Placed(placement) => {
@@ -138,13 +134,10 @@ impl Durable {
                     "placements-in-order",
                 )?;
                 self.board.apply_changes(&placement.changes);
-                for change in &placement.changes {
-                    let id = match change {
-                        Change::Added(item) | Change::Replaced(item) => item.id,
-                        Change::Removed(id) => *id,
-                    };
-                    self.mark(Marked::Item(id));
-                }
+                self.mark_items(placement.changes.iter().map(|change| match change {
+                    Change::Added(item) | Change::Replaced(item) => item.id,
+                    Change::Removed(id) => *id,
+                }));
                 self.placement_revision = placement.revision;
             }
             EventKind::Asked(question) => self.board.ask(question),
@@ -222,6 +215,16 @@ impl Durable {
     /// Records that the event being applied changed `marked` on the board.
     fn mark(&mut self, marked: Marked) {
         self.board.marks.mark(marked, self.last_seq);
+    }
+
+    /// Records that the event being applied changed these items: on the board, or taken off
+    /// it. An id that was never an item is not marked.
+    fn mark_items(&mut self, ids: impl Iterator<Item = ItemId>) {
+        for id in ids {
+            if id < self.board.items.next_id() {
+                self.mark(Marked::Item(id));
+            }
+        }
     }
 
     /// Marks the decisive words of a source in a language.

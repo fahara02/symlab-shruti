@@ -16,9 +16,37 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `PlaceField`, `PlaceDescription`, `RulePlace`, `RulePlacedItem` and `RulePlacedAnswer` in `index.d.ts`.
 - `shruti-wasm`: `Engine::place_by_rules`, `rule_answer`, `read_description` and `read_place_wish` behind it, and a
   dependency on `shruti-place`.
+- Board changes since an event (REQ-PERF-002). `shruti-core`: `Dictation::board_changes(since)` gives
+  `BoardSince::Changes(BoardChanges { since, seq, items, removed, reading })`, only the items and phrase readings that
+  changed after event `since`, or `BoardSince::ReadWhole { seq }` for an event not reached yet (never a partial list).
+  `Board::reading_of(parts)` gives the reading of some phrases. `Board::marks` (`Marks`, `Marked`) holds the last event
+  that changed each item and phrase. It is written only while events are applied, so replay gives the same.
+  `shruti-json`: `board_changes_json`, `board_changes_json_text`. npm: `dictation.boardChanges(sinceSeq)`, the
+  `BoardChanges` and `PhraseReading` types, and `BoardView`, which keeps a board up to date from the changes.
+- `shruti-json`: `board_json_text`, the board's JSON written straight out; the same bytes as `board_json(..).to_string()`.
+- `WordKey` is exported from `shruti-core`.
+- docs: how to show later parts while an earlier one is still being heard (javascript.md), and the design of an option
+  that emits them at once (design/later-parts.md).
+- Measurements: `crates/shruti-wasm/tests/length.rs` (native and through the JSON engine) and
+  `npm/shruti/bench/length.js` (through the package) time each phrase at 10, 100 and 300 parts.
+
+### Changed
+
+- The room for sound is a bound, not a reservation (REQ-PERF-004). A dictation used to set aside all of
+  `kept_sound_ms_max` when it started (19.2 MB for 600 s). The room is now made as sound comes, by doubling, never past
+  the bound, and blocks given back are reused first. A frame allocates only when the room grows (REQ-BOUND-004 says so
+  now). Frames past the limit are still refused.
+- Release builds use `lto = "fat"`, `codegen-units = 1` and `opt-level = 3`, and the WebAssembly build uses
+  `wasm-opt -O3` in place of `-Oz`. Panics still unwind: `shruti-hear` catches a recogniser that panics.
 
 ### Fixed
 
+- Reading the board cost words times phrases (REQ-PERF-001). `Board::reading` scanned every source for answers at
+  every word of every phrase. That made `board()` (with its JSON) and the rule placer quadratic: at 300 phrases a page
+  paid about 220 ms a phrase through the npm package. The answers are now indexed once. `board()` gives the same bytes
+  as before (a golden digest from 0.1.0 checks it) and is written straight out, not built as JSON values first.
+- `Dictation::events_after` (npm `events(afterSeq)`) finds its start by halving, not by a scan from the first event
+  (REQ-PERF-003).
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 
 ## [0.1.0] - 2026-12-25
