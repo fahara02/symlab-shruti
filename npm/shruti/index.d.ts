@@ -65,6 +65,12 @@ export interface LanguageDraft {
    * those of the "number" rule, are written in its script. Default: digits as heard.
    */
   digitZero?: string;
+  /**
+   * "scratch that" takes back only the last sentence of a phrase (back to a sentence end or a
+   * pause in the word times); a phrase of one sentence still goes whole. Default: false, the
+   * whole phrase.
+   */
+  undoLastSentence?: boolean;
 }
 
 /** A recogniser as the host writes it. */

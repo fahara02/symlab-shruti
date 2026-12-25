@@ -7,15 +7,20 @@
 //! The words a command takes are worked out again from the phrase's words when the `Spoken`
 //! event is applied, so the events alone rebuild them.
 
-use crate::base::units::{DurationMs, PartNo, Samples};
+use crate::base::spoken::Spoken;
+use crate::base::units::{DurationMs, ItemId, PartNo, Samples};
+use crate::dictation::durable::Durable;
 use crate::dictation::stepper::Stepper;
 use crate::model::defaults::COMMAND_PAUSE_MS;
 use crate::model::event::EventKind;
 use crate::model::form::VoiceCommand;
+use crate::model::item::Owner;
 use crate::model::language::Language;
 use crate::model::phrase::{Phrase, Stretch};
 use crate::model::settings::Settings;
-use crate::model::words::{WordRange, words_of};
+use crate::model::words::{Source, Span, WordRange, words_of};
+use crate::placement::board::Board;
+use crate::placement::sources::WordState;
 use crate::recognition::compare::Dispute;
 
 /// Letters that end a sentence.
@@ -58,7 +63,10 @@ pub fn trailing(
         return None;
     }
     let from = match command {
-        VoiceCommand::UndoLast => (1..start).rev().find(|at| at_boundary(*at)).unwrap_or(0),
+        VoiceCommand::UndoLast if language.undoes_last_sentence() => {
+            (1..start).rev().find(|at| at_boundary(*at)).unwrap_or(0)
+        }
+        VoiceCommand::UndoLast => 0,
         VoiceCommand::CorrectLast
         | VoiceCommand::Change
         | VoiceCommand::NextRow
@@ -116,7 +124,97 @@ pub fn disputes_left(found: Option<Trailing>, disputes: Vec<Dispute>) -> Vec<Dis
     disputes.into_iter().filter(before).collect()
 }
 
+/// The words a spoken command of part `part` takes besides its own phrase: its words at the end
+/// of a longer phrase (and the sentence before them), or, for "scratch that" said alone in a
+/// language that takes back sentences, the last sentence of the phrase before.
+#[must_use]
+pub fn words_taken(durable: &Durable, part: PartNo, command: VoiceCommand) -> Option<Span> {
+    let settings = durable.settings.as_ref()?;
+    let text = durable.board.sources.get(Source::Part(part))?;
+    let language = settings.language(&text.language)?;
+    let words: Vec<&str> = text.words.iter().map(Spoken::as_str).collect();
+    if language.command(&words.join(" ")).is_some() {
+        let alone = command == VoiceCommand::UndoLast && language.undoes_last_sentence();
+        let before = durable.phrases.iter().rev().find(|phrase| **phrase != part);
+        let before = before.copied().filter(|_| alone)?;
+        let words = last_sentence(&durable.board, settings, before)?;
+        let source = Source::Part(before);
+        return Some(Span { source, words });
+    }
+    let found = trailing(language, &words, &text.times, command_pause(settings))?;
+    let words = found.taken;
+    (found.command == command).then_some(Span {
+        source: Source::Part(part),
+        words,
+    })
+}
+
+/// The last sentence of a phrase, back to a sentence end or a pause in its word times, when the
+/// phrase has more than one and every word of it is live and free of the person and of
+/// questions; `None` otherwise (then the whole phrase is taken back).
+#[must_use]
+pub fn last_sentence(board: &Board, settings: &Settings, part: PartNo) -> Option<WordRange> {
+    let source = Source::Part(part);
+    let text = board.sources.get(source)?;
+    let words: Vec<&str> = text.words.iter().map(Spoken::as_str).collect();
+    let pause = command_pause(settings);
+    let last = words.len().checked_sub(1)?;
+    let start = (1..=last)
+        .rev()
+        .find(|at| boundary(&words, &text.times, *at, pause))?;
+    let range = WordRange {
+        start: u32::try_from(start).ok()?,
+        end: text.len(),
+    };
+    let (persons, asked) = board.reserved_words();
+    let free = (range.start..range.end).all(|word| {
+        let key = (source, word);
+        text.state(word) == Some(WordState::Live)
+            && !persons.contains(&key)
+            && !asked.contains(&key)
+    });
+    free.then_some(range)
+}
+
 impl Stepper<'_> {
+    /// The last sentence "scratch that" said alone takes back from the phrase before it, when
+    /// the language takes back sentences and the phrase has more than one.
+    pub(crate) fn sentence_to_take(&self, part: PartNo) -> Option<PartNo> {
+        let language = self.durable.board.sources.get(Source::Part(part));
+        let language = self.settings.language(&language?.language)?;
+        let before = self
+            .durable
+            .phrases
+            .iter()
+            .rev()
+            .find(|phrase| **phrase != part);
+        let before = before
+            .copied()
+            .filter(|_| language.undoes_last_sentence())?;
+        last_sentence(&self.durable.board, &self.settings, before).map(|_| before)
+    }
+
+    /// After the last sentence of phrase `before` was taken back: the engine's items holding a
+    /// word of it go, and their other words are placed again.
+    pub(crate) fn sentence_taken(&mut self, before: PartNo) {
+        let source = Source::Part(before);
+        let withdrawn = |span: &Span| {
+            let text = self.durable.board.sources.get(span.source);
+            (span.words.start..span.words.end)
+                .any(|word| text.and_then(|text| text.state(word)) != Some(WordState::Live))
+        };
+        let items = self.durable.board.items.iter();
+        let engine = items.filter(|item| item.owner == Owner::Engine);
+        let holding = engine.filter(|item| {
+            item.spans
+                .iter()
+                .any(|span| span.source == source && withdrawn(span))
+        });
+        let ids: Vec<ItemId> = holding.map(|item| item.id).collect();
+        self.remove_items(ids);
+        self.work.place_needed = true;
+    }
+
     /// The command at the end of a phrase, when it may act: no dispute meets its own words or
     /// runs into the words it takes out from before them.
     pub(crate) fn trailing_action(

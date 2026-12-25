@@ -79,8 +79,16 @@ impl Stepper<'_> {
     /// Does a spoken command, then takes its own phrase out.
     pub(crate) fn obey(&mut self, part: PartNo, action: VoiceAction) {
         let command = action.command();
+        let sentence = (action == VoiceAction::UndoLast)
+            .then(|| self.sentence_to_take(part))
+            .flatten();
         self.emit(EventKind::Spoken { part, command });
         match action {
+            VoiceAction::UndoLast if sentence.is_some() => {
+                sentence
+                    .into_iter()
+                    .for_each(|before| self.sentence_taken(before));
+            }
             VoiceAction::UndoLast => {
                 let before = self.durable.phrases.iter().rev().find(|p| **p != part);
                 if let Some(before) = before.copied() {

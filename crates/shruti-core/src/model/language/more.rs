@@ -25,6 +25,8 @@ pub struct More {
     trailing: BTreeSet<VoiceCommand>,
     /// The zero of the digits phrases are written in.
     digit_zero: Option<char>,
+    /// "scratch that" takes back only the last sentence of a phrase.
+    undo_last_sentence: bool,
     /// Derived: the compared forms of the decisive words.
     pub(super) decisive_forms: BTreeSet<String>,
     /// Derived: the number words in their folded spelling, with their values.
@@ -37,13 +39,14 @@ impl More {
         More {
             trailing: draft.trailing_commands.iter().copied().collect(),
             digit_zero: draft.digit_zero,
+            undo_last_sentence: draft.undo_last_sentence,
             ..More::default()
         }
     }
 
     /// True when every newer setting has its default.
     fn is_default(&self) -> bool {
-        self.trailing.is_empty() && self.digit_zero.is_none()
+        self.trailing.is_empty() && self.digit_zero.is_none() && !self.undo_last_sentence
     }
 
     /// Every problem of the newer settings.
@@ -74,6 +77,7 @@ impl More {
             out.list(&self.trailing.iter().copied().collect::<Vec<_>>());
             let zero = self.digit_zero.map(u64::from);
             out.option(zero.as_ref());
+            out.bool(self.undo_last_sentence);
         }
     }
 
@@ -98,9 +102,11 @@ impl More {
             }
             None => None,
         };
+        let undo_last_sentence = input.bool()?;
         let more = More {
             trailing,
             digit_zero,
+            undo_last_sentence,
             ..More::default()
         };
         if more.is_default() {
@@ -152,6 +158,12 @@ impl Language {
                 .contains(command)
                 .then_some((*command, start))
         })
+    }
+
+    /// True when "scratch that" takes back only the last sentence of a phrase.
+    #[must_use]
+    pub fn undoes_last_sentence(&self) -> bool {
+        self.more.undo_last_sentence
     }
 
     /// Text with its digits written in the script of `digit_zero`, when it is set.

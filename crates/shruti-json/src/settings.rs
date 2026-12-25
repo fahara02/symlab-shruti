@@ -64,7 +64,7 @@ pub fn read_settings(value: &Value, path: &str) -> Result<SettingsDraft, JsonPro
 }
 
 /// The keys of a language.
-const LANGUAGE_KEYS: [&str; 16] = [
+const LANGUAGE_KEYS: [&str; 17] = [
     "patterns",
     "code",
     "scripts",
@@ -81,6 +81,7 @@ const LANGUAGE_KEYS: [&str; 16] = [
     "equivalents",
     "trailingCommands",
     "digitZero",
+    "undoLastSentence",
 ];
 
 /// Reads a language: `code` and `scripts` are needed, the rest take `LanguageDraft::new`'s.
@@ -132,6 +133,7 @@ fn read_newer(object: &Object<'_>, language: &mut LanguageDraft) -> Result<(), J
         .map(|(name, at)| command_named(&text(name, &at)?, &at))
         .collect::<Result<_, _>>()?;
     language.digit_zero = read_digit_zero(object)?;
+    language.undo_last_sentence = object.bool_or("undoLastSentence", false)?;
     Ok(())
 }
 
@@ -648,10 +650,12 @@ mod tests {
         let mut written = written();
         written["languages"][0]["trailingCommands"] = json!(["undoLast"]);
         written["languages"][0]["digitZero"] = json!("\u{09E6}");
+        written["languages"][0]["undoLastSentence"] = json!(true);
         let read = read_settings(&written, "settings").unwrap();
         let language = &read.languages[0];
         assert_eq!(language.trailing_commands, vec![VoiceCommand::UndoLast]);
         assert_eq!(language.digit_zero, Some('\u{09E6}'));
+        assert!(language.undo_last_sentence);
         let plain = read_settings(&self::written(), "settings").unwrap();
         assert!(plain.languages[0].trailing_commands.is_empty());
         assert_eq!(plain.languages[0].digit_zero, None);

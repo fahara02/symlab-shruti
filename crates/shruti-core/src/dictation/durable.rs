@@ -200,35 +200,15 @@ impl Durable {
         Ok(())
     }
 
-    /// Withdraws the words a command at the end of a phrase takes, worked out again from the
-    /// phrase's words and times. A phrase that is a command as a whole takes nothing here.
+    /// Withdraws the words a spoken command takes besides its phrase (a command at the end of
+    /// a phrase, the last sentence "scratch that" takes back), worked out again from the board.
     fn take_trailing(&mut self, part: PartNo, command: crate::model::form::VoiceCommand) {
-        let code = self.language_heard(part);
-        let Some(settings) = self.settings.clone() else {
-            return;
-        };
-        let Some(language) = settings.language(&code) else {
-            return;
-        };
-        let source = Source::Part(part);
-        let Some(text) = self.board.sources.get(source) else {
-            return;
-        };
-        let words: Vec<&str> = text
-            .words
-            .iter()
-            .map(crate::base::spoken::Spoken::as_str)
-            .collect();
-        if language.command(&words.join(" ")).is_some() {
-            return;
-        }
-        let pause = crate::dictation::trailing::command_pause(&settings);
-        let found = crate::dictation::trailing::trailing(language, &words, &text.times, pause);
-        let taken = found
-            .filter(|found| found.command == command)
-            .map(|found| found.taken);
-        if let (Some(taken), Some(text)) = (taken, self.board.sources.get_mut(source)) {
-            text.set_state(taken, WordState::Withdrawn);
+        let taken = crate::dictation::trailing::words_taken(self, part, command);
+        if let Some(span) = taken {
+            if let Some(text) = self.board.sources.get_mut(span.source) {
+                text.set_state(span.words, WordState::Withdrawn);
+            }
+            self.owner_revision = self.owner_revision.next();
         }
     }
 

@@ -64,6 +64,10 @@ pub struct LanguageDraft {
     /// recogniser writes, and the digits of the number rule, are written in its script. `None`
     /// (the default): digits stay as heard, and the number rule writes ASCII digits.
     pub digit_zero: Option<char>,
+    /// "scratch that" takes back only the last sentence of a phrase (back to a sentence end or a
+    /// pause in the word times), not the whole phrase; a phrase of one sentence still goes as a
+    /// whole. False (the default): the whole phrase, as in 0.1.0.
+    pub undo_last_sentence: bool,
 }
 
 impl LanguageDraft {

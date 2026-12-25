@@ -61,6 +61,18 @@ fn start_dictation(trailing: &[VoiceCommand]) -> Dictation {
     start_with(|draft| with_commands(draft, trailing)).0
 }
 
+/// Like `start_dictation`, with "scratch that" taking back the last sentence only.
+fn by_sentence(trailing: &[VoiceCommand]) -> Dictation {
+    start_with(|draft| {
+        with_commands(draft, trailing);
+        draft
+            .languages
+            .iter_mut()
+            .for_each(|language| language.undo_last_sentence = true);
+    })
+    .0
+}
+
 /// Says part `part`, heard as `text` with word times in ms (none when `times` is empty).
 fn say_timed(dictation: &mut Dictation, part: u32, text: &str, times: &[(u32, u32)]) -> Step {
     let at = u64::from(part) * 10;
@@ -181,7 +193,7 @@ fn scratch_that_as_the_last_sentence_of_a_phrase_takes_out_that_phrase() {
 // covers: REQ-VOICE-006
 #[test]
 fn scratch_that_takes_only_the_sentence_before_it() {
-    let mut dictation = start_dictation(UNDO);
+    let mut dictation = by_sentence(UNDO);
     let step = say(
         &mut dictation,
         0,
@@ -220,7 +232,7 @@ fn a_command_after_a_pause_in_the_word_times_acts_and_without_one_it_is_words() 
         assert_eq!(dictation.durable().phrases.is_empty(), acts, "{label}");
         still_whole(&dictation);
     }
-    let mut dictation = start_dictation(UNDO);
+    let mut dictation = by_sentence(UNDO);
     let said = "Left window cracked. Twelve millimetres scratch that";
     say_timed(&mut dictation, 0, said, &times(7, 5, 500));
     assert_eq!(
@@ -261,7 +273,7 @@ fn a_command_at_the_end_stays_words_unless_switched_on_and_at_a_boundary() {
 // covers: REQ-VOICE-006
 #[test]
 fn the_same_holds_in_bangla() {
-    let mut dictation = start_dictation(UNDO);
+    let mut dictation = by_sentence(UNDO);
     dictation.step(
         TimeMs(1),
         &Command::Language {
@@ -366,7 +378,7 @@ fn only_fixed_commands_that_leave_the_cursor_may_act_at_the_end() {
 // covers: REQ-VOICE-006, REQ-SAME-003
 #[test]
 fn commands_at_the_end_rebuild_after_a_crash() {
-    let mut dictation = start_dictation(UNDO);
+    let mut dictation = by_sentence(UNDO);
     say(
         &mut dictation,
         0,
@@ -457,4 +469,80 @@ fn corrections_never_eat_findings() {
         "nothing before to correct"
     );
     still_whole(&dictation);
+}
+
+// covers: REQ-VOICE-008
+#[test]
+fn scratch_that_takes_back_the_last_sentence_only_when_switched_on() {
+    let said = "The pane is cracked. The frame is loose.";
+    // Said alone, after a phrase of two sentences.
+    let mut on = by_sentence(&[]);
+    let step = say(&mut on, 0, said);
+    place_all(&mut on, &step);
+    assert_eq!(on.board().items.len(), 1);
+    let step = say(&mut on, 1, "Scratch that.");
+    assert_eq!(spoken_commands(&step), vec![VoiceCommand::UndoLast]);
+    assert_eq!(reading(&on), "The pane is cracked.");
+    assert_eq!(on.durable().phrases, vec![PartNo(0)], "the phrase stays");
+    assert!(
+        on.board().items.is_empty(),
+        "the item holding the sentence goes"
+    );
+    assert_eq!(
+        on.tally().unwrap().not_placed,
+        4,
+        "the other words are placed again"
+    );
+    still_whole(&on);
+    let mut off = start_dictation(&[]);
+    say(&mut off, 0, said);
+    say(&mut off, 1, "Scratch that.");
+    assert_eq!(reading(&off), "", "off: the whole part goes, as in 0.1.0");
+    assert!(off.durable().phrases.is_empty());
+    still_whole(&off);
+    // Said at the end of the same phrase.
+    let said = "The pane is cracked. The frame is loose. Scratch that.";
+    let mut on = by_sentence(UNDO);
+    say(&mut on, 0, said);
+    assert_eq!(reading(&on), "The pane is cracked.");
+    still_whole(&on);
+    let mut off = start_dictation(UNDO);
+    say(&mut off, 0, said);
+    assert_eq!(reading(&off), "", "off: the whole part goes");
+    assert!(off.durable().phrases.is_empty());
+    still_whole(&off);
+    // A phrase of one sentence goes whole either way.
+    let mut on = by_sentence(&[]);
+    say(&mut on, 0, "The pane is cracked.");
+    say(&mut on, 1, "Scratch that.");
+    assert!(on.durable().phrases.is_empty());
+    still_whole(&on);
+}
+
+// covers: REQ-VOICE-008, REQ-USER-001
+#[test]
+fn a_last_sentence_the_person_holds_is_never_taken_back_alone() {
+    let mut on = by_sentence(&[]);
+    let step = say(&mut on, 0, "The pane is cracked. The frame is loose.");
+    place_all(&mut on, &step);
+    let item = on.board().items.iter().next().unwrap().id;
+    on.step(TimeMs(9_100), &Command::Edited { items: vec![item] });
+    say(&mut on, 1, "Scratch that.");
+    assert!(
+        on.durable().phrases.is_empty(),
+        "the phrase is undone as a whole"
+    );
+    assert_eq!(
+        on.board().items.get(item).unwrap().owner,
+        Owner::Person,
+        "the item stays theirs"
+    );
+    still_whole(&on);
+}
+
+/// Answers the placement wish of a step with "everything in notes".
+fn place_all(dictation: &mut Dictation, step: &Step) {
+    let wish = place_wishes(std::slice::from_ref(step))[0].id;
+    let answer = WishAnswer::Placed(place_everything(dictation.board()));
+    dictation.step(TimeMs(9_000), &Command::Result { wish, answer });
 }
