@@ -47,6 +47,13 @@ pub fn board_json_text(board: &Board, focus: &Focus) -> String {
     push_values(&mut out, board.questions.values().map(question_json));
     out.push_str(",\"reading\":");
     push_words(&mut out, board, &board.reading());
+    out.push_str(",\"spokenOrder\":");
+    let order: Vec<u64> = board
+        .items_in_spoken_order()
+        .into_iter()
+        .map(|item| item.id.0)
+        .collect();
+    out.push_str(&Value::from(order).to_string());
     out.push('}');
     out
 }
