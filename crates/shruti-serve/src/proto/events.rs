@@ -318,6 +318,7 @@ fn question_of(question: &Question) -> wire::Question {
             .map(|option| option.as_str().to_owned())
             .collect(),
         recommended: question.recommended,
+        text: question.text().to_owned(),
     }
 }
 

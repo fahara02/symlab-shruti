@@ -128,6 +128,7 @@ fn asked_json(what: &Happened) -> Option<Value> {
     Some(json!({
         "kind": "asked", "question": question.0, "part": part.0,
         "questionKind": question_kind(*kind),
+        "text": options.first().map_or("", |option| option.as_str()),
         "options": options.iter().map(|option| option.as_str()).collect::<Vec<&str>>(),
         "recommended": recommended,
     }))

@@ -703,6 +703,7 @@ message Question {
   WordRange words = 4;
   repeated string options = 5;
   optional uint32 recommended = 6; // the option two of three hearings agree on; a hint only
+  string text = 7; // the words to show, option 0; the same for every kind: show any question by text and options
 }
 
 message Answered {

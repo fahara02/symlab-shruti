@@ -29,6 +29,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `NextField` and `PreviousField` (`"nextField"`, `"previousField"`) move the cursor in page order, as a `focusSet`
   event. The rule placer sends a text command where the sentence before it went.
 
+- Every question kind has the same shape: JSON questions (and `asked` history entries) carry `text`, the words to
+  show (option 0), beside `options`; `Question::text()` in Rust; `QuestionBase` in `index.d.ts`. A page may ignore an
+  unknown event or wish kind, never a question.
+
 ### Changed
 
 - Phrases are compared with marks that combine with a letter (vowel signs, hasanta, nukta) as letters, so a closing

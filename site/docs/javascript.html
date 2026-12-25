@@ -326,14 +326,18 @@ the same clock, one per word; empty when the recogniser gave no word times.</li>
 <li>An item: <code>{ id, owner, place, certainty, spans, text, disputes, forms }</code>; <code>owner</code> is <code>&quot;engine&quot;</code> or <code>&quot;person&quot;</code>,
 <code>disputes</code> the ids of the questions about its words, <code>forms</code> the words written by a rule:
 <code>[{ rule, span, written }]</code>, with <code>text</code> holding what the rule wrote.</li>
-<li>A question: <code>{ id, kind, part, words, options, recommended }</code>; <code>kind</code> is <code>&quot;heardDifferently&quot;</code>, <code>&quot;heardOnce&quot;</code> or
-<code>&quot;nearHeading&quot;</code>, <code>options</code> the texts to choose from, <code>recommended</code> the option two of three hearings agree on (a
+<li>A question: <code>{ id, kind, part, words, text, options, recommended }</code>, the same keys for every kind; <code>kind</code> is
+<code>&quot;heardDifferently&quot;</code>, <code>&quot;heardOnce&quot;</code> or <code>&quot;nearHeading&quot;</code>, <code>text</code> the words to show (option 0), <code>options</code> the texts to
+choose from, <code>recommended</code> the option two of three hearings agree on (a
 third hearing was asked and agreed with one of them), or <code>null</code>. It is a hint: nothing is settled without the
 person's reply. A <code>&quot;nearHeading&quot;</code> question holds every word of a phrase said alone that is close to a field's
 spoken name, such as <code>{ &quot;id&quot;: 0, &quot;kind&quot;: &quot;nearHeading&quot;, &quot;part&quot;: 2, &quot;words&quot;: { &quot;start&quot;: 0, &quot;end&quot;: 1 }, &quot;options&quot;:
-[&quot;Sommery.&quot;, &quot;summary&quot;], &quot;recommended&quot;: null }</code>; option 1 is the name in normal form. While it is open, every
+[&quot;Sommery.&quot;, &quot;summary&quot;], &quot;text&quot;: &quot;Sommery.&quot;, &quot;recommended&quot;: null }</code>; option 1 is the name in normal form. While it is open, every
 item holding words said after it names it in <code>disputes</code> and is shown to confirm; choosing 1 makes the name the
 phrase's words, and the next placement places everything again.</li>
+<li><strong>Show every question.</strong> A page may ignore an event or wish kind it does not know, never a question: every question
+kind carries the same fields (<code>QuestionBase</code> in <code>index.d.ts</code>), so show an unknown kind by its <code>text</code> and <code>options</code>
+and send the reply as for any other.</li>
 </ul>
 <p>The <code>started</code> event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to <code>Dictation.start</code>.</p>

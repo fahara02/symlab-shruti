@@ -511,6 +511,8 @@ finished: true</code></pre>
 <p><code>Dictation::events_after(seq)</code> gives the events after a number: use it to send a client what it missed after a lost
 connection.</p>
 <h2 id="show-questions-and-doubt"><a class="anchor" href="#show-questions-and-doubt">Show questions and doubt</a></h2>
+<p>Every question, of any kind, has the same fields: <code>Question::text()</code> (option 0, the words to show) and <code>options</code>.
+A host may ignore an event or wish kind it does not know, never a question: show it by its text and options.</p>
 <p>The engine makes sure doubt is there; showing it is the host's job. A page that shows Shruti's words should:</p>
 <ul>
 <li><strong>Show items to confirm differently.</strong> An item with <code>certainty: Certainty::ToConfirm</code> is not settled. Mark it (an

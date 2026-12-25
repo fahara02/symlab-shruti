@@ -90,6 +90,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-DOUBT-006 | Decisive words and word lists belong to a language; a hearing wish carries its own language's list only. |
 | REQ-DOUBT-011 | A hearing's word list is its language's list and the words of the field the cursor stands in that are written in the language's scripts, each once, within `word_list_max`; when the limit is reached the field's words are kept and the language's fill the rest. |
 | REQ-DOUBT-012 | With `third_hearing` set, two hearings that differ in a decisive word are put to the next recogniser of the language before the phrase is written, while the part's sound is held and within the part's budget; its question then names the option two of the three hearings agree on (`recommended`), and nothing is settled without the person. Without a third recogniser, a third answer, or time left, the question is raised as before, with no recommendation. |
+| REQ-DOUBT-013 | Every kind of question has the same fields in the same places (Rust `Question`, JSON `{ id, kind, part, words, text, options, recommended }`): `text` is the words to show (option 0) and `options` the choices, so a page that does not know a kind still shows the question by its text and options. Unknown kinds may be ignored for events and wishes, never for questions. |
 
 ## 11 Bounded
 | Id | Requirement |

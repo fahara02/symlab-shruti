@@ -296,14 +296,18 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 - An item: `{ id, owner, place, certainty, spans, text, disputes, forms }`; `owner` is `"engine"` or `"person"`,
   `disputes` the ids of the questions about its words, `forms` the words written by a rule:
   `[{ rule, span, written }]`, with `text` holding what the rule wrote.
-- A question: `{ id, kind, part, words, options, recommended }`; `kind` is `"heardDifferently"`, `"heardOnce"` or
-  `"nearHeading"`, `options` the texts to choose from, `recommended` the option two of three hearings agree on (a
+- A question: `{ id, kind, part, words, text, options, recommended }`, the same keys for every kind; `kind` is
+  `"heardDifferently"`, `"heardOnce"` or `"nearHeading"`, `text` the words to show (option 0), `options` the texts to
+  choose from, `recommended` the option two of three hearings agree on (a
   third hearing was asked and agreed with one of them), or `null`. It is a hint: nothing is settled without the
   person's reply. A `"nearHeading"` question holds every word of a phrase said alone that is close to a field's
   spoken name, such as `{ "id": 0, "kind": "nearHeading", "part": 2, "words": { "start": 0, "end": 1 }, "options":
-  ["Sommery.", "summary"], "recommended": null }`; option 1 is the name in normal form. While it is open, every
+  ["Sommery.", "summary"], "text": "Sommery.", "recommended": null }`; option 1 is the name in normal form. While it is open, every
   item holding words said after it names it in `disputes` and is shown to confirm; choosing 1 makes the name the
   phrase's words, and the next placement places everything again.
+- **Show every question.** A page may ignore an event or wish kind it does not know, never a question: every question
+  kind carries the same fields (`QuestionBase` in `index.d.ts`), so show an unknown kind by its `text` and `options`
+  and send the reply as for any other.
 
 The `started` event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to `Dictation.start`.

@@ -41,6 +41,16 @@ pub struct Question {
     pub recommended: Option<u32>,
 }
 
+impl Question {
+    /// The text to show for the question, the same for every kind: the words as written now,
+    /// option 0 (empty when only the second hearing has words here). A page that does not know
+    /// a kind still shows any question by this text and its options.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.options.first().map_or("", Spoken::as_str)
+    }
+}
+
 /// The person's reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {

@@ -534,6 +534,9 @@ connection.
 
 ## Show questions and doubt
 
+Every question, of any kind, has the same fields: `Question::text()` (option 0, the words to show) and `options`.
+A host may ignore an event or wish kind it does not know, never a question: show it by its text and options.
+
 The engine makes sure doubt is there; showing it is the host's job. A page that shows Shruti's words should:
 
 - **Show items to confirm differently.** An item with `certainty: Certainty::ToConfirm` is not settled. Mark it (an

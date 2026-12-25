@@ -481,15 +481,28 @@ export interface Placement {
   changes: Change[];
 }
 
-export interface Question {
+/**
+ * What every question carries, whatever its kind. A page that does not know a kind still shows
+ * the question by `text` and `options`: unknown kinds may be ignored for events and wishes, never
+ * for questions.
+ */
+export interface QuestionBase {
   id: number;
-  /** "nearHeading": a phrase alone close to a field's spoken name; option 1 is the name. */
-  kind: QuestionKind;
+  kind: string;
   part: number;
+  /** The phrase's words the question holds. */
   words: WordRange;
+  /** The words to show: option 0, as written now (empty when only a second hearing has words). */
+  text: string;
+  /** The choices; 0 keeps the words. */
   options: string[];
   /** The option two of three hearings agree on, or null. A hint: the person still decides. */
   recommended: number | null;
+}
+
+export interface Question extends QuestionBase {
+  /** "nearHeading": a phrase alone close to a field's spoken name; option 1 is the name. */
+  kind: QuestionKind;
 }
 
 /** Checked settings as the `started` event shows them. */
@@ -603,6 +616,7 @@ export type HistoryEntry = { seq: number; at: number } & (
       question: number;
       questionKind: QuestionKind;
       part: number;
+      text: string;
       options: string[];
       recommended: number | null;
     }
