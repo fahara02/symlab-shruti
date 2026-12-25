@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>API review for 1.0 · Symlab Shruti</title>
+    <meta name="description" content="Symlab Shruti: API review for 1.0." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="top">
+      <a class="brand" href="../">Symlab Shruti</a>
+      <nav class="pages" aria-label="Documents">
+        <a href="tutorial.html">Tutorial</a>
+        <a href="guide.html">Guide</a>
+        <a href="javascript.html">JavaScript</a>
+        <a href="native.html">Local models</a>
+        <a href="faq.html">FAQ</a>
+        <a href="index.html">All documents</a>
+        <a href="https://github.com/fahara02/symlab-shruti">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="contents" aria-label="On this page">
+        <p>On this page</p>
+        <ol>
+          <li><a href="#the-breaking-changes-10-needs">The breaking changes 1.0 needs</a></li>
+          <li><a href="#per-crate">Per crate</a></li>
+          <li><a href="#formats-frozen-with-10">Formats frozen with 1.0</a></li>
+          <li><a href="#keeping-it">Keeping it</a></li>
+        </ol>
+      </nav>
+      <main id="main">
+        <article>
+<h1 id="api-review-for-10"><a class="anchor" href="#api-review-for-10">API review for 1.0</a></h1>
+<p>This review decides what the 1.0 release freezes. It goes through each published crate at 0.1.0,
+names its public items, and gives each one a decision:</p>
+<ul>
+<li><strong>freeze</strong>: stays as it is; changing it later needs 2.0.</li>
+<li><strong>non_exhaustive</strong>: add <code>#[non_exhaustive]</code> before 1.0, so a later release can add a variant or
+a field without breaking hosts.</li>
+<li><strong>hide</strong>: make it <code>pub(crate)</code>, or <code>#[doc(hidden)]</code> when a sibling crate needs it.</li>
+<li><strong>feature</strong>: keep it, but only behind a cargo feature.</li>
+<li><strong>rename</strong>: give it another name before 1.0.</li>
+</ul>
+<p>The facts behind it: at 0.1.0 <strong>no public type in the workspace carries <code>#[non_exhaustive]</code></strong>.
+Every public enum can be matched exhaustively, and every struct with public fields can be built
+with a struct literal. So adding a variant (such as a new voice command or question kind, which is
+being written now) or a field (such as a new language setting) would be a breaking change after
+1.0. Every change below is breaking now; after 1.0 it could only come with 2.0.</p>
+<p>How to read &quot;host-matched&quot;: a type the host gets from the engine and is expected to <code>match</code> on:
+events, answers, wishes, failures, notes, questions, voice commands, refusals and errors. These
+are the types where <code>#[non_exhaustive]</code> matters most.</p>
+<h2 id="the-breaking-changes-10-needs"><a class="anchor" href="#the-breaking-changes-10-needs">The breaking changes 1.0 needs</a></h2>
+<p>These are listed in the order they should be made. Each one is breaking at the type level, but
+none changes behaviour or wire format.</p>
+<ol>
+<li><strong><code>#[non_exhaustive]</code> on every host-matched enum in <code>shruti-core</code></strong>: <code>EventKind</code>, <code>Answer</code>,
+<code>Ignored</code>, <code>Refused</code>, <code>AnswerFault</code>, <code>PlacementFault</code>, <code>Failure</code>, <code>Note</code>, <code>Wish</code>, <code>WishFailed</code>,
+<code>Happened</code>, <code>QuestionKind</code>, <code>VoiceCommand</code>, <code>Rule</code>, <code>NotHeardReason</code>, <code>SettingsProblem</code>,
+<code>DecodeError</code>, <code>Change</code>, <code>Owner</code>, <code>WordState</code>. This set includes the two enums the in-flight
+work adds variants to: <code>QuestionKind</code> (near-miss heading question) and <code>VoiceCommand</code>
+(new voice commands). Struct-like variants that the core <em>emits</em> and that may gain a field
+(<code>EventKind::Rebuilt</code>, <code>Undone</code>, <code>Edited</code>, <code>Answered</code>, <code>Stopping</code>, <code>Finished</code>,
+<code>LeftNotPlaced</code>, <code>Spoken</code>, <code>Corrected</code>, <code>DecodeError::*</code>, <code>SettingsProblem::*</code>) also get
+<code>#[non_exhaustive]</code> on the variant.</li>
+<li><strong><code>#[non_exhaustive]</code> on the host-built enums whose variants hosts only construct</strong>:
+<code>Command</code>, <code>WishAnswer</code>, <code>Reply</code>, <code>Place</code>, <code>Source</code>, <code>Script</code>, <code>FieldShape</code>, <code>Certainty</code>. Only
+the enum, not the variants: hosts must still be able to write <code>Command::Cut { .. }</code>. A new
+command or answer kind is then a minor release.</li>
+<li><strong><code>#[non_exhaustive]</code> on the core's output structs</strong> (hosts read their fields; only the core
+builds them): <code>Event</code>, <code>Step</code>, <code>Phrase</code>, <code>NotHeard</code>, <code>Missing</code>, <code>Doubt</code>, <code>Gap</code>, <code>Stretch</code>,
+<code>HearWish</code>, <code>LiveWish</code>, <code>PlaceWish</code>, <code>LiveWords</code>, <code>Question</code>, <code>Item</code>, <code>Placement</code>, <code>Form</code>,
+<code>HistoryEntry</code>, <code>Readiness</code>, <code>Tally</code>, <code>SourceText</code>, <code>Matched</code>, <code>InternalFault</code>, <code>Durable</code>.</li>
+<li><strong><code>#[non_exhaustive]</code> on the setting drafts</strong>: <code>SettingsDraft</code>, <code>LanguageDraft</code>, <code>LimitsDraft</code>,
+<code>LayoutDraft</code>, <code>FieldDraft</code>, <code>RecogniserDraft</code>, and in other crates <code>HubSettings</code>,
+<code>DescriptionDraft</code> (<code>shruti-place</code>), <code>CuttingHints</code>. These grow with almost every feature (the
+text-rules work adds language settings now). Hosts still write <code>SettingsDraft::default()</code> and
+set fields; what stops working is the struct literal with <code>..Default::default()</code>, which the
+sibling crates use today (<code>shruti-server</code>'s contract fixture, <code>shruti-serve</code>'s profiles, tests),
+so those call sites change in the same commit.</li>
+<li><strong>Hide the core's internals</strong>:
+<ul>
+<li><code>Dictation::arm_fault_for_tests</code>: behind a <code>fault-injection</code> feature (the guarantee tests turn
+it on), or at least <code>#[doc(hidden)]</code>. A host must never call it.</li>
+<li><code>Board</code>'s mutating methods (<code>add_phrase</code>, <code>withdraw</code>, <code>ask</code>, <code>answer</code>, <code>correct</code>,
+<code>apply_changes</code>) and its public fields: <code>pub(crate)</code>, with read methods kept. Hosts get
+<code>&amp;Board</code> and should not be able to build or change one. The same for <code>Items</code>, <code>Sources</code>,
+<code>Durable::apply</code> and <code>Durable</code>'s fields (read through methods or keep <code>#[non_exhaustive]</code>).</li>
+<li><code>ensure</code>: <code>#[doc(hidden)]</code> (it is the core's own rule check).</li>
+<li><code>Encode</code> and <code>Decode</code>: seal them (a private supertrait), so no type outside the core can claim
+to be part of the journal encoding. <code>Encoder</code>, <code>Decoder</code>, <code>decode_events</code>, <code>fnv1a</code> and
+<code>ENCODING_VERSION</code> stay public: <code>shruti-server</code> writes journal records with them.</li>
+</ul></li>
+<li><strong><code>#[non_exhaustive]</code> on the host-matched enums of the other crates</strong>:
+<ul>
+<li><code>shruti-hear</code>: <code>HearFailure</code>, <code>HttpSetupError</code>, <code>Body</code>, <code>Sent</code>.</li>
+<li><code>shruti-server</code>: <code>ServerMessage</code>, <code>ClientCommand</code>, <code>Refusal</code>, <code>CloseReason</code>, <code>SendError</code>,
+<code>JournalError</code>, <code>RecoveryFault</code>, <code>Ask</code>, <code>Role</code>, <code>Hello</code>.</li>
+<li><code>shruti-native</code>: <code>ProtocolError</code>, <code>WireError</code>, <code>JobFailure</code>, <code>Message</code>.</li>
+<li><code>shruti-place</code>: <code>DescriptionProblem</code>.</li>
+<li><code>shruti-place-ai</code>: <code>AiFailure</code>, <code>SetupError</code>, <code>AnswerFormat</code>.</li>
+<li><code>shruti-serve</code>: <code>StartError</code>, <code>TlsError</code>, <code>GrantError</code>, <code>ConnectError</code>, <code>ClientFrame</code>.</li>
+<li><code>shruti-bench</code>: <code>Outcome</code>, <code>WavProblem</code>, <code>RecogniserSection</code>, <code>Edit</code>.</li>
+<li><code>shruti-json</code>: <code>JsonProblem</code> (struct) gets <code>#[non_exhaustive]</code>.</li>
+</ul></li>
+<li><strong><code>#[non_exhaustive]</code> on the structs other crates hand to hosts or implementers</strong>:
+<code>shruti_hear::Request</code> (a recogniser reads it; new request fields are likely),
+<code>shruti_hear::World</code> (with a <code>World::new(recognisers, clock)</code> constructor added first, since
+hosts build it), <code>shruti_server::{Recovery, Description, ProfileDescription, Observed}</code>,
+<code>shruti_native::WorkerCounts</code>, <code>shruti_place_ai::Report</code>.</li>
+<li><strong>Shrink <code>shruti-serve</code>'s surface</strong>: 28 public modules, most of them the server's own plumbing.
+Keep public: <code>app</code> (starting a server), <code>config</code> (<code>check</code>, <code>Plan</code>, <code>JournalPlan</code>,
+<code>ListenerPlan</code>), <code>served</code> (<code>ServeOptions</code>, <code>Served</code>, <code>ServedParts</code>, <code>TransportLimits</code>, <code>Peer</code>,
+<code>Who</code>), <code>router</code>, <code>access</code> (<code>Access</code>, <code>Credentials</code>, <code>Identify</code>, <code>LOCAL_PRINCIPAL</code>), <code>link</code>
+(the client: <code>Link</code>, <code>ConnectError</code>), <code>metrics::Metrics</code>, <code>exposition::MetricsSnapshot</code>,
+<code>proto::v1</code> (the generated messages and client, useful to callers) and <code>proto::DESCRIPTOR</code>.
+Make <code>pub(crate)</code> (or <code>#[doc(hidden)]</code> where a test needs them): <code>connection</code>, <code>demo</code>,
+<code>duplex</code>, <code>grpc</code>, <code>guard</code>, <code>histogram</code>, <code>http</code>, <code>json</code> (except <code>ClientFrame</code> if kept for
+clients), <code>json_recogniser</code>, <code>listen</code> internals, <code>log</code>, <code>pages</code>, <code>placers</code>, <code>profiles</code>,
+<code>proto::events</code>, <code>proto::messages</code>, <code>pump</code>, <code>ticker</code>, <code>worlds</code>.</li>
+<li><strong>Hide <code>shruti-native::worker</code></strong> (<code>#[doc(hidden)]</code>; it is the worker binary's code, with
+<code>arguments</code>, <code>engines</code>, <code>isolate</code>, <code>serve</code>, <code>ServeError</code>). Keep <code>protocol</code> and <code>wire</code> public:
+a third-party worker speaks them.</li>
+<li><strong>Move test doubles behind features</strong>: <code>shruti_server::contract</code> (fixture and suite) behind a
+<code>contract</code> feature; <code>shruti_hear::{contract, fakes}</code> behind a <code>contract</code> feature too. A
+recogniser crate turns it on in <code>[dev-dependencies]</code>; hosts never compile them.</li>
+<li><strong>Rename</strong>: <code>shruti_place_ai::Secret</code> is a second type with the same name and purpose as
+<code>shruti_hear::Secret</code>. Re-export <code>shruti_hear::Secret</code> from <code>shruti-place-ai</code> instead of
+defining its own. <code>shruti_place_ai::Question</code> collides in name with <code>shruti_core::Question</code>
+(a host that imports both preludes gets a clash): rename it <code>ModelQuestion</code>.</li>
+<li><strong><code>shruti-json</code>'s reading helpers</strong>: <code>reader::{Object, elements, whole_value, text}</code> and
+<code>shapes::{unknown_kind, unknown_name}</code> are the crate's own tools that <code>shruti-serve</code> borrows.
+<code>#[doc(hidden)]</code> them, so 1.0 freezes the JSON shapes and the <code>read_*</code>/<code>*_json</code> functions,
+not the helpers.</li>
+</ol>
+<p>Everything not listed is frozen as it is.</p>
+<h3 id="status"><a class="anchor" href="#status">Status</a></h3>
+<ul>
+<li>Done on the <code>v1-readiness</code> branch: changes 6 to 11, with these details. <code>JsonProblem</code> waits for change 12, with the
+other <code>shruti-json</code> changes. <code>World::new</code>, <code>Request::new</code> and <code>Observed::new</code> were added so hosts and tests still
+build them. shruti-serve's plumbing modules are <code>#[doc(hidden)]</code> rather than <code>pub(crate)</code> (its binary and tests use
+them); <code>listen</code> (<code>listen::serve</code>) and <code>ticker</code> (<code>ticker::run</code>) stay public, since a host embedding the router needs
+them. Unifying <code>Secret</code> made <code>shruti_hear::Secret::reveal</code> public, as a placer in another crate sends the key.</li>
+<li>To do after the feature branches are merged, so their new variants get them too: changes 1 to 5 and 12.</li>
+</ul>
+<h2 id="per-crate"><a class="anchor" href="#per-crate">Per crate</a></h2>
+<h3 id="shruti-core"><a class="anchor" href="#shruti-core">shruti-core</a></h3>
+<p>The table of contents is <code>src/lib.rs</code>. Units are freeze unless named.</p>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Kind</th><th>Host-matched</th><th>non_exhaustive at 0.1.0</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>TimeMs</code>, <code>DurationMs</code>, <code>SampleOffset</code>, <code>Samples</code>, <code>SampleRate</code>, <code>PartNo</code>, <code>Seq</code>, <code>Revision</code>, <code>Epoch</code>, <code>ItemId</code>, <code>QuestionId</code>, <code>AmendmentNo</code>, <code>RecogniserNo</code>, <code>WishId</code></td><td>unit newtypes / struct</td><td>no</td><td>n/a</td><td>freeze (public <code>.0</code> is the design)</td></tr>
+<tr><td><code>Permille</code></td><td>newtype with checked <code>new</code></td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>Clip</code>, <code>Spoken</code></td><td>newtypes</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>InternalFault</code></td><td>struct</td><td>read by hosts</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>ensure</code></td><td>fn</td><td>no</td><td>n/a</td><td>hide</td></tr>
+<tr><td><code>Durable</code></td><td>struct, 16 pub fields</td><td>read</td><td>no</td><td>non_exhaustive; <code>apply</code> hidden</td></tr>
+<tr><td><code>Happened</code></td><td>enum</td><td><strong>yes</strong> (history)</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>HistoryEntry</code>, <code>history</code></td><td>struct, fn</td><td>read</td><td>no</td><td>non_exhaustive / freeze</td></tr>
+<tr><td><code>Dictation</code></td><td>struct, private fields</td><td>no</td><td>n/a</td><td>freeze; <code>arm_fault_for_tests</code> behind a feature</td></tr>
+<tr><td><code>Readiness</code></td><td>struct</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Decode</code>, <code>Encode</code></td><td>traits</td><td>no</td><td>n/a</td><td>seal</td></tr>
+<tr><td><code>Decoder</code>, <code>Encoder</code>, <code>ENCODING_VERSION</code>, <code>fnv1a</code>, <code>decode_events</code></td><td>types, fns</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>DecodeError</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive (enum and variants)</td></tr>
+<tr><td><code>Proposal</code>, <code>ProposedItem</code>, <code>WordTime</code></td><td>structs built by placers and recognisers</td><td>no</td><td>n/a</td><td>freeze (built with literals)</td></tr>
+<tr><td><code>WishAnswer</code></td><td>enum built by hosts</td><td>matched by the core</td><td>no</td><td>non_exhaustive on the enum only</td></tr>
+<tr><td><code>WishFailed</code></td><td>enum</td><td><strong>yes</strong> (in failures)</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Command</code></td><td>enum built by hosts</td><td>no</td><td>no</td><td>non_exhaustive on the enum only</td></tr>
+<tr><td><code>Focus</code>, <code>Frame</code></td><td>structs built by hosts</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>defaults</code></td><td>module of constants</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>Event</code></td><td>struct</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>EventKind</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive (enum and struct-like variants)</td></tr>
+<tr><td><code>CommandPattern</code>, <code>Form</code>, <code>ProposedForm</code></td><td>structs</td><td>read / built by placers</td><td>no</td><td><code>Form</code> non_exhaustive; others freeze</td></tr>
+<tr><td><code>Rule</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>VoiceCommand</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive (new commands are being added)</td></tr>
+<tr><td><code>Certainty</code>, <code>Place</code>, <code>Owner</code></td><td>enums</td><td><strong>yes</strong> (items)</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Change</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Item</code>, <code>Placement</code></td><td>structs</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Language</code>, <code>normal_form</code></td><td>struct (private fields), fn</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>LanguageDraft</code></td><td>struct, 14 pub fields</td><td>no</td><td>no</td><td>non_exhaustive (grows with text rules)</td></tr>
+<tr><td><code>FieldDraft</code>, <code>LayoutDraft</code>, <code>LimitsDraft</code></td><td>draft structs</td><td>no</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>FieldId</code>, <code>Layout</code></td><td>newtype, checked struct</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>FieldShape</code></td><td>enum</td><td>yes</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Answer</code></td><td>enum</td><td><strong>yes</strong> (every step)</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>AnswerFault</code>, <code>PlacementFault</code></td><td>enums</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Failure</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Ignored</code>, <code>Refused</code></td><td>enums</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Matched</code></td><td>struct</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Phrase</code>, <code>Doubt</code>, <code>Gap</code>, <code>Missing</code>, <code>NotHeard</code>, <code>Stretch</code></td><td>structs</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>NotHeardReason</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>SettingsProblem</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive (enum and variants)</td></tr>
+<tr><td><code>Question</code></td><td>struct</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>QuestionKind</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive (near-miss heading question is being added)</td></tr>
+<tr><td><code>Reply</code></td><td>enum built by hosts</td><td>no</td><td>no</td><td>non_exhaustive on the enum</td></tr>
+<tr><td><code>Recogniser</code>, <code>RecogniserDraft</code></td><td>checked struct, draft</td><td>no</td><td>no</td><td>draft non_exhaustive</td></tr>
+<tr><td><code>Script</code></td><td>enum</td><td>yes</td><td>no</td><td>non_exhaustive (more scripts will come)</td></tr>
+<tr><td><code>Settings</code>, <code>SettingsDraft</code></td><td>checked struct, draft</td><td>no</td><td>no</td><td>draft non_exhaustive</td></tr>
+<tr><td><code>LiveWords</code>, <code>Note</code>, <code>Step</code></td><td>structs, enum</td><td><strong>yes</strong> (<code>Note</code>)</td><td>no</td><td>all non_exhaustive</td></tr>
+<tr><td><code>HearWish</code>, <code>LiveWish</code>, <code>PlaceWish</code></td><td>structs</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Wish</code></td><td>enum</td><td><strong>yes</strong></td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Source</code></td><td>enum</td><td>yes</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Span</code>, <code>WordRange</code></td><td>structs built by placers</td><td>no</td><td>n/a</td><td>freeze</td></tr>
+<tr><td><code>Tally</code></td><td>struct</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>Board</code></td><td>struct with pub fields and mutators</td><td>read</td><td>no</td><td>fields and mutators <code>pub(crate)</code></td></tr>
+<tr><td><code>Items</code>, <code>Sources</code></td><td>structs</td><td>read</td><td>no</td><td>mutators <code>pub(crate)</code></td></tr>
+<tr><td><code>SourceText</code></td><td>struct</td><td>read</td><td>no</td><td>non_exhaustive</td></tr>
+<tr><td><code>WordState</code></td><td>enum</td><td>yes</td><td>no</td><td>non_exhaustive</td></tr>
+</tbody>
+</table></div>
+<p>Types in private modules (<code>VoiceAction</code>, <code>Resolution</code>, <code>AskState</code>, <code>Admitted</code>, <code>Hearing</code>, <code>Work</code>,
+<code>Stepper</code>, <code>PartSound</code>, <code>SoundStore</code>, ...) are <code>pub</code> but unreachable from outside, so they are not
+part of the API and need no decision.</p>
+<h3 id="shruti-json"><a class="anchor" href="#shruti-json">shruti-json</a></h3>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>board_json</code>, <code>command_json</code>, <code>read_command</code>, <code>wish_answer_json</code>, <code>event_json</code>, <code>problems_json</code>, <code>read_settings</code>, <code>settings_json</code>, <code>history_json</code>, <code>readiness_json</code>, <code>answer_json</code>, <code>failure_json</code>, <code>live_words_json</code>, <code>note_json</code>, <code>step_json</code>, <code>parse</code>, <code>JS_INTEGER_MAX</code></td><td>freeze (the JSON they write is pinned by <code>tests/wire_json.rs</code>)</td></tr>
+<tr><td><code>command::{read_answer, wish_failed_json}</code>, <code>event::{voice_command_json, item_json, question_json}</code>, <code>settings::limits_json</code>, <code>step::{wish_json, answer_fault_json, placement_fault_json}</code>, <code>shapes::*_json</code>, <code>shapes::read_*</code></td><td>freeze; re-export from the root so the modules can be hidden later</td></tr>
+<tr><td><code>JsonProblem</code></td><td>non_exhaustive (fields read through methods)</td></tr>
+<tr><td><code>reader::{Object, elements, whole_value, text}</code>, <code>shapes::{unknown_kind, unknown_name}</code></td><td>hide (<code>#[doc(hidden)]</code>; <code>shruti-serve</code> uses them)</td></tr>
+</tbody>
+</table></div>
+<p>No enums of its own. The JSON <code>kind</code> tags are the host-matched part: hosts parsing JSON must
+ignore unknown kinds; <code>docs/javascript.md</code> should say so before 1.0.</p>
+<h3 id="shruti-hear"><a class="anchor" href="#shruti-hear">shruti-hear</a></h3>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>Recognise</code>, <code>Place</code>, <code>Clock</code> traits</td><td>freeze</td></tr>
+<tr><td><code>Request</code></td><td>non_exhaustive (implementers read it)</td></tr>
+<tr><td><code>Heard</code>, <code>HeardTimed</code></td><td>freeze (implementers build them)</td></tr>
+<tr><td><code>HearFailure</code></td><td><strong>host-matched</strong>, not non_exhaustive: non_exhaustive</td></tr>
+<tr><td><code>refuse_empty</code>, <code>WISHES_PER_CALL_MAX</code></td><td>freeze</td></tr>
+<tr><td><code>Driver</code></td><td>freeze</td></tr>
+<tr><td><code>World</code></td><td>add <code>World::new</code>, then non_exhaustive</td></tr>
+<tr><td><code>SystemClock</code>, <code>FakeClock</code>, <code>RulePlace</code></td><td>freeze</td></tr>
+<tr><td><code>contract::{check, ContractInput, ContractBreak, DEADLINE_SLACK_MS}</code>, <code>fakes::*</code></td><td>feature <code>contract</code></td></tr>
+<tr><td><code>http</code> feature: <code>HttpRecogniser</code>, <code>HttpSettings</code>, <code>HttpJsonRecogniser</code>, <code>HttpJsonSettings</code>, <code>AnswerPaths</code>, <code>Field</code>, <code>Secret</code>, constants</td><td>freeze</td></tr>
+<tr><td><code>HttpSetupError</code>, <code>Body</code>, <code>Sent</code></td><td>non_exhaustive</td></tr>
+</tbody>
+</table></div>
+<h3 id="shruti-place"><a class="anchor" href="#shruti-place">shruti-place</a></h3>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>RulePlacer</code></td><td>freeze</td></tr>
+<tr><td><code>anchor</code>, <code>Anchored</code>, <code>Value</code></td><td><code>Anchored</code> non_exhaustive; others freeze</td></tr>
+<tr><td><code>Description</code>, <code>Field</code>, <code>FieldDescription</code></td><td>non_exhaustive (read)</td></tr>
+<tr><td><code>DescriptionDraft</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>DescriptionProblem</code></td><td><strong>host-matched</strong>: non_exhaustive</td></tr>
+<tr><td><code>PHRASE_WORDS_MAX</code>, <code>Word</code>, <code>free_words</code>, <code>sentences</code></td><td>freeze</td></tr>
+</tbody>
+</table></div>
+<p><code>assemble</code>, <code>route</code>, <code>Routed</code>, <code>RouteContext</code>, <code>spans_of</code> are in private modules: not API.</p>
+<h3 id="shruti-place-ai"><a class="anchor" href="#shruti-place-ai">shruti-place-ai</a></h3>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>AiPlacer</code>, <code>Model</code>, <code>Fallback</code>, <code>AI_BUDGET_DEFAULT_MS</code>, <code>SCHEMA_NAME</code></td><td>freeze</td></tr>
+<tr><td><code>Report</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>Question</code></td><td>rename <code>ModelQuestion</code> (clashes with <code>shruti_core::Question</code>)</td></tr>
+<tr><td><code>AiFailure</code></td><td><strong>host-matched</strong>: non_exhaustive</td></tr>
+<tr><td><code>anthropic</code>: <code>AnthropicModel</code>, <code>ANTHROPIC_*</code> constants</td><td>freeze (feature <code>anthropic</code>)</td></tr>
+<tr><td><code>openai</code>: <code>OpenAiModel</code>, <code>CHAT_COMPLETIONS_PATH</code></td><td>freeze (feature <code>openai</code>)</td></tr>
+<tr><td><code>AnswerFormat</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>ModelSettings</code>, constants</td><td>freeze</td></tr>
+<tr><td><code>SetupError</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>Secret</code></td><td>rename: re-export <code>shruti_hear::Secret</code> instead</td></tr>
+</tbody>
+</table></div>
+<h3 id="shruti-native"><a class="anchor" href="#shruti-native">shruti-native</a></h3>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>NativeRecogniser</code>, <code>WorkerCommand</code>, <code>Supervision</code></td><td>freeze</td></tr>
+<tr><td><code>WorkerCounts</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>protocol::{Message, HearJob, DetectJob, SpeechSpan, Header, encode, decode, read_header, read_body, PROTOCOL_VERSION, MAGIC, HEADER_BYTES, BODY_BYTES_MAX}</code></td><td>freeze (bytes pinned by <code>tests/wire_golden.rs</code>)</td></tr>
+<tr><td><code>protocol::{Message, JobFailure, ProtocolError}</code>, <code>wire::WireError</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>wire::{read_message, write_message}</code></td><td>freeze</td></tr>
+<tr><td><code>worker</code> (and <code>arguments</code>, <code>engines</code>, <code>isolate</code>, <code>serve</code>, <code>ServeError</code>)</td><td>hide</td></tr>
+</tbody>
+</table></div>
+<h3 id="shruti-server"><a class="anchor" href="#shruti-server">shruti-server</a></h3>
+<div class="table"><table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td><code>Hub</code>, <code>HubParts</code>, <code>Worlds</code>, <code>Session</code>, <code>Caller</code>, <code>Authorise</code>, <code>DenyAll</code>, <code>Observe</code>, <code>Unobserved</code>, <code>IdSource</code>, <code>CountingIds</code>, <code>RandomIds</code>, <code>DictationId</code>, <code>ID_CHARS_MAX</code>, <code>SharedClock</code>, <code>WallClock</code>, <code>Notify</code>, <code>Journal</code>, <code>MemoryJournal</code>, <code>FileJournal</code>, <code>Record</code>, <code>journal::read_back</code>, <code>ClientMessage</code>, <code>Profile</code></td><td>freeze</td></tr>
+<tr><td><code>ServerMessage</code>, <code>ClientCommand</code>, <code>Hello</code></td><td><strong>host-matched</strong> (transports match them): non_exhaustive</td></tr>
+<tr><td><code>Refusal</code>, <code>CloseReason</code>, <code>SendError</code>, <code>JournalError</code>, <code>RecoveryFault</code></td><td><strong>host-matched</strong>: non_exhaustive</td></tr>
+<tr><td><code>Ask</code>, <code>Role</code></td><td>matched by every <code>Authorise</code>: non_exhaustive</td></tr>
+<tr><td><code>Recovery</code>, <code>Description</code>, <code>ProfileDescription</code>, <code>Observed</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>HubSettings</code>, <code>CuttingHints</code></td><td>non_exhaustive</td></tr>
+<tr><td><code>contract</code></td><td>feature <code>contract</code></td></tr>
+</tbody>
+</table></div>
+<h3 id="shruti-serve"><a class="anchor" href="#shruti-serve">shruti-serve</a></h3>
+<p>The crate is first of all the <code>shruti-server</code> binary. Keep the embedding API listed in change 8
+and hide the rest. Of what stays, <code>StartError</code>, <code>TlsError</code>, <code>GrantError</code>, <code>ConnectError</code> and
+<code>ClientFrame</code> get <code>#[non_exhaustive]</code>; <code>Plan</code>, <code>ServeOptions</code>, <code>TransportLimits</code> and
+<code>ServedParts</code> get it too, as their fields grow with config keys.</p>
+<h3 id="shruti-bench"><a class="anchor" href="#shruti-bench">shruti-bench</a></h3>
+<p>The crate is first of all the <code>shruti-bench</code> binary; its library exists so the binary can be
+tested. Freeze <code>run</code>, <code>Manifest::parse</code>, <code>Bench::check</code>, <code>Report</code>, <code>Row</code>, <code>Hearing</code>, <code>language</code>;
+<code>Outcome</code>, <code>WavProblem</code>, <code>RecogniserSection</code>, <code>Format</code> and <code>align::Edit</code> get <code>#[non_exhaustive]</code>;
+<code>align</code>, <code>score</code>, <code>entrants</code> and <code>wav</code> helpers get <code>#[doc(hidden)]</code>.</p>
+<h3 id="shruti-wasm-npm-fhr-densymlab-shruti"><a class="anchor" href="#shruti-wasm-npm-fhr-densymlab-shruti">shruti-wasm (npm <code>@fhr-den/symlab-shruti</code>)</a></h3>
+<p>Not on crates.io (<code>publish = false</code>); its API is the JavaScript one in <code>docs/javascript.md</code>, and
+its JSON is <code>shruti-json</code>'s, pinned by <code>crates/shruti-json/tests/wire_json.rs</code>.</p>
+<h2 id="formats-frozen-with-10"><a class="anchor" href="#formats-frozen-with-10">Formats frozen with 1.0</a></h2>
+<ul>
+<li>Journal bytes: <code>ENCODING_VERSION</code> 5, pinned by <code>crates/shruti-core/tests/wire_journal.rs</code>
+(a fixed dictation's bytes, and 0.1.0 journals that must keep decoding).</li>
+<li>JSON shapes: pinned by <code>crates/shruti-json/tests/wire_json.rs</code>.</li>
+<li>Native worker protocol: <code>PROTOCOL_VERSION</code> 1, pinned by
+<code>crates/shruti-native/tests/wire_golden.rs</code>.</li>
+<li>gRPC: <code>proto/shruti/v1/shruti.proto</code> (package <code>shruti.v1</code>): add fields only, never renumber.</li>
+</ul>
+<h2 id="keeping-it"><a class="anchor" href="#keeping-it">Keeping it</a></h2>
+<p><code>cargo semver-checks</code> runs in CI against the release on crates.io (the <code>semver</code> job in
+<code>.github/workflows/supply-chain.yml</code>). After 1.0 it fails a pull request that breaks the API
+without a major version step.</p>
+        </article>
+        <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/api-review-1.0.md">Read docs/api-review-1.0.md on GitHub</a></p>
+      </main>
+    </div>
+    <footer>
+      <p>Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard.</p>
+      <p>Built from the Markdown in <a href="https://github.com/fahara02/symlab-shruti/tree/main/docs">docs/</a> by
+        <code>node site/build-docs.mjs</code>.</p>
+    </footer>
+  </body>
+</html>

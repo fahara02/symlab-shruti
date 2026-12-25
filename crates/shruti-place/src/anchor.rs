@@ -79,8 +79,9 @@ struct Found {
 }
 
 /// Characters that may end a word without changing what it says: the end of a sentence or a
-/// clause. Anything else at either end (a sign, a unit, a currency) is part of the word.
-const CLOSING: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+/// clause, the danda and double danda included. Anything else at either end (a sign, a unit, a
+/// currency) is part of the word.
+const CLOSING: [char; 8] = ['.', ',', ';', ':', '!', '?', '\u{0964}', '\u{0965}'];
 
 /// A word as anchoring compares it: in lower case, without closing punctuation at its end.
 fn strict_form(word: &str) -> String {

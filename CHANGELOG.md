@@ -22,6 +22,20 @@ All notable changes to Symlab Shruti are documented here. The format follows
   a new engine method is one row there. `npm/shruti`'s tests import the package under test from `test/subject.js`
   (`SHRUTI_SUBJECT` picks another).
 - Release builds use `lto = "fat"`, `codegen-units = 1` and `opt-level = 3`; the addon is stripped of symbols.
+- `Command::PlaceAgain` (JSON `{ kind: "placeAgain" }`): the host asks for a new `place` wish although nothing new was
+  heard, for instance after the person moved an item to another field. With a placement under way the new wish
+  follows once it is answered, one however often it was asked. It is the event `placeAsked` (tag 21) and a history
+  line; with placement off it is ignored, `Ignored::PlacementOff` (`"placementOff"`).
+- `Command::AddField { field }` (JSON `{ kind: "addField", field }`): adds a field, or a group with its fields, at the
+  end of the layout for the rest of the dictation, without a new start. Checked as the settings check a layout; a
+  field the check refuses is `Refused::BadField` (`{ kind: "badField" }`) and changes nothing, and
+  `Dictation::check_field` (`dictation.checkField(field)` in JavaScript, `Engine::check_field` in `shruti-wasm`)
+  lists every problem. Items keep their places, a placement is asked for, and the event `fieldAdded` (tag 22) holds
+  the field, so a rebuild has the same layout. Fields are only added, never removed or renamed. Also
+  `Settings::with_field`, `shruti_json::{read_field, field_json}`, `Happened::{PlaceAsked, FieldAdded}`, and in the
+  proto `PlaceAsked`, `FieldAdded`, `IGNORED_KIND_PLACEMENT_OFF` and `REFUSED_KIND_BAD_FIELD`. The journal's version
+  stays: new tags only, so every journal written before still reads. The hub (`shruti-serve`) does not take the two
+  commands from clients yet.
 
 - `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
   `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
@@ -107,6 +121,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
+- The danda `।` (U+0964) and double danda `॥` (U+0965) end a sentence like `.`: a decisive word before them no longer
+  has to stay with the next word, so `ডান জানালা না। বাম জানালা ভাঙা।` may go to two items without `splitsDecisive`.
+  The rule placer (`shruti_place::sentences`) cuts sentences there too, and anchoring treats them as closing
+  punctuation. The sentence ends of trailing commands and `undo_last_sentence` already counted them.
 
 ## [0.1.0] - 2026-12-25
 

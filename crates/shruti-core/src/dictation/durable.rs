@@ -71,19 +71,7 @@ impl Durable {
 
     /// Applies one event.
     pub fn apply(&mut self, event: &Event) -> Result<(), InternalFault> {
-        ensure(
-            event.seq.0 == self.last_seq.0.saturating_add(1),
-            "events-without-holes",
-        )?;
-        ensure(
-            self.settings.is_some() || event.kind.tag() == 1,
-            "started-first",
-        )?;
-        ensure(
-            self.settings.is_none() || event.kind.tag() != 1,
-            "started-once",
-        )?;
-        ensure(!self.finished, "nothing-after-finished")?;
+        self.check_order(event)?;
         self.last_seq = event.seq;
         match &event.kind {
             EventKind::Started(settings) => self.start(settings),
@@ -99,6 +87,8 @@ impl Durable {
             EventKind::FocusSet(focus) => self.focus = focus.clone(),
             EventKind::Paused => self.paused = true,
             EventKind::Unpaused => self.paused = false,
+            EventKind::PlaceAsked => {}
+            EventKind::FieldAdded(field) => self.add_field(field)?,
             EventKind::Undone { .. }
             | EventKind::Edited { .. }
             | EventKind::Placed(_)
@@ -111,6 +101,24 @@ impl Durable {
             | EventKind::Corrected { .. } => self.apply_person(&event.kind)?,
         }
         Ok(())
+    }
+
+    /// Checks that an event may come next: numbered without holes, started first and once,
+    /// nothing after the end.
+    fn check_order(&self, event: &Event) -> Result<(), InternalFault> {
+        ensure(
+            event.seq.0 == self.last_seq.0.saturating_add(1),
+            "events-without-holes",
+        )?;
+        ensure(
+            self.settings.is_some() || event.kind.tag() == 1,
+            "started-first",
+        )?;
+        ensure(
+            self.settings.is_none() || event.kind.tag() != 1,
+            "started-once",
+        )?;
+        ensure(!self.finished, "nothing-after-finished")
     }
 
     /// Applies the events of the person and of placement.
@@ -151,7 +159,19 @@ impl Durable {
             EventKind::NotHeard(_) | EventKind::Discarded { .. } | EventKind::Missing(_) => {}
             EventKind::LanguageSet { .. } | EventKind::FocusSet(_) => {}
             EventKind::Paused | EventKind::Unpaused => {}
+            EventKind::PlaceAsked | EventKind::FieldAdded(_) => {}
         }
+        Ok(())
+    }
+
+    /// Adds a field to the layout of the settings, checked again as when it was added.
+    fn add_field(&mut self, field: &crate::model::layout::FieldDraft) -> Result<(), InternalFault> {
+        let rule = "field-added-checks";
+        let settings = self.settings.as_ref().ok_or(InternalFault { rule })?;
+        let wider = settings
+            .with_field(field)
+            .map_err(|_problems| InternalFault { rule })?;
+        self.settings = Some(Arc::new(wider));
         Ok(())
     }
 

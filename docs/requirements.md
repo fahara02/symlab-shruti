@@ -67,6 +67,17 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-WORD-002 | A span outside its source, of a source that is gone, or of withdrawn or replaced words is refused. |
 | REQ-WORD-003 | Changes of form come only from named rules of the engine (numbers, units, by the language's settings): a placer names a rule for a span inside an item, the core computes what it writes, keeps the link to the words heard, and refuses the whole placement when the rule does not apply or the form lies outside its item or over another. |
 
+## Placement on request
+| Id | Requirement |
+|---|---|
+| REQ-AGAIN-001 | `Command::PlaceAgain` asks for a placement although nothing new was heard: a `place` wish in the same step, or, with one under way, exactly one more once it is answered (however often it was asked meanwhile). It is the event `PlaceAsked` and a history line. With placement off it is ignored with `Ignored::PlacementOff` and changes nothing; a finished dictation refuses it. |
+| REQ-LAYOUT-001 | `Command::AddField` adds a field, or a group with its fields, at the end of the layout for the rest of the dictation. It is checked as the settings check a layout, with the fields already there; a field the check refuses is refused with `Refused::BadField`, changes nothing, and `Dictation::check_field` lists every problem. Items keep their places; the event `FieldAdded` holds the field, a journal with it reads back, and a rebuild has the same settings; a placement is asked for. Fields are only added. |
+
+## Sentence ends
+| Id | Requirement |
+|---|---|
+| REQ-SENTENCE-001 | A word ending in `.`, `?`, `!`, `;`, `:`, the danda `।` or the double danda `॥` ends a sentence: a decisive word there need not stay with the word after it (`ডান জানালা না।` \| `বাম জানালা ভাঙা।` is no `SplitsDecisive`), and the rule placer cuts its sentences there. |
+
 ## 9 The user's text is the user's
 | Id | Requirement |
 |---|---|
@@ -196,7 +207,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-PLACE-002 | A model's value becomes spans of heard words, found whole and in spoken order; a value not heard is dropped and counted, never written; words no value took are shown as not placed. |
 | REQ-PLACE-003 | A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once. |
 | REQ-PLACE-004 | The core takes every proposal of the rule placer: no refusal and no word left out. |
-| REQ-PLACE-005 | Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (`. , ; : ! ?`), so a sign, unit or currency is part of the value ("-5" never matches "5", nor "5%"); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently. |
+| REQ-PLACE-005 | Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (`. , ; : ! ? । ॥`), so a sign, unit or currency is part of the value ("-5" never matches "5", nor "5%"); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently. |
 | REQ-PLACE-006 | The rule placer answers JavaScript too (`dictation.placeByRules(wish, description)` in `@fhr-den/symlab-shruti`, `Engine::place_by_rules` in `shruti-wasm`): for the same dictation and the same fields it gives the `placed` answer `RulePlacer` gives, byte for byte as `wish_answer_json` writes it, and the core takes it with no refusal; a wish that is not a `place` wish, or a description that is not one or does not fit the layout, is an error that names every fault. |
 
 # Requirements of shruti-place-ai

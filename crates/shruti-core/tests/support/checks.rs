@@ -377,6 +377,7 @@ fn situation_of_event(kind: &EventKind) -> &'static str {
         EventKind::LeftNotPlaced { .. } => "words left not placed by the core",
         EventKind::Spoken { .. } => "a spoken command",
         EventKind::Corrected { .. } => "a spoken correction",
+        EventKind::PlaceAsked | EventKind::FieldAdded(_) => "a host's placement or field",
     }
 }
 

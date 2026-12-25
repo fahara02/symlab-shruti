@@ -117,13 +117,34 @@ impl Dictation {
         let (step, fault) = (stepper.step, stepper.fault);
         let armed = self.armed.take().map(|rule| InternalFault { rule });
         let fault = fault.or(armed).or_else(|| self.check_after(&step));
-        match fault {
+        let step = match fault {
             None => {
                 self.log.extend(step.events.iter().cloned());
                 step
             }
             Some(fault) => self.break_down(fault),
+        };
+        self.follow_settings();
+        step
+    }
+
+    /// Takes the settings of the durable state, which a field added changes.
+    fn follow_settings(&mut self) {
+        if let Some(settings) = &self.durable.settings {
+            if !Arc::ptr_eq(settings, &self.settings) {
+                self.settings = Arc::clone(settings);
+            }
         }
+    }
+
+    /// The problems `Command::AddField` would meet with this field, every one at once; empty
+    /// when the field would be added. Nothing changes.
+    #[must_use]
+    pub fn check_field(
+        &self,
+        field: &crate::model::layout::FieldDraft,
+    ) -> Vec<crate::model::problem::SettingsProblem> {
+        self.settings.with_field(field).err().unwrap_or_default()
     }
 
     /// Checks the word accounting after a step that changed the board.
@@ -285,6 +306,8 @@ impl Stepper<'_> {
             Command::Stop { next_part } => self.on_stop(*next_part),
             Command::Tick => self.answer(Answer::Taken),
             Command::Result { wish, answer } => self.on_result(*wish, answer),
+            Command::PlaceAgain => self.on_place_again(),
+            Command::AddField { field } => self.on_add_field(field),
         }
     }
 

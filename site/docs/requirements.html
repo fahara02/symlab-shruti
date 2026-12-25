@@ -33,6 +33,8 @@
           <li><a href="#6-one-step-at-a-time">6 One step at a time</a></li>
           <li><a href="#7-every-word-is-accounted-for">7 Every word is accounted for</a></li>
           <li><a href="#8-no-word-of-its-own">8 No word of its own</a></li>
+          <li><a href="#placement-on-request">Placement on request</a></li>
+          <li><a href="#sentence-ends">Sentence ends</a></li>
           <li><a href="#9-the-users-text-is-the-users">9 The user's text is the user's</a></li>
           <li><a href="#10-doubt-is-shown">10 Doubt is shown</a></li>
           <li><a href="#11-bounded">11 Bounded</a></li>
@@ -136,6 +138,21 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-WORD-001</td><td>The text of every item is built by the core from its spans; a placer cannot give text.</td></tr>
 <tr><td>REQ-WORD-002</td><td>A span outside its source, of a source that is gone, or of withdrawn or replaced words is refused.</td></tr>
 <tr><td>REQ-WORD-003</td><td>Changes of form come only from named rules of the engine (numbers, units, by the language's settings): a placer names a rule for a span inside an item, the core computes what it writes, keeps the link to the words heard, and refuses the whole placement when the rule does not apply or the form lies outside its item or over another.</td></tr>
+</tbody>
+</table></div>
+<h2 id="placement-on-request"><a class="anchor" href="#placement-on-request">Placement on request</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-AGAIN-001</td><td><code>Command::PlaceAgain</code> asks for a placement although nothing new was heard: a <code>place</code> wish in the same step, or, with one under way, exactly one more once it is answered (however often it was asked meanwhile). It is the event <code>PlaceAsked</code> and a history line. With placement off it is ignored with <code>Ignored::PlacementOff</code> and changes nothing; a finished dictation refuses it.</td></tr>
+<tr><td>REQ-LAYOUT-001</td><td><code>Command::AddField</code> adds a field, or a group with its fields, at the end of the layout for the rest of the dictation. It is checked as the settings check a layout, with the fields already there; a field the check refuses is refused with <code>Refused::BadField</code>, changes nothing, and <code>Dictation::check_field</code> lists every problem. Items keep their places; the event <code>FieldAdded</code> holds the field, a journal with it reads back, and a rebuild has the same settings; a placement is asked for. Fields are only added.</td></tr>
+</tbody>
+</table></div>
+<h2 id="sentence-ends"><a class="anchor" href="#sentence-ends">Sentence ends</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-SENTENCE-001</td><td>A word ending in <code>.</code>, <code>?</code>, <code>!</code>, <code>;</code>, <code>:</code>, the danda <code>।</code> or the double danda <code>॥</code> ends a sentence: a decisive word there need not stay with the word after it (<code>ডান জানালা না।</code> | <code>বাম জানালা ভাঙা।</code> is no <code>SplitsDecisive</code>), and the rule placer cuts its sentences there.</td></tr>
 </tbody>
 </table></div>
 <h2 id="9-the-users-text-is-the-users"><a class="anchor" href="#9-the-users-text-is-the-users">9 The user's text is the user's</a></h2>
@@ -287,7 +304,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-PLACE-002</td><td>A model's value becomes spans of heard words, found whole and in spoken order; a value not heard is dropped and counted, never written; words no value took are shown as not placed.</td></tr>
 <tr><td>REQ-PLACE-003</td><td>A description of fields is checked against the layout: unknown fields, groups, doubled fields and over-long headings are reported at once.</td></tr>
 <tr><td>REQ-PLACE-004</td><td>The core takes every proposal of the rule placer: no refusal and no word left out.</td></tr>
-<tr><td>REQ-PLACE-005</td><td>Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (<code>. , ; : ! ?</code>), so a sign, unit or currency is part of the value (&quot;-5&quot; never matches &quot;5&quot;, nor &quot;5%&quot;); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently.</td></tr>
+<tr><td>REQ-PLACE-005</td><td>Anchoring is strict: a heard word matches a value's word only when equal apart from case and closing punctuation at its end (<code>. , ; : ! ? । ॥</code>), so a sign, unit or currency is part of the value (&quot;-5&quot; never matches &quot;5&quot;, nor &quot;5%&quot;); a value that more than one free run of heard words could be is placed at the first and shown to confirm, never picked silently.</td></tr>
 <tr><td>REQ-PLACE-006</td><td>The rule placer answers JavaScript too (<code>dictation.placeByRules(wish, description)</code> in <code>@fhr-den/symlab-shruti</code>, <code>Engine::place_by_rules</code> in <code>shruti-wasm</code>): for the same dictation and the same fields it gives the <code>placed</code> answer <code>RulePlacer</code> gives, byte for byte as <code>wish_answer_json</code> writes it, and the core takes it with no refusal; a wish that is not a <code>place</code> wish, or a description that is not one or does not fit the layout, is an error that names every fault.</td></tr>
 </tbody>
 </table></div>

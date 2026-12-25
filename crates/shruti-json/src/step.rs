@@ -45,6 +45,7 @@ fn ignored_json(why: Ignored) -> Value {
         Ignored::UnknownWish => "unknownWish",
         Ignored::LateAnswer => "lateAnswer",
         Ignored::WrongKind => "wrongKind",
+        Ignored::PlacementOff => "placementOff",
     })
 }
 
@@ -63,6 +64,7 @@ fn refused_json(why: Refused) -> Value {
         Refused::UnknownLanguage => json!({ "kind": "unknownLanguage" }),
         Refused::UnknownField => json!({ "kind": "unknownField" }),
         Refused::NothingToUndo => json!({ "kind": "nothingToUndo" }),
+        Refused::BadField => json!({ "kind": "badField" }),
     }
 }
 

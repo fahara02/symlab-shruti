@@ -43,7 +43,7 @@
 the same messages: gRPC uses <code>proto/shruti/v1/shruti.proto</code> (package <code>shruti.v1</code>); WebSocket, server-sent events and
 plain HTTP use the JSON form on this page. The Rust values are <code>ClientMessage</code>, <code>Hello</code> and <code>ServerMessage</code> in
 <code>crates/shruti-server/src/message.rs</code>; a transport is a thin adapter around a <code>Session</code>, and every transport runs the
-contract suite <code>shruti_server::contract</code>, so none behaves differently.</p>
+contract suite <code>shruti_server::contract</code> (feature <code>contract</code>), so none behaves differently.</p>
 <p>Not certified, not a medical device, no claim of compliance with any standard.</p>
 <h2 id="contents"><a class="anchor" href="#contents">Contents</a></h2>
 <ol>

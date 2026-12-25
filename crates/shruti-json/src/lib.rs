@@ -34,6 +34,6 @@ pub use board::{board_changes_json, board_changes_json_text, board_json, board_j
 pub use command::{command_json, read_command, wish_answer_json};
 pub use event::event_json;
 pub use reader::{JS_INTEGER_MAX, JsonProblem, parse};
-pub use settings::{problems_json, read_settings, settings_json};
+pub use settings::{field_json, problems_json, read_field, read_settings, settings_json};
 pub use signing::{history_json, readiness_json};
 pub use step::{answer_json, failure_json, live_words_json, note_json, step_json};
