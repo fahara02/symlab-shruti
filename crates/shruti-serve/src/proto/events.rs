@@ -56,20 +56,30 @@ fn kind(kind: &EventKind) -> Kind {
         EventKind::LeftNotPlaced { why } => Kind::LeftNotPlaced(wire::LeftNotPlaced {
             why: placement_fault(*why).into(),
         }),
-        EventKind::Spoken { part, command } => Kind::Spoken(wire::Spoken {
-            part: part.0,
-            command: voice_command(*command).into(),
-        }),
+        EventKind::Spoken { part, command } => Kind::Spoken(spoken(*part, *command)),
         EventKind::Corrected { target, with } => Kind::Corrected(corrected(target, with)),
         EventKind::NotCarriedOut(change) => Kind::NotCarriedOut(not_carried_out(change)),
-        EventKind::LateText { part, text } => Kind::LateText(wire::LateText {
-            part: part.0,
-            text: text.as_str().to_owned(),
-        }),
+        EventKind::LateText { part, text } => Kind::LateText(late_text(*part, text)),
         EventKind::Finished { phrases, revision } => Kind::Finished(wire::Finished {
             phrases: *phrases,
             revision: revision.0,
         }),
+    }
+}
+
+/// A phrase that was a spoken command.
+fn spoken(part: shruti_core::PartNo, command: VoiceCommand) -> wire::Spoken {
+    wire::Spoken {
+        part: part.0,
+        command: voice_command(command).into(),
+    }
+}
+
+/// The text of a part not heard, come later.
+fn late_text(part: shruti_core::PartNo, text: &shruti_core::Spoken) -> wire::LateText {
+    wire::LateText {
+        part: part.0,
+        text: text.as_str().to_owned(),
     }
 }
 
