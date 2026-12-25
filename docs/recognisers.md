@@ -188,5 +188,12 @@ recogniser takes is shown as not understood when the host heard a voice in it.
 
 ### Testing a recogniser of your own
 
-Run `shruti_hear::contract::check` against it with a clip of speech. The tests of `HttpRecogniser`
-do so against a fake server started inside the test (`crates/shruti-hear/tests/http`).
+Run `shruti_hear::contract::check` against it with a clip of speech; it and the scripted doubles of
+`shruti_hear::fakes` come with the `contract` feature, so turn it on for your tests only:
+
+```toml
+[dev-dependencies]
+shruti-hear = { version = "0.1", features = ["contract"] }
+```
+
+The tests of `HttpRecogniser` do so against a fake server started inside the test (`crates/shruti-hear/tests/http`).

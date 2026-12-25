@@ -313,12 +313,8 @@ fn the_driver_falls_back_to_rules_when_the_model_is_out_of_reach() {
     let ai = AiPlacer::new(description.clone(), chat(&nobody()));
     let rules = RulePlace::new(RulePlacer::new(description));
     let place: Box<dyn Place + Send> = Box::new(Fallback::new(ai, rules));
-    let world = World {
-        recognisers,
-        live: None,
-        place: Some(place),
-        clock: Box::new(clock.clone()),
-    };
+    let mut world = World::new(recognisers, Box::new(clock.clone()));
+    world.place = Some(place);
     let (mut driver, _) = Driver::start(settings(), world);
     let frame = Frame {
         part: PartNo(0),

@@ -305,6 +305,11 @@ async fn send(
             let closed = json!({ "kind": "closed", "reason": close_reason_name(reason) });
             reply(StatusCode::GONE, &closed)
         }
+        // A refusal added to shruti-server after this crate: the command was not taken.
+        Err(_) => reply(
+            StatusCode::OK,
+            &server_json(&ServerMessage::NotAllowed { ask }),
+        ),
     }
 }
 
@@ -346,6 +351,7 @@ pub(crate) fn refused(refusal: Refusal) -> Response {
         Refusal::OverLimit { .. } | Refusal::NoId | Refusal::JournalFailed => {
             StatusCode::SERVICE_UNAVAILABLE
         }
+        _ => StatusCode::SERVICE_UNAVAILABLE,
     };
     reply(status, &refusal_json(refusal))
 }

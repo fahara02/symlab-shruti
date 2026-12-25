@@ -42,6 +42,8 @@ pub fn envelope(message: &ServerMessage) -> wire::ServerEnvelope {
         ServerMessage::Closed(reason) => Message::Closed(wire::Closed {
             reason: close_reason(*reason).into(),
         }),
+        // A message added to shruti-server after this crate is sent as an empty envelope.
+        _ => return wire::ServerEnvelope { message: None },
     };
     wire::ServerEnvelope {
         message: Some(message),
@@ -90,6 +92,7 @@ pub fn refusal(refusal: Refusal) -> wire::ServerEnvelope {
         Refusal::OverLimit { limit } => (wire::RefusalKind::OverLimit, limit),
         Refusal::NoId => (wire::RefusalKind::NoId, ""),
         Refusal::JournalFailed => (wire::RefusalKind::JournalFailed, ""),
+        _ => (wire::RefusalKind::Unspecified, ""),
     };
     let refused = wire::Refusal {
         kind: kind.into(),
@@ -106,6 +109,7 @@ const fn role_of(role: Role) -> wire::Role {
         Role::Speaker => wire::Role::Speaker,
         Role::Editor => wire::Role::Editor,
         Role::Viewer => wire::Role::Viewer,
+        _ => wire::Role::Unspecified,
     }
 }
 
@@ -118,6 +122,7 @@ const fn close_reason(reason: CloseReason) -> wire::CloseReason {
         CloseReason::Revoked => wire::CloseReason::Revoked,
         CloseReason::Expired => wire::CloseReason::Expired,
         CloseReason::JournalFailed => wire::CloseReason::JournalFailed,
+        _ => wire::CloseReason::Unspecified,
     }
 }
 

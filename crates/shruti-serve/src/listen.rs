@@ -87,6 +87,7 @@ impl Default for ConnectionLimits {
 
 /// Why TLS could not be set up. No path and no key material in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TlsError {
     /// The certificate file could not be read, or holds no certificate.
     Certificate,

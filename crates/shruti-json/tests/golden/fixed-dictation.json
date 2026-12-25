@@ -1,0 +1,647 @@
+{
+  "board": {
+    "focus": {
+      "field": "findings",
+      "only": false,
+      "row": 0
+    },
+    "items": [],
+    "leftOut": [
+      {
+        "certainty": "certain",
+        "disputes": [],
+        "forms": [],
+        "id": 0,
+        "owner": "engine",
+        "place": {
+          "kind": "notPlaced"
+        },
+        "spans": [
+          {
+            "source": {
+              "kind": "part",
+              "part": 0
+            },
+            "words": {
+              "end": 4,
+              "start": 0
+            }
+          }
+        ],
+        "text": "valve two is closed"
+      }
+    ],
+    "questions": [],
+    "reading": [
+      {
+        "source": {
+          "kind": "part",
+          "part": 0
+        },
+        "text": "valve",
+        "word": 0
+      },
+      {
+        "source": {
+          "kind": "part",
+          "part": 0
+        },
+        "text": "two",
+        "word": 1
+      },
+      {
+        "source": {
+          "kind": "part",
+          "part": 0
+        },
+        "text": "is",
+        "word": 2
+      },
+      {
+        "source": {
+          "kind": "part",
+          "part": 0
+        },
+        "text": "closed",
+        "word": 3
+      }
+    ]
+  },
+  "events": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 2,
+        "keepsSound": false,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 2000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 1200,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 6,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 1500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": false,
+        "lowConfidencePermille": 0,
+        "placement": false,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": false,
+        "switchLanguageByScript": false,
+        "thirdHearing": false
+      }
+    },
+    {
+      "at": 100,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 910,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 4800,
+        "part": 0,
+        "recogniser": 0,
+        "start": 0,
+        "text": "valve two is closed",
+        "times": []
+      },
+      "seq": 2
+    },
+    {
+      "at": 900,
+      "focus": {
+        "field": "findings",
+        "only": false,
+        "row": 0
+      },
+      "kind": "focusSet",
+      "seq": 3
+    },
+    {
+      "at": 1200,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 3200,
+        "part": 1,
+        "reason": "allFailed",
+        "start": 8000
+      },
+      "seq": 4
+    },
+    {
+      "at": 1500,
+      "kind": "paused",
+      "seq": 5
+    },
+    {
+      "at": 1600,
+      "kind": "unpaused",
+      "seq": 6
+    },
+    {
+      "at": 2000,
+      "kind": "stopping",
+      "nextPart": 2,
+      "seq": 7
+    },
+    {
+      "at": 2000,
+      "kind": "finished",
+      "phrases": 1,
+      "revision": 0,
+      "seq": 8
+    }
+  ],
+  "history": [
+    {
+      "at": 0,
+      "kind": "started",
+      "language": "en",
+      "seq": 1
+    },
+    {
+      "at": 100,
+      "doubt": {
+        "disputed": false,
+        "lowConfidence": false,
+        "provisional": false,
+        "unasked": false,
+        "unchecked": false
+      },
+      "kind": "heard",
+      "language": "en",
+      "part": 0,
+      "recogniser": 0,
+      "seq": 2,
+      "text": "valve two is closed"
+    },
+    {
+      "at": 900,
+      "focus": {
+        "field": "findings",
+        "only": false,
+        "row": 0
+      },
+      "kind": "focusSet",
+      "seq": 3
+    },
+    {
+      "at": 1200,
+      "kind": "notHeard",
+      "part": 1,
+      "reason": "allFailed",
+      "seq": 4
+    },
+    {
+      "at": 1500,
+      "kind": "paused",
+      "seq": 5
+    },
+    {
+      "at": 1600,
+      "kind": "unpaused",
+      "seq": 6
+    },
+    {
+      "at": 2000,
+      "kind": "stopping",
+      "nextPart": 2,
+      "seq": 7
+    },
+    {
+      "at": 2000,
+      "kind": "finished",
+      "phrases": 1,
+      "revision": 0,
+      "seq": 8
+    }
+  ],
+  "readiness": {
+    "awaited": null,
+    "beingHeard": [],
+    "broken": false,
+    "instructions": [],
+    "missing": [],
+    "notHeard": [
+      1
+    ],
+    "notPlaced": [
+      {
+        "source": {
+          "kind": "part",
+          "part": 0
+        },
+        "words": {
+          "end": 4,
+          "start": 0
+        }
+      }
+    ],
+    "questions": [],
+    "ready": false,
+    "shownNotPlaced": [],
+    "toConfirm": []
+  },
+  "settings": {
+    "fieldCount": 2,
+    "keepsSound": false,
+    "language": "en",
+    "limits": {
+      "answerCharsMax": 2000,
+      "eventsMax": 100000,
+      "itemSpansMax": 64,
+      "itemsMax": 4000,
+      "keptSoundMsMax": 60000,
+      "liveBudgetMs": 3000,
+      "liveEveryMs": 600,
+      "liveFirstMs": 1200,
+      "openPartsMax": 16,
+      "parallelHearingsMax": 6,
+      "partBudgetMs": 20000,
+      "partGapsMax": 32,
+      "partMsMax": 30000,
+      "partWaitMs": 1500,
+      "partWordsMax": 400,
+      "partsMax": 2000,
+      "placeBudgetMs": 12000,
+      "questionsMax": 256,
+      "repeatsMax": 4,
+      "soundBlockMs": 100,
+      "wordsExtraMax": 4,
+      "wordsPerSecondMax": 10
+    },
+    "liveWords": false,
+    "lowConfidencePermille": 0,
+    "placement": false,
+    "recognisers": [
+      {
+        "answerBudgetMs": 6000,
+        "fallback": false,
+        "languages": [],
+        "name": "local",
+        "shortestMs": 0
+      }
+    ],
+    "sampleRateHz": 16000,
+    "secondHearing": false,
+    "switchLanguageByScript": false,
+    "thirdHearing": false
+  },
+  "steps": [
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 0,
+          "kind": "started",
+          "seq": 1,
+          "settings": {
+            "fieldCount": 2,
+            "keepsSound": false,
+            "language": "en",
+            "limits": {
+              "answerCharsMax": 2000,
+              "eventsMax": 100000,
+              "itemSpansMax": 64,
+              "itemsMax": 4000,
+              "keptSoundMsMax": 60000,
+              "liveBudgetMs": 3000,
+              "liveEveryMs": 600,
+              "liveFirstMs": 1200,
+              "openPartsMax": 16,
+              "parallelHearingsMax": 6,
+              "partBudgetMs": 20000,
+              "partGapsMax": 32,
+              "partMsMax": 30000,
+              "partWaitMs": 1500,
+              "partWordsMax": 400,
+              "partsMax": 2000,
+              "placeBudgetMs": 12000,
+              "questionsMax": 256,
+              "repeatsMax": 4,
+              "soundBlockMs": 100,
+              "wordsExtraMax": 4,
+              "wordsPerSecondMax": 10
+            },
+            "liveWords": false,
+            "lowConfidencePermille": 0,
+            "placement": false,
+            "recognisers": [
+              {
+                "answerBudgetMs": 6000,
+                "fallback": false,
+                "languages": [],
+                "name": "local",
+                "shortestMs": 0
+              }
+            ],
+            "sampleRateHz": 16000,
+            "secondHearing": false,
+            "switchLanguageByScript": false,
+            "thirdHearing": false
+          }
+        }
+      ],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": 6100,
+      "notes": [],
+      "wishes": [
+        {
+          "id": {
+            "epoch": 0,
+            "number": 1
+          },
+          "kind": "hear",
+          "language": "en",
+          "part": 0,
+          "recogniser": 0,
+          "requestKey": "1999956527727395483",
+          "sampleRate": 16000,
+          "samples": 4800,
+          "second": false,
+          "until": 6100,
+          "words": []
+        }
+      ]
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 100,
+          "kind": "phrase",
+          "phrase": {
+            "confidence": 910,
+            "doubt": {
+              "disputed": false,
+              "lowConfidence": false,
+              "provisional": false,
+              "unasked": false,
+              "unchecked": false
+            },
+            "gaps": [],
+            "language": "en",
+            "length": 4800,
+            "part": 0,
+            "recogniser": 0,
+            "start": 0,
+            "text": "valve two is closed",
+            "times": []
+          },
+          "seq": 2
+        }
+      ],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 900,
+          "focus": {
+            "field": "findings",
+            "only": false,
+            "row": 0
+          },
+          "kind": "focusSet",
+          "seq": 3
+        }
+      ],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [],
+      "failures": [],
+      "live": [],
+      "nextDeadline": 7200,
+      "notes": [],
+      "wishes": [
+        {
+          "id": {
+            "epoch": 0,
+            "number": 2
+          },
+          "kind": "hear",
+          "language": "en",
+          "part": 1,
+          "recogniser": 0,
+          "requestKey": "2199465740984407446",
+          "sampleRate": 16000,
+          "samples": 3200,
+          "second": false,
+          "until": 7200,
+          "words": []
+        }
+      ]
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 1200,
+          "kind": "notHeard",
+          "notHeard": {
+            "gaps": [],
+            "length": 3200,
+            "part": 1,
+            "reason": "allFailed",
+            "start": 8000
+          },
+          "seq": 4
+        }
+      ],
+      "failures": [
+        {
+          "kind": "answerRefused",
+          "part": 1,
+          "recogniser": 0,
+          "why": "badTimes"
+        }
+      ],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 1500,
+          "kind": "paused",
+          "seq": 5
+        }
+      ],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 1600,
+          "kind": "unpaused",
+          "seq": 6
+        }
+      ],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    },
+    {
+      "answer": {
+        "kind": "taken"
+      },
+      "events": [
+        {
+          "at": 2000,
+          "kind": "stopping",
+          "nextPart": 2,
+          "seq": 7
+        },
+        {
+          "at": 2000,
+          "kind": "finished",
+          "phrases": 1,
+          "revision": 0,
+          "seq": 8
+        }
+      ],
+      "failures": [],
+      "live": [],
+      "nextDeadline": null,
+      "notes": [],
+      "wishes": []
+    }
+  ]
+}

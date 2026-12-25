@@ -20,6 +20,7 @@ use shruti_server::{
 
 /// One message from a client.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClientFrame {
     /// The first message: open or attach.
     Hello(Greeting),
@@ -275,6 +276,8 @@ pub fn server_json(message: &ServerMessage) -> Value {
         ServerMessage::Closed(reason) => {
             json!({ "kind": "closed", "reason": close_reason_name(*reason) })
         }
+        // A message added to shruti-server after this crate; clients ignore unknown kinds.
+        _ => json!({ "kind": "unknown" }),
     }
 }
 
@@ -288,6 +291,7 @@ pub const fn close_reason_name(reason: CloseReason) -> &'static str {
         CloseReason::Revoked => "revoked",
         CloseReason::Expired => "expired",
         CloseReason::JournalFailed => "journalFailed",
+        _ => "unknown",
     }
 }
 
@@ -302,6 +306,7 @@ pub fn refusal_json(refusal: Refusal) -> Value {
         Refusal::OverLimit { limit } => json!({ "kind": "overLimit", "limit": limit }),
         Refusal::NoId => json!({ "kind": "noId" }),
         Refusal::JournalFailed => json!({ "kind": "journalFailed" }),
+        _ => json!({ "kind": "unknown" }),
     };
     json!({ "kind": "refusal", "refusal": inner })
 }

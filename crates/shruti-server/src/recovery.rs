@@ -17,6 +17,7 @@ use crate::room::Room;
 
 /// What a new hub found in its journal.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Recovery {
     /// Dictations rebuilt, waiting for their clients.
     pub rebuilt: Vec<DictationId>,
@@ -30,6 +31,7 @@ pub struct Recovery {
 
 /// Why a journal could not be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecoveryFault {
     /// It could not be read, or is damaged.
     Journal(JournalError),

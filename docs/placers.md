@@ -167,6 +167,6 @@ second placer what is left after the first.
 
 ## Another provider
 
-Implement `shruti_place_ai::Model`: send the `Question` (`system()`, `user()`, `schema()`) and return
+Implement `shruti_place_ai::Model`: send the `ModelQuestion` (`system()`, `user()`, `schema()`) and return
 the model's answer text by the deadline, without logging either. The placer does the rest: the
 strict reading, building spans from the word numbers, the text check and the counting.

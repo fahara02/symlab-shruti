@@ -21,7 +21,8 @@
 //! - [`Metrics`]: monitoring numbers without text or sound, as `GET /metrics` (Prometheus text,
 //!   on the main listener for the role `metrics` only) or a [`MetricsSnapshot`] in process; it
 //!   is the hub's `Observe`.
-//! - [`guard`]: the host and origin checks of a browser's requests (`allow-local`, WebSocket).
+//! - The host and origin checks of a browser's requests (`allow-local`, WebSocket) are in the
+//!   router.
 //! - [`config`] and [`app`]: the binary's config file and the server it runs.
 //!
 //! Another server hooks in either way: in process with `shruti_server::Hub` and `Session` (or a
@@ -34,32 +35,48 @@
 pub mod access;
 pub mod app;
 pub mod config;
+#[doc(hidden)]
 pub mod connection;
+#[doc(hidden)]
 pub mod demo;
+#[doc(hidden)]
 pub mod duplex;
 pub mod exposition;
+#[doc(hidden)]
 pub mod grpc;
+#[doc(hidden)]
 pub mod guard;
+#[doc(hidden)]
 pub mod histogram;
+#[doc(hidden)]
 pub mod http;
+#[doc(hidden)]
 pub mod json;
+#[doc(hidden)]
 pub mod json_recogniser;
 pub mod link;
 pub mod listen;
+#[doc(hidden)]
 pub mod log;
 pub mod metrics;
+#[doc(hidden)]
 pub mod pages;
+#[doc(hidden)]
 pub mod placers;
 mod poll;
+#[doc(hidden)]
 pub mod profiles;
 pub mod proto;
+#[doc(hidden)]
 pub mod pump;
 pub mod router;
 pub mod served;
 mod server_limits;
 mod sessions;
 pub mod ticker;
+#[doc(hidden)]
 pub mod worlds;
+#[doc(hidden)]
 pub mod ws;
 
 pub use access::{Access, Credentials, Identify, LOCAL_PRINCIPAL};

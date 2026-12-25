@@ -1,0 +1,187 @@
+{
+  "answers": [
+    {
+      "confidence": 1000,
+      "kind": "heard",
+      "provisional": true,
+      "text": "valve two"
+    },
+    {
+      "confidence": null,
+      "kind": "heardTimed",
+      "text": "valve two",
+      "times": [
+        {
+          "endMs": 300,
+          "startMs": 0
+        },
+        {
+          "endMs": 640,
+          "startMs": 320
+        }
+      ]
+    },
+    {
+      "kind": "live",
+      "text": "valve"
+    },
+    {
+      "forms": [],
+      "items": [
+        {
+          "certainty": "certain",
+          "keep": null,
+          "place": {
+            "field": "notes",
+            "kind": "field",
+            "row": 0
+          },
+          "spans": [
+            {
+              "source": {
+                "kind": "part",
+                "part": 0
+              },
+              "words": {
+                "end": 2,
+                "start": 0
+              }
+            }
+          ]
+        },
+        {
+          "certainty": "toConfirm",
+          "keep": 3,
+          "place": {
+            "kind": "notPlaced"
+          },
+          "spans": []
+        },
+        {
+          "certainty": "certain",
+          "keep": null,
+          "place": {
+            "kind": "instruction"
+          },
+          "spans": []
+        }
+      ],
+      "kind": "placed"
+    },
+    {
+      "kind": "failed",
+      "why": "error"
+    },
+    {
+      "kind": "failed",
+      "why": "refused"
+    },
+    {
+      "kind": "failed",
+      "why": "unavailable"
+    }
+  ],
+  "commands": [
+    {
+      "kind": "sound",
+      "offset": 1600,
+      "part": 3,
+      "partStart": 48000,
+      "pcm": [
+        0,
+        1,
+        -1,
+        32767,
+        -32768
+      ]
+    },
+    {
+      "kind": "cut",
+      "length": 16000,
+      "part": 3,
+      "partStart": 48000
+    },
+    {
+      "kind": "discard",
+      "part": 3
+    },
+    {
+      "kind": "pause"
+    },
+    {
+      "kind": "unpause"
+    },
+    {
+      "code": "bn",
+      "kind": "language"
+    },
+    {
+      "field": "findings",
+      "kind": "focus",
+      "only": false,
+      "row": 0
+    },
+    {
+      "field": null,
+      "kind": "focus",
+      "only": false,
+      "row": 0
+    },
+    {
+      "kind": "undo",
+      "part": null
+    },
+    {
+      "kind": "undo",
+      "part": 2
+    },
+    {
+      "kind": "answer",
+      "question": 4,
+      "reply": {
+        "kind": "choose",
+        "option": 1
+      }
+    },
+    {
+      "kind": "answer",
+      "question": 5,
+      "reply": {
+        "kind": "typed",
+        "text": "typed words"
+      }
+    },
+    {
+      "kind": "answer",
+      "question": 6,
+      "reply": {
+        "kind": "dismiss"
+      }
+    },
+    {
+      "items": [
+        1,
+        2
+      ],
+      "kind": "edited"
+    },
+    {
+      "kind": "stop",
+      "nextPart": 4
+    },
+    {
+      "kind": "tick"
+    },
+    {
+      "answer": {
+        "kind": "failed",
+        "why": "refused"
+      },
+      "kind": "result",
+      "wish": {
+        "epoch": 1,
+        "number": 7
+      }
+    }
+  ]
+}

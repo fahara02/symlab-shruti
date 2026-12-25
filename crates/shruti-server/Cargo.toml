@@ -19,6 +19,8 @@ random-ids = ["dep:getrandom"]
 # A journal of files on the server's own disk, written with fsync per step. Off by default: the
 # journal holds spoken text, so a host must choose to keep it on disk.
 file-journal = []
+# The transport contract suite and a hub of test doubles (`contract`), for transports' tests.
+contract = ["shruti-hear/contract"]
 
 [dependencies]
 shruti-core = { path = "../shruti-core", version = "0.1.0" }

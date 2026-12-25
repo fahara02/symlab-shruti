@@ -13,13 +13,14 @@ use super::Exchange;
 use super::settings::{ModelSettings, SetupError};
 use crate::failure::AiFailure;
 use crate::placer::Model;
-use crate::question::{Question, SCHEMA_NAME};
+use crate::question::{ModelQuestion, SCHEMA_NAME};
 
 /// The path of the chat completions interface, after the base address.
 pub const CHAT_COMPLETIONS_PATH: &str = "/v1/chat/completions";
 
 /// How the answer's form is asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AnswerFormat {
     /// `response_format: {type: json_schema, json_schema: {strict: true, schema}}`: the server
     /// holds the model to the schema.
@@ -67,7 +68,7 @@ impl OpenAiModel {
     }
 
     /// The request body for a question.
-    fn body(&self, question: &Question) -> Json {
+    fn body(&self, question: &ModelQuestion) -> Json {
         let settings = &self.exchange.settings;
         let (system, response_format) = match self.format {
             AnswerFormat::Schema => (
@@ -107,7 +108,7 @@ impl OpenAiModel {
 }
 
 impl Model for OpenAiModel {
-    fn ask(&mut self, question: &Question, deadline: Instant) -> Result<String, AiFailure> {
+    fn ask(&mut self, question: &ModelQuestion, deadline: Instant) -> Result<String, AiFailure> {
         let mut headers = Vec::new();
         if let Some(key) = &self.exchange.settings.key {
             headers.push(("Authorization", format!("Bearer {}", key.reveal())));

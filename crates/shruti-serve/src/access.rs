@@ -61,6 +61,7 @@ pub struct Access {
 
 /// Why a token was not added.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GrantError {
     /// The token is empty.
     EmptyToken,
@@ -179,6 +180,8 @@ impl Authorise for Access {
                     .iter()
                     .any(|grant| grant.principal == caller.principal && grant.delegate);
             }
+            // An ask added to shruti-server after this crate is refused.
+            _ => return false,
         };
         self.grants
             .iter()

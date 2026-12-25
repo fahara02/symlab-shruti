@@ -66,6 +66,7 @@ pub struct SpeechSpan {
 
 /// Why a worker did not do a job, as it says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum JobFailure {
     /// The job asks for what the engine does not take: a language, sample rate or kind of job.
     Refused,
@@ -75,6 +76,7 @@ pub enum JobFailure {
 
 /// One message.
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Message {
     /// Worker to host: the engine is loaded.
     Ready {
@@ -118,6 +120,7 @@ pub enum Message {
 
 /// Why bytes are not a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProtocolError {
     /// The header does not start with [`MAGIC`].
     BadMagic,
