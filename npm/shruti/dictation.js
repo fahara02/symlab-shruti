@@ -151,6 +151,15 @@ export function createApi({ RawDictation, checkSettings: rawCheckSettings }) {
       return this.#live().wishSound(Number(epoch), number) ?? undefined;
     }
 
+    /**
+     * The problems an `addField` command would meet with this field, as `checkSettings` gives
+     * them; an empty array when it would be added. Changes nothing. Throws an Error when the
+     * value is not a field at all.
+     */
+    checkField(field) {
+      return JSON.parse(this.#live().checkField(jsonText(field, "field")));
+    }
+
     /** Gives the dictation's memory back. The dictation cannot be used afterwards. */
     free() {
       if (this.#raw !== undefined) {

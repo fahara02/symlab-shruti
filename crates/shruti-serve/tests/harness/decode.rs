@@ -478,6 +478,7 @@ fn proto_refused(refused: &wire::CommandRefused) -> Refused {
         K::UnknownLanguage => Refused::UnknownLanguage,
         K::UnknownField => Refused::UnknownField,
         K::NothingToUndo => Refused::NothingToUndo,
+        K::BadField => Refused::BadField,
         K::Unspecified => panic!("unspecified refusal"),
     }
 }

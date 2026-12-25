@@ -324,7 +324,7 @@ impl Layout {
     }
 
     /// The draft this layout was checked from; `None` when a field of a group has no group.
-    fn draft(&self) -> Option<LayoutDraft> {
+    pub(crate) fn draft(&self) -> Option<LayoutDraft> {
         let mut fields: Vec<FieldDraft> = Vec::new();
         for id in &self.order {
             let field = FieldDraft {
@@ -341,4 +341,47 @@ impl Layout {
         }
         Some(LayoutDraft { fields })
     }
+}
+
+/// A field as an event holds it: its own values, then its fields, which hold none (a layout is
+/// checked to be at most a group of fields deep before a field is added).
+impl Encode for FieldDraft {
+    fn encode(&self, out: &mut Encoder) {
+        encode_own(self, out);
+        out.u64(u64::try_from(self.fields.len()).unwrap_or(u64::MAX));
+        for inner in &self.fields {
+            encode_own(inner, out);
+        }
+    }
+}
+
+impl Decode for FieldDraft {
+    fn decode(input: &mut Decoder<'_>) -> Result<FieldDraft, DecodeError> {
+        let mut field = decode_own(input)?;
+        field.fields = input.list_with(decode_own)?;
+        Ok(field)
+    }
+}
+
+/// A field's own values: id, whether it holds a decisive word alone, words and spoken names.
+fn encode_own(field: &FieldDraft, out: &mut Encoder) {
+    out.text(&field.id);
+    out.bool(field.holds_alone);
+    out.list(&field.words);
+    out.u64(u64::try_from(field.names.len()).unwrap_or(u64::MAX));
+    for (code, name) in &field.names {
+        out.text(code);
+        out.text(name);
+    }
+}
+
+/// Reads a field's own values as `encode_own` wrote them; it holds no fields yet.
+fn decode_own(input: &mut Decoder<'_>) -> Result<FieldDraft, DecodeError> {
+    Ok(FieldDraft {
+        id: input.text()?,
+        holds_alone: input.bool()?,
+        words: input.list()?,
+        names: input.list_with(|input| Ok((input.text()?, input.text()?)))?,
+        fields: Vec::new(),
+    })
 }

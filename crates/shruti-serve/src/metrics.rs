@@ -159,6 +159,8 @@ impl Metrics {
             | EventKind::Stopping { .. }
             | EventKind::Spoken { .. }
             | EventKind::Corrected { .. }
+            | EventKind::PlaceAsked
+            | EventKind::FieldAdded(_)
             | EventKind::Finished { .. } => {}
         }
     }
@@ -296,6 +298,8 @@ const fn event_name(kind: &EventKind) -> &'static str {
         EventKind::LeftNotPlaced { .. } => "leftNotPlaced",
         EventKind::Spoken { .. } => "spoken",
         EventKind::Corrected { .. } => "corrected",
+        EventKind::PlaceAsked => "placeAsked",
+        EventKind::FieldAdded(_) => "fieldAdded",
         EventKind::Finished { .. } => "finished",
     }
 }

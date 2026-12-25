@@ -190,8 +190,11 @@ answers&quot;).</li>
 than that is not sent to it. A short &quot;no&quot; is worth more than a wasted request, so a part no
 recogniser takes is shown as not understood when the host heard a voice in it.</p>
 <h3 id="testing-a-recogniser-of-your-own"><a class="anchor" href="#testing-a-recogniser-of-your-own">Testing a recogniser of your own</a></h3>
-<p>Run <code>shruti_hear::contract::check</code> against it with a clip of speech. The tests of <code>HttpRecogniser</code>
-do so against a fake server started inside the test (<code>crates/shruti-hear/tests/http</code>).</p>
+<p>Run <code>shruti_hear::contract::check</code> against it with a clip of speech; it and the scripted doubles of
+<code>shruti_hear::fakes</code> come with the <code>contract</code> feature, so turn it on for your tests only:</p>
+<pre><code class="language-toml">[dev-dependencies]
+shruti-hear = { version = &quot;0.1&quot;, features = [&quot;contract&quot;] }</code></pre>
+<p>The tests of <code>HttpRecogniser</code> do so against a fake server started inside the test (<code>crates/shruti-hear/tests/http</code>).</p>
         </article>
         <p class="source"><a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/recognisers.md">Read docs/recognisers.md on GitHub</a></p>
       </main>

@@ -128,6 +128,14 @@ impl RawDictation {
         answer.map_err(|problem| thrown(&problem))
     }
 
+    /// The problems an `addField` command would meet with this field, as a JSON array; `[]`
+    /// when it would be added.
+    #[napi]
+    pub fn check_field(&self, field: String) -> Result<String> {
+        let problems = self.engine()?.check_field(&field);
+        problems.map_err(|problem| thrown(&problem))
+    }
+
     /// The check before signing as JSON text.
     #[napi]
     pub fn readiness(&self) -> Result<String> {
