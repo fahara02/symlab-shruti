@@ -1,7 +1,7 @@
 {
   "name": "@fhr-den/symlab-shruti-node",
   "version": "0.1.0",
-  "description": "The dictation state machine of Symlab Shruti as a native Node.js addon (napi-rs): the same API as @fhr-den/symlab-shruti, at native speed, for Node, Bun, Deno and Electron. Not certified, not a medical device.",
+  "description": "The dictation state machine of Symlab Shruti as a native Node.js addon (napi-rs): the same API as @fhr-den/symlab-shruti, at native speed, for Node, Bun, Deno and Electron. Not certified.",
   "license": "MIT",
   "repository": {
     "type": "git",

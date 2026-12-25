@@ -34,7 +34,8 @@ dictation.free();
 10. [The board](#the-board)
 11. [A whole dictation](#a-whole-dictation)
 12. [Placing by rules](#placing-by-rules)
-13. [Building and testing](#building-and-testing)
+13. [Native addon for Node.js](#native-addon-for-nodejs)
+14. [Building and testing](#building-and-testing)
 
 ## Loading
 
@@ -417,6 +418,30 @@ placed; an engine's item that starts with the same word in the same place keeps 
 that does not fit the layout, naming every fault at once: `description: not valid: fields[0]: not a field of the
 layout that takes words; fields[2]: the field is described twice`. A group's own id takes no words; describe its
 fields.
+
+## Native addon for Node.js
+
+`@fhr-den/symlab-shruti-node` (folder `npm/shruti-node`, Rust crate `crates/shruti-node`) is the same dictation as a
+native Node.js addon built with napi-rs, for Node 22 or newer, Bun, Deno and Electron's main process. It has the same
+API and the same `index.d.ts` as this package, so everything on this page holds for it too and switching is one
+import:
+
+```js
+import { Dictation, checkSettings } from "@fhr-den/symlab-shruti-node";
+```
+
+Both packages wrap one engine, the crate `shruti-engine-json` (a dictation driven by JSON text, with the rule
+placer); `shruti-wasm` and `shruti-node` are thin edges over it with one shape, and one JavaScript file,
+`npm/shruti/dictation.js`, turns either into the API. The same commands give the same JSON from both, byte for byte:
+the native package's parity test drives a long dictation through both and compares every step, and the tests of
+`npm/shruti` run through both packages.
+
+Choose the WebAssembly package for browsers and wherever one portable file matters; choose the native one on a server
+or desktop host where speed counts. Sound goes to the addon without a copy at the edge, where WebAssembly copies each
+frame into its memory. The addon is prebuilt for linux-x64 and linux-arm64 (glibc), win32-x64, darwin-x64 and
+darwin-arm64, one npm package per platform, installed as optional dependencies; elsewhere, importing it throws an
+`Error` that names the platform and what it tried. `npm/shruti-node/README.md` has the details, and
+`npm run bench` there compares the two.
 
 ## Building and testing
 

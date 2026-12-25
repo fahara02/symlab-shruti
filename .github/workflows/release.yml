@@ -1,6 +1,7 @@
 name: Release
 
-# Publishes a tagged version: the crates to crates.io, then the browser package to npm.
+# Publishes a tagged version: the crates to crates.io, then the browser package to npm, then the
+# native Node.js addon (one package per platform, built by the node-addon matrix) and its main package.
 # Needs the repository secrets CARGO_REGISTRY_TOKEN (crates.io) and, for npm, NPM_TOKEN.
 # A crate whose version is already on crates.io is skipped, so a release that stopped halfway can be run again.
 # A manual run is allowed only on a tag: every job is skipped on a branch.
@@ -111,3 +112,102 @@ jobs:
             fi
             (cd "$dir" && npm publish --access public --tag latest)
           done
+
+  # The native Node.js addon, the napi-rs way: one build per platform, each put in its platform
+  # package (npm/shruti-node/npm/<platform>). Linux builds use napi-rs's prebuilt gcc cross
+  # toolchain (glibc 2.17), so the addon loads on older distributions too; macOS builds both
+  # architectures on one runner.
+  node-addon:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/')
+    name: node-addon (${{ matrix.platform }})
+    runs-on: ${{ matrix.host }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { platform: linux-x64-gnu, target: x86_64-unknown-linux-gnu, host: ubuntu-latest, flags: --use-napi-cross, runs: true }
+          - { platform: linux-arm64-gnu, target: aarch64-unknown-linux-gnu, host: ubuntu-latest, flags: --use-napi-cross, runs: false }
+          - { platform: win32-x64-msvc, target: x86_64-pc-windows-msvc, host: windows-latest, flags: "", runs: true }
+          - { platform: darwin-x64, target: x86_64-apple-darwin, host: macos-latest, flags: "", runs: false }
+          - { platform: darwin-arm64, target: aarch64-apple-darwin, host: macos-latest, flags: "", runs: true }
+    defaults:
+      run:
+        shell: bash
+        working-directory: npm/shruti-node
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build the addon
+        run: |
+          set -eu
+          cli=$(node -p "require('./package.json').devDependencies['@napi-rs/cli']")
+          npm install --no-progress --prefix "$RUNNER_TEMP/napi" "@napi-rs/cli@$cli"
+          node scripts/copy-shared.js
+          "$RUNNER_TEMP/napi/node_modules/.bin/napi" build --platform --release --binary-only \
+            --target ${{ matrix.target }} ${{ matrix.flags }} \
+            --manifest-path ../../crates/shruti-node/Cargo.toml --package-json-path package.json --output-dir .
+          node scripts/after-build.js
+          ls -l npm/${{ matrix.platform }}
+      - name: Load it and run one dictation
+        if: matrix.runs
+        run: |
+          node --input-type=module -e "
+            import { Dictation } from './index.js';
+            const settings = { language: 'en', languages: [{ code: 'en', scripts: ['latin'] }],
+              recognisers: [{ name: 'local' }], layout: { fields: [{ id: 'notes' }] } };
+            const { dictation, step } = Dictation.start(settings, 0);
+            if (step.answer.kind !== 'taken') throw new Error('not taken');
+            console.log(JSON.stringify(dictation.board()));
+            dictation.free();"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: addon-${{ matrix.platform }}
+          path: npm/shruti-node/npm/${{ matrix.platform }}/shruti-node.${{ matrix.platform }}.node
+          if-no-files-found: error
+
+  # After the browser package: the platform packages first, so that the main package's optional
+  # dependencies are on npm when it is.
+  node-publish:
+    needs: [npm, node-addon]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: npm/shruti-node
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: addon-*
+          path: npm/shruti-node/artifacts
+      - name: Publish the platform packages, then the main package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -eu
+          node scripts/copy-shared.js
+          publish() {
+            name=$(node -p "require('./$1/package.json').name")
+            version=$(node -p "require('./$1/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published; skipped"
+              return
+            fi
+            (cd "$1" && npm publish --access public --tag latest)
+          }
+          for dir in npm/*/; do
+            platform=$(basename "$dir")
+            cp "artifacts/addon-$platform/shruti-node.$platform.node" "$dir"
+            publish "npm/$platform"
+          done
+          publish .

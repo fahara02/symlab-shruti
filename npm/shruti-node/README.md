@@ -15,7 +15,7 @@ Commands go in, each with its moment; numbered events and wishes come out. JSON 
 [docs/javascript.md](https://github.com/fahara02/symlab-shruti/blob/main/docs/javascript.md) and declared in
 `index.d.ts`.
 
-**Not certified, not a medical device, no claim of compliance with any standard.**
+**Not certified; no claim of compliance with any standard.**
 
 ## Which package to use
 
