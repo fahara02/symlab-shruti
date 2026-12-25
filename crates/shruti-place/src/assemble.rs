@@ -1,5 +1,7 @@
 //! From routed sentences to a proposal. Neighbouring sentences going to the same place become one
-//! item; words in a row of one source become one span. An item of the engine's that starts with
+//! item when the first ends with its stop; two sentences the joining rule cut where a part ended
+//! without one stay two items, so they never read as one. Words in a row of one source become one
+//! span. An item of the engine's that starts with
 //! the same word in the same place keeps its id, so the host sees it changed, not removed and
 //! added again.
 
@@ -15,10 +17,17 @@ use crate::words::Word;
 pub fn assemble(routed: &[Routed<'_>], board: &Board) -> Proposal {
     let mut keepable = keepable_ids(board);
     let mut items: Vec<ProposedItem> = Vec::new();
+    let mut ended = true;
     for sentence in routed {
         let spans = spans_of(sentence.words);
+        let follows = ended;
+        ended = sentence.words.last().is_none_or(|word| word.ends_sentence);
         match items.last_mut() {
-            Some(last) if last.place == sentence.place && last.certainty == sentence.certainty => {
+            Some(last)
+                if follows
+                    && last.place == sentence.place
+                    && last.certainty == sentence.certainty =>
+            {
                 join(&mut last.spans, spans);
             }
             Some(_) | None => items.push(ProposedItem {

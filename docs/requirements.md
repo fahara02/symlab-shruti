@@ -118,6 +118,21 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-SAME-004 | Fixed seeds give fixed digests, the same on Linux and Windows. |
 | REQ-SAME-005 | The journal's bytes decode back to the same events, strictly: a truncated, damaged or non-canonical journal is a typed error, never a panic or a different journal. |
 
+## One sentence or two
+Where typed words meet said words, and where a part ends without its stop, the words are one
+sentence only where the first cannot end or the second cannot begin (`Language::joint`,
+`Language::after_typed`; the guide's "One sentence or two").
+
+| Id | Requirement |
+|---|---|
+| REQ-JOIN-001 | Words said after words the person typed never join a typed sentence silently: `Language::after_typed` says one sentence only where the typed words cannot end there (a determiner, an adposition, a conjunction, in a head-initial language an auxiliary or a negator, or in a head-final one a word with a case ending); otherwise it gives the language's stop (a stop of the rule, not a heard word) to write between, or, when the language has no stop or the evidence disagrees, says to keep the said words in an item of their own. |
+| REQ-JOIN-002 | Two parts are one sentence only where the first cannot end, or the second cannot begin: an adposition or coordinator first without a clause of its own, an auxiliary first, a number and its units alone, or a word to be the head of a side said before its noun. A capital or small first letter counts only where the text shows case. |
+| REQ-JOIN-003 | A yes or no after a label (`:`, `-`, `?`) or after a word that does not govern it closes its sentence; a command, or a yes or no and a comma, never joins; a stop written after a word that cannot end is not believed. |
+| REQ-JOIN-004 | A pause in the word times only adds evidence: where a join rests on weak evidence (a head, a one-word phrase, case) and the speaker paused at least `JOIN_PAUSE_MS`, the two are kept apart and marked unsure; without word times the words decide alone, and none of the ordinary cases of the tests is left unsure. |
+| REQ-JOIN-005 | The rule names no word of any language: it reads the language's grammar, and a test checks its source for words. |
+| REQ-JOIN-007 | The rule placer cuts sentences by this rule: a part that goes on the sentence before is routed with it, a stop written after a word that cannot end does not cut, and two sentences cut where a part ended without its stop are two items, never one, also in one field; a new sentence the rule was unsure of is shown "to confirm". |
+| REQ-JOIN-006 | The grammar is a language setting (`LanguageDraft::grammar`): closed word classes by their Universal Dependencies tags, words that need a head, case endings, head direction and stop. Data is shipped for `en`, `bn` and `es`; a grammar the host gives is kept through the byte form; a language with no grammar never joins on its words. |
+
 ## Fixed when it compiles
 | Id | Requirement |
 |---|---|

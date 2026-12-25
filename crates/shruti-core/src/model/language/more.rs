@@ -11,12 +11,15 @@ use crate::encoding::reader::{DecodeError, Decoder};
 use crate::encoding::writer::Encoder;
 use crate::model::defaults::WORD_LIST_MAX;
 use crate::model::form::VoiceCommand;
+use crate::model::grammar::{Grammar, data};
 use crate::model::language::{Language, LanguageDraft, normal_form, normal_phrase};
 use crate::model::problem::SettingsProblem;
 use crate::model::spelling::{folded, is_digit_zero, written_with};
 
 /// The bit of the `digits_are_decisive` byte that says the new settings follow.
 const EXTENDED: u8 = 2;
+/// The bit that says a grammar the host gave follows (after the new settings, when they do).
+const GRAMMAR: u8 = 4;
 
 /// A language's newer settings, and the forms derived from its lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,6 +30,10 @@ pub struct More {
     digit_zero: Option<char>,
     /// "scratch that" takes back only the last sentence of a phrase.
     undo_last_sentence: bool,
+    /// The grammar the host gave; empty: the one shipped for the code.
+    grammar: Grammar,
+    /// Derived: the grammar in use, the host's or the one shipped.
+    grammar_in_use: Grammar,
     /// Derived: the compared forms of the decisive words.
     pub(super) decisive_forms: BTreeSet<String>,
     /// Derived: the number words in their folded spelling, with their values.
@@ -35,11 +42,17 @@ pub struct More {
 
 impl More {
     /// The newer settings of a draft; the derived forms follow with `Language::derive`.
-    pub(super) fn of(draft: &LanguageDraft) -> More {
+    pub(super) fn of(draft: &LanguageDraft, problems: &mut Vec<SettingsProblem>) -> More {
+        let grammar = if draft.grammar.is_empty() {
+            Grammar::default()
+        } else {
+            Grammar::of(&draft.grammar, problems)
+        };
         More {
             trailing: draft.trailing_commands.iter().copied().collect(),
             digit_zero: draft.digit_zero,
             undo_last_sentence: draft.undo_last_sentence,
+            grammar,
             ..More::default()
         }
     }
@@ -71,7 +84,8 @@ impl More {
     /// Writes `digits_are_decisive`, and the newer settings when one is not its default.
     pub(super) fn encode_with(&self, digits_are_decisive: bool, out: &mut Encoder) {
         let extended = !self.is_default();
-        let flag = if extended { EXTENDED } else { 0 };
+        let grammar = !self.grammar.is_empty();
+        let flag = if extended { EXTENDED } else { 0 } | if grammar { GRAMMAR } else { 0 };
         out.tag(u8::from(digits_are_decisive) | flag);
         if extended {
             out.list(&self.trailing.iter().copied().collect::<Vec<_>>());
@@ -79,19 +93,36 @@ impl More {
             out.option(zero.as_ref());
             out.bool(self.undo_last_sentence);
         }
+        if grammar {
+            self.grammar.encode(out);
+        }
     }
 
     /// Reads what `encode_with` wrote: `digits_are_decisive` and the newer settings.
     pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More), DecodeError> {
         let at = input.position();
         let byte = input.tag()?;
-        if byte > (EXTENDED | 1) {
+        if byte > (GRAMMAR | EXTENDED | 1) {
             return Err(DecodeError::BadTag { at });
         }
         let digits_are_decisive = (byte & 1) == 1;
-        if byte & EXTENDED == 0 {
-            return Ok((digits_are_decisive, More::default()));
+        let mut more = if byte & EXTENDED == 0 {
+            More::default()
+        } else {
+            More::decoded_newer(input, at)?
+        };
+        if byte & GRAMMAR != 0 {
+            let grammar_at = input.position();
+            more.grammar = Grammar::decoded(input)?;
+            if more.grammar.is_empty() {
+                return Err(DecodeError::NotCanonical { at: grammar_at });
+            }
         }
+        Ok((digits_are_decisive, more))
+    }
+
+    /// Reads the newer settings that follow the flag `EXTENDED`.
+    fn decoded_newer(input: &mut Decoder<'_>, at: u64) -> Result<More, DecodeError> {
         let trailing = input.ordered_list::<VoiceCommand>()?.into_iter().collect();
         let zero_at = input.position();
         let zero = input.option::<u64>()?;
@@ -112,13 +143,18 @@ impl More {
         if more.is_default() {
             return Err(DecodeError::NotCanonical { at });
         }
-        Ok((digits_are_decisive, more))
+        Ok(more)
     }
 }
 
 impl Language {
     /// Works out the derived forms, once the lists are in place.
     pub(super) fn derive(&mut self) {
+        self.more.grammar_in_use = if self.more.grammar.is_empty() {
+            data::shipped(&self.code).unwrap_or_default()
+        } else {
+            self.more.grammar.clone()
+        };
         self.more.numbers_folded = self
             .numbers
             .iter()
@@ -158,6 +194,13 @@ impl Language {
                 .contains(command)
                 .then_some((*command, start))
         })
+    }
+
+    /// The grammar that tells where a sentence may end and begin: the host's, or the one
+    /// shipped for the language's code; empty for a code with none.
+    #[must_use]
+    pub fn grammar(&self) -> &Grammar {
+        &self.more.grammar_in_use
     }
 
     /// True when "scratch that" takes back only the last sentence of a phrase.
@@ -213,7 +256,7 @@ mod tests {
         let empty = [2, 0, 0, 0];
         let read = More::decoded(&mut Decoder::new(&empty));
         assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
-        let read = More::decoded(&mut Decoder::new(&[4]));
+        let read = More::decoded(&mut Decoder::new(&[8]));
         assert_eq!(read, Err(DecodeError::BadTag { at: 0 }));
         let bad_zero = [2, 0, 1, 0x80, 0x80, 0xC4, 0x00, 0];
         assert!(More::decoded(&mut Decoder::new(&bad_zero)).is_err());

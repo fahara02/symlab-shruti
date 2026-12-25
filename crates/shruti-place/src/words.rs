@@ -4,7 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use shruti_core::{Board, Owner, PartNo, Source, normal_form};
+use shruti_core::{
+    Board, Dictation, JOIN_PAUSE_MS, Join, JoinReason, Owner, PartNo, Source, normal_form,
+};
 
 /// A word and where it was heard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,4 +85,115 @@ pub fn sentences(words: &[Word]) -> Vec<&[Word]> {
         }
     }
     sentences
+}
+
+/// A sentence and whether it starts where the joining rule was unsure.
+pub(crate) type Sentence<'a> = (&'a [Word], bool);
+
+/// The words cut into sentences by the language's grammar (`Language::joint`): at a stop, unless
+/// the word before it cannot end a sentence; and where one part ends, only when the next part
+/// does not go on the sentence. Words whose language is not known are cut as `sentences` cuts
+/// them.
+pub(crate) fn sentences_by_grammar<'a>(
+    dictation: &Dictation,
+    words: &'a [Word],
+) -> Vec<Sentence<'a>> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut unsure = false;
+    for (index, word) in words.iter().enumerate() {
+        let after = index.saturating_add(1);
+        let Some(next) = words.get(after) else {
+            break;
+        };
+        let new_part = next.part != word.part;
+        if !word.ends_sentence && !new_part {
+            continue;
+        }
+        let left = words.get(start..after).unwrap_or_default();
+        let right = first_sentence(words.get(after..).unwrap_or_default());
+        let join = joint(dictation, left, right);
+        let cut = match join {
+            Some((Join::One, JoinReason::LeftCannotEnd)) => false,
+            Some((Join::One, _)) => !new_part,
+            Some((Join::Two | Join::Unsure, _)) | None => true,
+        };
+        if cut {
+            found.push((left, unsure));
+            start = after;
+            unsure = new_part && matches!(join, Some((Join::Unsure, _)));
+        }
+    }
+    if let Some(rest) = words.get(start..).filter(|rest| !rest.is_empty()) {
+        found.push((rest, unsure));
+    }
+    found
+}
+
+/// The words up to the first that ends a sentence, in its part.
+fn first_sentence(words: &[Word]) -> &[Word] {
+    let part = words.first().map(|word| word.part);
+    let end = words
+        .iter()
+        .position(|word| word.ends_sentence || Some(word.part) != part)
+        .map_or(words.len(), |at| {
+            let stop = words
+                .get(at)
+                .is_some_and(|word| word.ends_sentence && Some(word.part) == part);
+            if stop { at.saturating_add(1) } else { at }
+        });
+    words.get(..end).unwrap_or_default()
+}
+
+/// The joining rule for two runs of words of one language; `None` when their language is not
+/// known or differs.
+fn joint(dictation: &Dictation, left: &[Word], right: &[Word]) -> Option<(Join, JoinReason)> {
+    let board = dictation.board();
+    let (last, first) = (left.last()?, right.first()?);
+    let code_of = |word: &Word| {
+        board
+            .sources
+            .get(word.source)
+            .map(|text| text.language.clone())
+    };
+    let code = code_of(last)?;
+    if code_of(first)? != code {
+        return None;
+    }
+    let language = dictation.settings().language(&code)?;
+    let left_text = written(board, left);
+    let right_text = written(board, right);
+    let cased = left_text
+        .chars()
+        .chain(right_text.chars())
+        .any(char::is_uppercase);
+    let paused = paused(dictation, last, first);
+    let joint = language.joint(&left_text, &right_text, cased, paused);
+    Some((joint.join, joint.reason))
+}
+
+/// The words as heard, with a space between.
+fn written(board: &Board, words: &[Word]) -> String {
+    let heard = words.iter().filter_map(|word| {
+        let text = board.sources.get(word.source)?;
+        text.words
+            .get(usize::try_from(word.index).ok()?)
+            .map(|spoken| spoken.as_str().to_owned())
+    });
+    heard.collect::<Vec<String>>().join(" ")
+}
+
+/// Whether the speaker paused at least `JOIN_PAUSE_MS` between two words, when both have word
+/// times.
+fn paused(dictation: &Dictation, last: &Word, first: &Word) -> Option<bool> {
+    let board = dictation.board();
+    let time = |word: &Word| {
+        let text = board.sources.get(word.source)?;
+        text.times.get(usize::try_from(word.index).ok()?).copied()
+    };
+    let (before, after) = (time(last)?, time(first)?);
+    let gap = after.from.0.saturating_sub(before.to.0);
+    let rate = u64::from(dictation.settings().sample_rate().0).max(1);
+    let millis = gap.saturating_mul(1_000).checked_div(rate)?;
+    Some(millis >= JOIN_PAUSE_MS)
 }

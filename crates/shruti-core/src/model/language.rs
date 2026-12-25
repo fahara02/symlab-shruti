@@ -8,6 +8,7 @@ use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::{FOREIGN_SHARE_PERMILLE, NAME_CHARS_MAX, WORD_LIST_MAX};
 use crate::model::form::{CommandPattern, VoiceCommand};
+use crate::model::grammar::GrammarDraft;
 use crate::model::pattern::{CheckedPattern, Matched, match_patterns};
 use crate::model::problem::SettingsProblem;
 use crate::model::script::Script;
@@ -68,6 +69,10 @@ pub struct LanguageDraft {
     /// pause in the word times), not the whole phrase; a phrase of one sentence still goes as a
     /// whole. False (the default): the whole phrase, as in 0.1.0.
     pub undo_last_sentence: bool,
+    /// The closed word classes and head direction that tell where a sentence may end and
+    /// begin (see `GrammarDraft`). Empty (the default): the grammar shipped for the code, for
+    /// `en`, `bn` and `es`; none for other codes.
+    pub grammar: GrammarDraft,
 }
 
 impl LanguageDraft {
@@ -140,7 +145,7 @@ impl Language {
                 .iter()
                 .map(|(word, written)| (normal_form(word), written.clone()))
                 .collect(),
-            more: More::of(draft),
+            more: More::of(draft, problems),
         };
         language.finish(draft, problems);
         language
@@ -230,7 +235,18 @@ impl Language {
         self.points.contains(&normal_form(word))
     }
 
-    /// How a unit word is written, if it is one.
+    /// True when a word is one of the language's unit words, or how it writes one.
+    #[must_use]
+    pub fn names_unit(&self, word: &str) -> bool {
+        let normal = normal_form(word);
+        self.units.contains_key(&normal)
+            || self
+                .units
+                .values()
+                .any(|written| normal_form(written) == normal)
+    }
+
+    /// How the language writes a unit word, by its normal form.
     #[must_use]
     pub fn unit(&self, word: &str) -> Option<&str> {
         self.units.get(&normal_form(word)).map(String::as_str)

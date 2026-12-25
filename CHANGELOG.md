@@ -67,6 +67,25 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
+- Words said after words the person typed no longer join a typed sentence silently. Typed "No crack" and said
+  "small chip in the left pane" read as one denied sentence. `Language::after_typed(typed, said)` now says what goes
+  between them: a space where the typed words cannot end there ("There is no" + "broken glass": one sentence), the
+  language's stop where they can ("No crack" + "Small chip ...": `. `; Bangla `। `), or nothing, with the said words
+  in an item of their own, where the language has no stop or the evidence disagrees (REQ-JOIN-001, 003). The same
+  holds in Bangla: typed "বাম জানালায়" and said "কোনো দাগ নেই।" are one sentence (the case ending needs its
+  predicate); typed "না" or "নেই" and a said finding are two.
+- Two spoken sentences cut apart by a part's end without a stop no longer run into one. The rule placer cut every
+  part off at its end and then joined neighbouring sentences of one field into one item, so "A crack in the left
+  lower" and "The right frame is loose." read as one sentence, while a real continuation ("the left lower" + "lobe
+  is clear.") was routed alone. Now a part goes on the sentence before only where that cannot end or the part cannot
+  begin (`Language::joint`); otherwise the two are two items, and a stop written after a word that cannot end
+  ("There is no. Water.") does not cut (REQ-JOIN-002, 007). Bangla, with no capitals, is decided by its words and
+  the danda.
+- The rule reads a grammar per language, not words in code: `LanguageDraft::grammar` (`GrammarDraft`: closed
+  word classes by their Universal Dependencies tags, words that need a head, case endings, head direction and
+  stop), shipped for `en`, `bn` and `es` and used when the field is left empty. A pause in the word times only adds
+  doubt (`Join::Unsure`, shown "to confirm"), never a join (REQ-JOIN-004 to 006). A grammar the host sets is written
+  behind its own bit of the `digits_are_decisive` byte, so settings without one encode as before.
 
 ## [0.1.0] - 2026-12-25
 
