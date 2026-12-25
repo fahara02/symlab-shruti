@@ -426,3 +426,40 @@ fn a_noun_phrase_left_open_at_the_part_end_is_unsure_unless_word_times_decide() 
         assert_eq!(parts("en", left, right).join, Join::Two, "{left} | {right}");
     }
 }
+
+// covers: REQ-JOIN-001
+#[test]
+fn a_complete_denial_never_runs_into_the_next_finding_by_a_small_letter() {
+    let english = language("en");
+    for evidence in [
+        Evidence {
+            cased: true,
+            paused: None,
+        },
+        Evidence {
+            cased: true,
+            paused: Some(true),
+        },
+        Evidence {
+            cased: true,
+            paused: Some(false),
+        },
+        Evidence {
+            cased: false,
+            paused: None,
+        },
+    ] {
+        let joint = english.joint("No cracked pane", "loose frame", evidence);
+        assert_eq!(joint.join, Join::Two, "{evidence:?}");
+        let joint = english.joint("No cracked pane", "Edges are smooth.", evidence);
+        assert_eq!(
+            joint.join,
+            Join::Two,
+            "a phrase with its own verb: {evidence:?}"
+        );
+    }
+    let typed = english.after_typed("No cracked pane", "loose frame in the hall.");
+    assert_eq!(typed.joint.join, Join::Two);
+    let typed = english.after_typed("No cracked pane", "Edges are smooth.");
+    assert_eq!(typed.joint.join, Join::Two);
+}

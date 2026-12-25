@@ -24,8 +24,9 @@
 //! - **A noun phrase of one word after a determiner or negator** ("No visible") may lack its
 //!   head: it joins only a right side of one word.
 //! - **Case** counts only where the recogniser writes capitals: a capital in the middle of a
-//!   text is a name, so it is no closed-class word; a small first letter, with no clause of its
-//!   own and no word that opens a sentence, means the right goes on.
+//!   text is a name, so it is no closed-class word. A small first letter alone is never a sign
+//!   of going on: a complete phrase ("No cracked pane") and a small "loose frame" after it stay
+//!   two, with or without a pause; only the words above join.
 //! - **A pause** in the word times only adds evidence: where the text joins on weak evidence (a
 //!   head, a one-word phrase, case) and the speaker paused, the two are kept apart and marked.
 
@@ -114,8 +115,6 @@ struct Token {
     label: bool,
     /// It ends with a comma.
     comma: bool,
-    /// Its first letter is a small letter.
-    small: bool,
     /// It is a number by digits or by the language's number words.
     number: bool,
     /// It is one of the language's units.
@@ -162,7 +161,6 @@ fn tokens(language: &Language, text: &str, cased: bool) -> Vec<Token> {
         let after_stop = found.last().is_none_or(|last| last.stop);
         let first = raw.chars().find(|letter| letter.is_alphanumeric());
         let capital = first.is_some_and(char::is_uppercase);
-        let small = first.is_some_and(char::is_lowercase);
         let name = cased && capital && !after_stop;
         let trimmed = raw.trim_end_matches(|letter: char| !letter.is_alphanumeric());
         let ending = raw.get(trimmed.len()..).unwrap_or_default();
@@ -177,7 +175,6 @@ fn tokens(language: &Language, text: &str, cased: bool) -> Vec<Token> {
             stop: ending.contains(SENTENCE_ENDS),
             label: ending.contains(LABEL_ENDS),
             comma: ending.contains(COMMAS),
-            small,
             number,
             unit: language.names_unit(trimmed),
             case_marked: !name && grammar.case_marked(trimmed),
@@ -305,8 +302,6 @@ struct Right {
     command: bool,
     /// It cannot begin a sentence, by its words.
     cannot_begin: bool,
-    /// It goes on, by a small first letter in a cased text.
-    small_goes_on: bool,
     /// Its first word is in no class, and stands alone before a closed-class word or the end.
     head_first: bool,
     /// It is one word in no class.
@@ -376,8 +371,7 @@ fn cannot_begin(grammar: &Grammar, sentence: &[Token], clause: bool) -> bool {
     !first.has(Answer) && ((joins_on && !clause) || measure)
 }
 
-fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) -> Right {
-    use WordClass::{Adposition, Answer, Determiner, Negator, Number, Pronoun, Subordinator};
+fn right_start(language: &Language, text: &str, right: &[Token]) -> Right {
     let grammar = language.grammar();
     let command = is_command(language, text, right);
     let sentence = first_sentence(right);
@@ -388,18 +382,10 @@ fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) ->
         };
     };
     let clause = has_clause(grammar, sentence);
-    let opens = first.any(&[Determiner, Negator, Pronoun, Number, Answer, Subordinator]);
     let head_first = first.open() && sentence.get(1).is_none_or(|next| !next.open());
-    // A statement of its own: a clause, or a noun phrase and an adposition phrase.
-    let statement = clause
-        || sentence.iter().enumerate().skip(1).any(|(at, word)| {
-            let before = sentence.get(..at).unwrap_or_default();
-            word.has(Adposition) && before.iter().any(Token::open)
-        });
     Right {
         command,
         cannot_begin: cannot_begin(grammar, sentence, clause),
-        small_goes_on: cased && first.small && head_first && !opens && !statement,
         head_first,
         one_word: sentence.len() == 1 && first.open(),
         open_only: sentence.iter().all(Token::open) && !clause,
@@ -425,7 +411,7 @@ impl Language {
         let left_tokens = tokens(self, left, evidence.cased);
         let right_tokens = tokens(self, right, evidence.cased);
         let end = left_end(grammar, &left_tokens);
-        let start = right_start(self, right, &right_tokens, evidence.cased);
+        let start = right_start(self, right, &right_tokens);
         let (join, reason, weak) = decide(end, start);
         if join == Join::Unsure {
             // An open phrase: the words cannot tell; word times can.
@@ -475,8 +461,6 @@ fn decide(end: Left, start: Right) -> (Join, JoinReason, bool) {
             (Join::One, JoinReason::RightGivesHead, true)
         } else if start.cannot_begin {
             (Join::One, JoinReason::RightCannotBegin, false)
-        } else if start.small_goes_on {
-            (Join::One, JoinReason::RightCannotBegin, true)
         } else {
             (Join::Two, JoinReason::RightBegins, false)
         }
