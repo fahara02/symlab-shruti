@@ -414,7 +414,8 @@ fn where_the_board_json_goes_at_300_parts() {
     time("reading json by hand", &|| {
         let words = board.reading().into_iter().map(|(source, word)| {
             let text = board.sources.get(source).unwrap().words[word as usize].as_str();
-            json!({ "source": shruti_json::shapes::source_json(source), "word": word, "text": text })
+            let shown = shruti_json::shapes::source_json(source);
+            json!({ "source": shown, "word": word, "text": text })
         });
         Value::Array(words.collect()).to_string().len()
     });

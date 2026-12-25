@@ -142,8 +142,9 @@ pub fn english() -> GrammarDraft {
 /// Bangla, head-final: postpositions, and the verb and its negator at the end of the clause.
 /// The locative and objective endings written on the word are case endings; the genitive
 /// ending (-র, -এর) marks a word that modifies a head after it. The locative -এ written as the
-/// vowel sign ে is also how verbs end, so it is ambiguous: it proves neither a case nor a verb. Copulas and the
-/// verbs of being that UD tags VERB in some treebanks (আছে, যায় as a passive) are AUX here.
+/// vowel sign ে is also how verbs end, so it is ambiguous: it proves neither a case nor a
+/// verb. Copulas and the verbs of being that UD tags VERB in some treebanks (আছে, যায় as a
+/// passive) are AUX here.
 #[must_use]
 pub fn bangla() -> GrammarDraft {
     built(

@@ -10,6 +10,6 @@ pub mod joining;
 pub mod left_out;
 pub mod marks;
 pub mod reading;
-pub mod rules;
+pub use crate::model::rules;
 pub mod sources;
 pub mod validate;

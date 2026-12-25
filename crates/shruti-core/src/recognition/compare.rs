@@ -7,9 +7,9 @@ use crate::model::form::Rule;
 use crate::model::language::Language;
 use crate::model::language::normal_form;
 use crate::model::question::QuestionKind;
+use crate::model::rules;
 use crate::model::spelling::folded;
 use crate::model::words::{WordRange, words_of};
-use crate::placement::rules;
 
 /// A difference between the hearings that changes the meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]

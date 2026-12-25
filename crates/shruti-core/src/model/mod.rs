@@ -17,6 +17,7 @@ pub mod phrase;
 pub mod problem;
 pub mod question;
 pub mod recogniser;
+pub mod rules;
 pub mod script;
 pub mod settings;
 pub mod spelling;
