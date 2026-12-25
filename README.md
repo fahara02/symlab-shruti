@@ -108,6 +108,11 @@ Shruti comes in a few pieces. Take what you need.
 | Dictate on a phone, write on a desktop | `shruti-server` (below) |
 | Dictate in a web page | the npm package `@fhr-den/symlab-shruti`, with [Ison](https://github.com/fahara02/symlab-ison) for the microphone |
 
+Every piece is published: the crates on [crates.io](https://crates.io/crates/shruti-core) with their documentation
+on [docs.rs](https://docs.rs/shruti-core), and the browser package and the server client on npm as
+[`@fhr-den/symlab-shruti`](https://www.npmjs.com/package/@fhr-den/symlab-shruti) and
+[`@fhr-den/symlab-shruti-client`](https://www.npmjs.com/package/@fhr-den/symlab-shruti-client).
+
 The **[tutorial](docs/tutorial.md)** walks you from a first dictation to local models in four short lessons. The
 **[guide](docs/guide.md)** explains every idea and every setting. The **[FAQ](docs/faq.md)** answers the rest.
 
