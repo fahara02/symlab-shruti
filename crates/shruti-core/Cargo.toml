@@ -93,6 +93,10 @@ name = "same_word_other_spelling"
 path = "tests/guarantees/same_word_other_spelling.rs"
 
 [[test]]
+name = "typed_after_an_item"
+path = "tests/guarantees/typed_after_an_item.rs"
+
+[[test]]
 name = "hearing_again"
 path = "tests/guarantees/hearing_again.rs"
 

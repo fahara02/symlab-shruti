@@ -30,6 +30,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
   word is decisive itself (an equivalent such as "নাই" of "নেই", a number word), so dropping it still asks. A
   tested list for Bangla is in the guide. An equivalence group may now hold two decisive words of the same number
   ("12", "বারো").
+- Items in spoken order: `Board::items_in_spoken_order()` and, in the JSON board, `spokenOrder` (the ids of
+  `items`, which stay by id). Each item stands by its first heard word, so words chosen in a late answer stand where
+  they were said, and every later item stands after an item the person typed on. The guide says how a host reports
+  typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
 
