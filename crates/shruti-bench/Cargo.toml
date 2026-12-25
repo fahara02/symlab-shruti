@@ -29,3 +29,7 @@ serde_json = "=1.0.157"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The contract suite and scripted recognisers, for the tests.
+shruti-hear = { path = "../shruti-hear", features = ["contract"] }

@@ -102,6 +102,15 @@ none changes behaviour or wire format.
 
 Everything not listed is frozen as it is.
 
+### Status
+
+- Done on the `v1-readiness` branch: changes 6 to 11, with these details. `JsonProblem` waits for change 12, with the
+  other `shruti-json` changes. `World::new`, `Request::new` and `Observed::new` were added so hosts and tests still
+  build them. shruti-serve's plumbing modules are `#[doc(hidden)]` rather than `pub(crate)` (its binary and tests use
+  them); `listen` (`listen::serve`) and `ticker` (`ticker::run`) stay public, since a host embedding the router needs
+  them. Unifying `Secret` made `shruti_hear::Secret::reveal` public, as a placer in another crate sends the key.
+- To do after the feature branches are merged, so their new variants get them too: changes 1 to 5 and 12.
+
 ## Per crate
 
 ### shruti-core

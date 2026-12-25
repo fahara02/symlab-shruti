@@ -2,7 +2,12 @@
 //! release: this file pins one message of every kind in `tests/golden/protocol.hex`, one line per
 //! message, `name hex`. A change that moves a byte fails here; if it is on purpose, bump
 //! `PROTOCOL_VERSION`, run with `SHRUTI_BLESS=1` and say so in CHANGELOG.md.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines
+)]
 #![allow(clippy::indexing_slicing, missing_docs, unused_results)]
 
 use std::fmt::Write as _;

@@ -70,6 +70,7 @@ pub trait Journal: Send {
 
 /// What went wrong with a journal. No path and no content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum JournalError {
     /// Reading or writing failed.
     Io(std::io::ErrorKind),

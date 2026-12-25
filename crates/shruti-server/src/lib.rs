@@ -36,6 +36,7 @@
 #![forbid(unsafe_code)]
 
 mod clock;
+#[cfg(feature = "contract")]
 pub mod contract;
 mod hub;
 mod id;

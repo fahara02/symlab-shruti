@@ -29,14 +29,14 @@ belongs there.";
 
 /// The question for one placement.
 #[derive(Clone, PartialEq)]
-pub struct Question {
+pub struct ModelQuestion {
     system: String,
     user: String,
     schema: Json,
     words: usize,
 }
 
-impl Question {
+impl ModelQuestion {
     /// The standing instructions, for the provider's system prompt.
     #[must_use]
     pub fn system(&self) -> &str {
@@ -64,10 +64,10 @@ impl Question {
     }
 }
 
-impl std::fmt::Debug for Question {
+impl std::fmt::Debug for ModelQuestion {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("Question")
+            .debug_struct("ModelQuestion")
             .field("words", &self.words)
             .finish_non_exhaustive()
     }
@@ -79,7 +79,7 @@ pub(crate) fn question(
     dictation: &Dictation,
     description: &Description,
     wish: &PlaceWish,
-) -> Option<(Question, Vec<Word>)> {
+) -> Option<(ModelQuestion, Vec<Word>)> {
     let board = dictation.board();
     let words = free_words(board);
     if words.is_empty() {
@@ -95,7 +95,7 @@ pub(crate) fn question(
         );
     }
     user.push_str(&words_text(board, &words));
-    let question = Question {
+    let question = ModelQuestion {
         system: SYSTEM.to_owned(),
         user,
         schema: schema(description),

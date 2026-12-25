@@ -102,13 +102,7 @@ fn start_with(
 }
 
 fn request(sound: &[i16], rate: u32) -> Request<'_> {
-    Request {
-        sound,
-        sample_rate: SampleRate(rate),
-        language: "en",
-        words: &[],
-        budget: DurationMs(60_000),
-    }
+    Request::new(sound, SampleRate(rate), "en", DurationMs(60_000))
 }
 
 /// Decodes a clip a few times; milliseconds of decoding per second of sound.

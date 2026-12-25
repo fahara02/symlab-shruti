@@ -13,8 +13,8 @@ readme = "README.md"
 publish = true
 
 [features]
-anthropic = ["dep:ureq", "dep:rustls"]
-openai = ["dep:ureq", "dep:rustls"]
+anthropic = ["dep:ureq", "dep:rustls", "shruti-hear/http"]
+openai = ["dep:ureq", "dep:rustls", "shruti-hear/http"]
 
 [dependencies]
 shruti-core = { path = "../shruti-core", version = "0.1.0" }
@@ -26,3 +26,7 @@ rustls = { version = "=0.23.49", default-features = false, features = ["ring", "
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The contract suite and scripted recognisers, for the tests.
+shruti-hear = { path = "../shruti-hear", features = ["contract"] }

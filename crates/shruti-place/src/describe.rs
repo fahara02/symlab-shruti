@@ -30,6 +30,7 @@ pub struct DescriptionDraft {
 
 /// What can be wrong with a description.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DescriptionProblem {
     /// A field the layout does not have, or a group itself, by its position.
     UnknownField {

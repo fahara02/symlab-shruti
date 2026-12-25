@@ -28,7 +28,7 @@ ai-placers = ["dep:shruti-place-ai"]
 shruti-core = { path = "../shruti-core", version = "0.1.0" }
 shruti-json = { path = "../shruti-json", version = "0.1.0" }
 shruti-server = { path = "../shruti-server", version = "0.1.0", features = ["file-journal"] }
-shruti-hear = { path = "../shruti-hear", version = "0.1.0", features = ["http"] }
+shruti-hear = { path = "../shruti-hear", version = "0.1.0", features = ["http", "contract"] }
 shruti-native = { path = "../shruti-native", version = "0.1.0" }
 shruti-place = { path = "../shruti-place", version = "0.1.0" }
 shruti-place-ai = { path = "../shruti-place-ai", version = "0.1.0", features = ["anthropic", "openai"], optional = true }
@@ -80,7 +80,7 @@ prost-build = "=0.14.6"
 protoc-bin-vendored = "=3.3.0"
 
 [dev-dependencies]
-shruti-server = { path = "../shruti-server", features = ["file-journal"] }
+shruti-server = { path = "../shruti-server", features = ["file-journal", "contract"] }
 # Clients for the tests: gRPC channels (h2c and TLS), WebSocket, plain HTTP/1.1 and HTTP/2.
 tonic = { version = "=0.14.11", default-features = false, features = ["codegen", "router", "transport", "tls-ring"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }

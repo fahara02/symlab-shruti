@@ -50,4 +50,4 @@ pub use http::settings::{
     MAX_TOKENS_MAX, ModelSettings, Secret, SetupError,
 };
 pub use placer::{AI_BUDGET_DEFAULT_MS, AiPlacer, Model, Report};
-pub use question::{Question, SCHEMA_NAME};
+pub use question::{ModelQuestion, SCHEMA_NAME};

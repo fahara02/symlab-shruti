@@ -30,6 +30,7 @@ const ADDRESS_CHARS_MAX: usize = 2_048;
 
 /// Why a setting was not taken. The names say which setting, never its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SetupError {
     /// The address is not `http://` or `https://` with a host, or holds a user name, a query,
     /// a fragment, a space or a control character.
@@ -41,8 +42,6 @@ pub enum SetupError {
     BadPath,
     /// The model name is empty, too long, or holds a control character.
     BadModel,
-    /// The key is empty, too long, or holds a character a header cannot carry.
-    BadKey,
     /// A header name is not a plain token.
     BadHeader,
     /// A time or a size is 0, or above its most: the time to connect, the bytes of an answer
@@ -59,7 +58,6 @@ impl SetupError {
             SetupError::PlainHttp => "plain http to another computer",
             SetupError::BadPath => "bad path",
             SetupError::BadModel => "bad model name",
-            SetupError::BadKey => "bad key",
             SetupError::BadHeader => "bad header",
             SetupError::BadLimit => "time or size out of range",
         }
@@ -74,37 +72,9 @@ impl fmt::Display for SetupError {
 
 impl std::error::Error for SetupError {}
 
-/// A secret sent in a header: an API key or a private header's value. Its `Debug` shows that it
-/// is set, never what it is, and it has no `Display`.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret(String);
-
-impl Secret {
-    /// A secret the host read from wherever it keeps them.
-    ///
-    /// # Errors
-    ///
-    /// [`SetupError::BadKey`] when it is empty, too long or holds a character a header cannot
-    /// carry.
-    pub fn new(value: String) -> Result<Secret, SetupError> {
-        if is_header_value(&value) {
-            Ok(Secret(value))
-        } else {
-            Err(SetupError::BadKey)
-        }
-    }
-
-    /// The secret itself, for the header that carries it.
-    pub(crate) fn reveal(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Secret(redacted)")
-    }
-}
+/// A secret sent in a header: the same type as `shruti_hear::Secret`, so a host keeps one kind of
+/// key for its recognisers and its placers.
+pub use shruti_hear::Secret;
 
 /// Everything a provider's model needs to be reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -321,15 +291,6 @@ fn is_plain_text(text: &str) -> bool {
     !text.is_empty() && text.len() <= VALUE_CHARS_MAX && !text.chars().any(char::is_control)
 }
 
-/// Text a header value can carry: visible ASCII and spaces, not empty, of a sane length.
-fn is_header_value(text: &str) -> bool {
-    !text.is_empty()
-        && text.len() <= VALUE_CHARS_MAX
-        && text
-            .bytes()
-            .all(|byte| byte == b' ' || byte.is_ascii_graphic())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,6 +396,9 @@ mod tests {
         let shown = format!("{settings:?}");
         assert!(!shown.contains("very-secret"));
         assert!(shown.contains("redacted"));
-        assert_eq!(Secret::new("a\nb".to_owned()), Err(SetupError::BadKey));
+        assert_eq!(
+            Secret::new("a\nb".to_owned()),
+            Err(shruti_hear::HttpSetupError::BadKey)
+        );
     }
 }

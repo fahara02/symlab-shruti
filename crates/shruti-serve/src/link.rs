@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 
 /// Why no link was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ConnectError {
     /// The hub refused the hello; nothing changed.
     Refused(Refusal),

@@ -6,7 +6,7 @@ use std::time::Instant;
 use shruti_core::WishFailed;
 use shruti_hear::{Place, RulePlace};
 use shruti_place::RulePlacer;
-use shruti_place_ai::{AiFailure, AiPlacer, Fallback, Model, Question};
+use shruti_place_ai::{AiFailure, AiPlacer, Fallback, Model, ModelQuestion};
 
 use crate::dictation::{LEFT, certainty_in, description, heard, pairs, propose, texts_by_field};
 use shruti_core::Certainty;
@@ -28,7 +28,7 @@ impl Scripted {
 }
 
 impl Model for Scripted {
-    fn ask(&mut self, question: &Question, _deadline: Instant) -> Result<String, AiFailure> {
+    fn ask(&mut self, question: &ModelQuestion, _deadline: Instant) -> Result<String, AiFailure> {
         self.asked.lock().unwrap().push(question.user().to_owned());
         let mut answers = self.answers.lock().unwrap();
         if answers.is_empty() {

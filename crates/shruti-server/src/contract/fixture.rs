@@ -99,12 +99,7 @@ impl Worlds for ScriptedWorlds {
         let recogniser = ScriptedRecogniser::new(vec![Scripted::text(HEARD)]);
         let mut recognisers: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
         let _none = recognisers.insert("local".to_owned(), Box::new(recogniser));
-        World {
-            recognisers,
-            live: None,
-            place: None,
-            clock: Box::new(FakeClock::default()),
-        }
+        World::new(recognisers, Box::new(FakeClock::default()))
     }
 }
 

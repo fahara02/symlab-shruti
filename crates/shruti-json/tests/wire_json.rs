@@ -13,6 +13,12 @@
 //! files, and the diff shows what hosts will see; a removed key or renamed tag breaks them.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    clippy::too_many_arguments,
+    clippy::field_reassign_with_default
+)]
+#![allow(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -1,5 +1,6 @@
 //! The contract suite passes a recogniser that keeps the contract and names the clauses broken by
 //! one that does not.
+#![cfg(feature = "contract")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

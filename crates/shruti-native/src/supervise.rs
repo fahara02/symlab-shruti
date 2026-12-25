@@ -17,6 +17,7 @@ use crate::wire::WireError;
 
 /// What the supervisor counted, for measurement. No sound and no text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WorkerCounts {
     /// Workers started, the first included.
     pub starts: u32,
@@ -258,6 +259,8 @@ impl NativeRecogniser {
             | HearFailure::Crashed
             | HearFailure::Broken
             | HearFailure::Error => self.counts.crashes = self.counts.crashes.saturating_add(1),
+            // A failure added after this crate was written counts as a crash.
+            _ => self.counts.crashes = self.counts.crashes.saturating_add(1),
         }
         self.replace();
         failure

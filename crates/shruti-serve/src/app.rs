@@ -26,6 +26,7 @@ use crate::{router, ticker};
 
 /// Why the server did not start. No path, no secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StartError {
     /// The journal's folder could not be opened.
     Journal,

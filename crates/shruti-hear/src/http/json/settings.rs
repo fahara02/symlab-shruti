@@ -19,6 +19,7 @@ const FILE_NAME_DEFAULT: &str = "audio.wav";
 
 /// How the sound is sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Body {
     /// The WAV file is the whole body, `Content-Type: audio/wav`; every field goes in the query.
     RawWav,
@@ -44,6 +45,7 @@ impl Body {
 
 /// Where a value goes in the request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Sent {
     /// A query parameter of the address.
     Query,

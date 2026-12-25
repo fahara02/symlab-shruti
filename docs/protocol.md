@@ -4,7 +4,7 @@ A Shruti hub (`crates/shruti-server`) runs dictations for clients that attach wi
 the same messages: gRPC uses `proto/shruti/v1/shruti.proto` (package `shruti.v1`); WebSocket, server-sent events and
 plain HTTP use the JSON form on this page. The Rust values are `ClientMessage`, `Hello` and `ServerMessage` in
 `crates/shruti-server/src/message.rs`; a transport is a thin adapter around a `Session`, and every transport runs the
-contract suite `shruti_server::contract`, so none behaves differently.
+contract suite `shruti_server::contract` (feature `contract`), so none behaves differently.
 
 Not certified, not a medical device, no claim of compliance with any standard.
 

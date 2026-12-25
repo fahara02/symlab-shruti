@@ -44,6 +44,7 @@ const ADDRESS_CHARS_MAX: usize = 2_048;
 
 /// Why a setting was not taken. The names say which setting, never its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HttpSetupError {
     /// The base address is not `http://` or `https://` with a host, or holds a user name,
     /// a query, a fragment, a space or a control character.
@@ -120,8 +121,9 @@ impl Secret {
         }
     }
 
-    /// The secret itself, for the header that carries it.
-    pub(crate) fn reveal(&self) -> &str {
+    /// The secret itself, for the header that carries it: a recogniser's or a placer's.
+    #[must_use]
+    pub fn reveal(&self) -> &str {
         &self.0
     }
 }
