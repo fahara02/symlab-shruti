@@ -15,6 +15,7 @@ use crate::dictation::voice::{VoiceAction, one_word, run_span};
 use crate::model::defaults::CORRECTION_REACH_PHRASES;
 use crate::model::event::EventKind;
 use crate::model::form::VoiceCommand;
+use crate::model::item::Owner;
 use crate::model::language::Language;
 use crate::model::outcome::{Answer, Refused};
 use crate::model::pattern::Matched;
@@ -176,9 +177,8 @@ impl Stepper<'_> {
             [one] => *one,
             _ => return Some(Err(NotCarriedOut::SeveralTargets)),
         };
-        let (persons, asked) = board.reserved_words();
-        if persons.contains(&target) || asked.contains(&target) {
-            return None;
+        if let Some(reason) = self.held(one_word(target)?) {
+            return Some(Err(reason));
         }
         if compared(board, target, said.language) == Some(said.language.compared_form(word)) {
             return Some(Err(NotCarriedOut::AlreadyThatValue));
@@ -254,6 +254,9 @@ impl Stepper<'_> {
             match self.occurrences(&keys, wanted, language).as_slice() {
                 [] => {}
                 [target] => {
+                    if let Some(reason) = self.held(*target) {
+                        return Some(Err(reason));
+                    }
                     let (command, target) = (VoiceCommand::Change, *target);
                     return Some(Ok(VoiceAction::Correct {
                         command,
@@ -268,10 +271,9 @@ impl Stepper<'_> {
     }
 
     /// Every run of words, in reading order, that reads `wanted`: in one source, one word after
-    /// the other, none held by the person or a question.
+    /// the other, whoever holds them.
     fn occurrences(&self, keys: &[WordKey], wanted: &[String], language: &Language) -> Vec<Span> {
         let board = &self.durable.board;
-        let (persons, asked) = board.reserved_words();
         let length = wanted.len();
         let starts = (0..=keys.len().saturating_sub(length)).filter(|_| length > 0);
         let runs = starts.filter_map(|start| {
@@ -280,12 +282,44 @@ impl Stepper<'_> {
                 .iter()
                 .map(|key| compared(board, *key, language))
                 .eq(wanted.iter().cloned().map(Some));
-            let free = run
-                .iter()
-                .all(|key| !persons.contains(key) && !asked.contains(key));
-            (reads && free).then(|| run_span(run)).flatten()
+            reads.then(|| run_span(run)).flatten()
         });
         runs.collect()
+    }
+
+    /// Why words a change means are not the engine's to change: an item the person edited holds
+    /// one, the person typed them, or a question waits on one; `None` when they are free.
+    fn held(&self, span: Span) -> Option<NotCarriedOut> {
+        let board = &self.durable.board;
+        let overlaps = |source: Source, words: WordRange| {
+            source == span.source && words.start < span.words.end && words.end > span.words.start
+        };
+        let persons = board
+            .items
+            .iter()
+            .filter(|item| item.owner == Owner::Person);
+        let mut holding = persons.filter(|item| {
+            let spans = item.spans.iter();
+            spans
+                .into_iter()
+                .any(|held| overlaps(held.source, held.words))
+        });
+        if let Some(item) = holding.next() {
+            let item = Some(item.id);
+            return Some(NotCarriedOut::BelongsToPerson { item });
+        }
+        if board
+            .sources
+            .get(span.source)
+            .is_some_and(|text| text.persons)
+        {
+            return Some(NotCarriedOut::BelongsToPerson { item: None });
+        }
+        let mut asked = board.questions.values();
+        let question =
+            asked.find(|question| overlaps(Source::Part(question.part), question.words))?;
+        let question = question.id;
+        Some(NotCarriedOut::WaitsOnQuestion { question })
     }
 
     /// The text of a part not heard, come later. A spoken change waiting on the part is carried

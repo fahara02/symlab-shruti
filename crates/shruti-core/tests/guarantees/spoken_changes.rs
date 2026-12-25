@@ -654,3 +654,114 @@ fn a_change_carried_out_on_late_text_is_marked_too() {
     assert_eq!(readings[0].was.as_str(), BANGLA.left);
     still_whole(&dictation);
 }
+
+/// Part 0 placed and its item edited by the person; returns the item's id.
+fn edited_part_0(dictation: &mut Dictation, words: Words) -> ItemId {
+    let step = say(dictation, 0, words.left_window);
+    place(dictation, &step);
+    let item = dictation.board().items.iter().next().unwrap().id;
+    let edited = dictation.step(TimeMs(9_100), &Command::Edited { items: vec![item] });
+    place(dictation, &edited);
+    item
+}
+
+// covers: REQ-FIX-001, REQ-FIX-007
+#[test]
+fn a_change_of_a_persons_item_belongs_to_the_person_and_only_it_is_refused() {
+    for words in [ENGLISH, BANGLA] {
+        for said in [words.no_right, words.change] {
+            let mut dictation = dictation(words);
+            let item = edited_part_0(&mut dictation, words);
+            let step = say(&mut dictation, 1, said);
+            let reason = reason_of(&dictation, &step, said);
+            assert_eq!(
+                reason,
+                NotCarriedOut::BelongsToPerson { item: Some(item) },
+                "{said}"
+            );
+            assert_eq!(
+                dictation.board().items.get(item).unwrap().text.as_str(),
+                words.left_window,
+                "{said}: the person's item is untouched"
+            );
+            let placed = place(&mut dictation, &step);
+            assert!(
+                matches!(placed.answer, Answer::Taken),
+                "{said}: everything else is accepted"
+            );
+            let texts: Vec<&str> = dictation
+                .board()
+                .items
+                .iter()
+                .map(|item| item.text.as_str())
+                .collect();
+            assert_eq!(texts, vec![words.left_window, said], "{said}");
+            still_whole(&dictation);
+        }
+    }
+}
+
+// covers: REQ-FIX-007
+#[test]
+fn a_change_never_skips_a_persons_words_for_older_ones() {
+    let mut dictation = dictation(ENGLISH);
+    let step = say(&mut dictation, 0, "Left frame.");
+    place(&mut dictation, &step);
+    let step = say(&mut dictation, 1, ENGLISH.left_window);
+    place(&mut dictation, &step);
+    let held = dictation
+        .board()
+        .items
+        .iter()
+        .find(|item| item.spans[0].source == Source::Part(PartNo(1)))
+        .unwrap()
+        .id;
+    dictation.step(TimeMs(9_100), &Command::Edited { items: vec![held] });
+    let step = say(&mut dictation, 2, ENGLISH.change);
+    let reason = reason_of(&dictation, &step, ENGLISH.change);
+    assert_eq!(reason, NotCarriedOut::BelongsToPerson { item: Some(held) });
+}
+
+// covers: REQ-FIX-007
+#[test]
+fn a_change_of_words_a_question_waits_on_says_so() {
+    let (mut dictation, _) = start_with(|draft| {
+        with_commands(draft);
+        draft.second_hearing = true;
+    });
+    let steps = speak(&mut dictation, 0, 0, 0, SECOND);
+    let wishes = hear_wishes(&steps);
+    heard(&mut dictation, 1, wishes[0].id, "the left door");
+    heard(&mut dictation, 2, wishes[1].id, "the right door");
+    let question = *dictation.board().questions.keys().next().unwrap();
+    let steps = speak(&mut dictation, 10, 1, 100_000, SECOND);
+    let wishes = hear_wishes(&steps);
+    heard(&mut dictation, 11, wishes[0].id, "no right");
+    let step = heard(&mut dictation, 12, wishes[1].id, "no right");
+    let reason = reason_of(&dictation, &step, "no right");
+    assert_eq!(reason, NotCarriedOut::WaitsOnQuestion { question });
+}
+
+// covers: REQ-FIX-007
+#[test]
+fn a_change_of_text_the_person_typed_belongs_to_the_person() {
+    let (mut dictation, _) = start_with(|draft| {
+        with_commands(draft);
+        draft.second_hearing = true;
+    });
+    let steps = speak(&mut dictation, 0, 0, 0, SECOND);
+    let wishes = hear_wishes(&steps);
+    heard(&mut dictation, 1, wishes[0].id, "the left door");
+    heard(&mut dictation, 2, wishes[1].id, "the right door");
+    let question = *dictation.board().questions.keys().next().unwrap();
+    let reply = Reply::Typed(Spoken::new("left".to_owned()));
+    let answered = dictation.step(TimeMs(3), &Command::Answer { question, reply });
+    assert!(matches!(answered.answer, Answer::Taken));
+    let steps = speak(&mut dictation, 10, 1, 100_000, SECOND);
+    let wishes = hear_wishes(&steps);
+    heard(&mut dictation, 11, wishes[0].id, "no right");
+    let step = heard(&mut dictation, 12, wishes[1].id, "no right");
+    assert!(dictation.fault().is_none(), "the dictation keeps working");
+    let reason = reason_of(&dictation, &step, "no right");
+    assert_eq!(reason, NotCarriedOut::BelongsToPerson { item: None });
+}

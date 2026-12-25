@@ -859,6 +859,12 @@ and `Board::changed_readings()` gives both readings, `ChangedReading { now: "rig
 shows "Crack in the right window." with "right (was left)". The person confirms as with any item to confirm (an
 `Edited` makes it theirs). A change of other words ("change window to door") needs no mark.
 
+**The person's words.** A change that means words of an item the person edited ("Crack in the left window." placed,
+edited, then "No, right.") comes back as `BelongsToPerson { item: Some(id) }`; text the person typed in answer to a
+question gives `item: None`; words a question waits on give `WaitsOnQuestion`. Only that change is refused: its words
+stay, and the next placement is taken as usual. A placement is still taken or refused as a whole (guarantee 4): a
+placer that claims a word of an edited item has its whole placement refused (`PersonsWords`), as in 0.1.0.
+
 **Decisive words hidden in longer words.** A recogniser may write a side or a negation inside a longer word; a change
 near one could mean a part of it. List such words per language in `hidden_decisive` (JSON `hiddenDecisive`, default
 none). The lists tested in `spoken_changes.rs`:
