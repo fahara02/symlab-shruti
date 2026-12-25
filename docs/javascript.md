@@ -16,6 +16,7 @@ const step3 = dictation.sound(nowMs, part, partStart, offset, pcm); // fast path
 const sound = dictation.wishSound(wish.id);                      // Int16Array | undefined
 const board = dictation.board();                                 // items, questions, reading, focus
 const events = dictation.events(afterSeq);                       // numbered events after afterSeq
+const answer = dictation.placeByRules(placeWish, fields);        // the rule placer's answer
 dictation.free();
 ```
 
@@ -32,7 +33,8 @@ dictation.free();
 9. [Events](#events)
 10. [The board](#the-board)
 11. [A whole dictation](#a-whole-dictation)
-12. [Building and testing](#building-and-testing)
+12. [Placing by rules](#placing-by-rules)
+13. [Building and testing](#building-and-testing)
 
 ## Loading
 
@@ -73,6 +75,7 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
+| `dictation.placeByRules(wish, description)` | `RulePlacedAnswer` | Answers a `place` wish by the rules of `shruti-place`, from this dictation's board: the same answer as the crate's (see [Placing by rules](#placing-by-rules)). Changes nothing; send the answer in a `result` command. |
 | `dictation.readiness()` | `Readiness` | What still stands between the dictation and its signature (see [Ready to sign](#ready-to-sign)). Changes nothing. |
 | `dictation.history()` | `HistoryEntry[]` | The events read as a history a person can follow (see [History](#history)). |
 | `dictation.free()` | | Gives the memory back. A later call throws; a second `free()` does nothing. |
@@ -381,6 +384,31 @@ dictation.free();
 
 The tests in `npm/shruti/test` run this dictation, the problems of settings, and the same run twice for the same
 JSON.
+
+## Placing by rules
+
+`dictation.placeByRules(wish, description)` answers a `place` wish with the rules of `shruti_place::RulePlacer`, run
+on this dictation's own board inside the WebAssembly module: for the same dictation and the same fields it returns
+the same answer as the crate, byte for byte (`crates/shruti-wasm/tests/rule_placer.rs` runs both). The rules, in
+order: a cursor set to "only here" takes every word; a sentence that is nothing but a field's title or other name is
+an `instruction` and makes that field the current one, whose field takes the sentences after it; otherwise a sentence
+goes to the field whose terms it holds most often (a tie to the field first on the page), else to the cursor's field
+to confirm, else "not placed". A field in a group takes the cursor's row (at least 1). The person's words are never
+placed; an engine's item that starts with the same word in the same place keeps its id.
+
+`wish` is the `place` wish as a step gave it (or its JSON text). `description` lists the fields in page order:
+
+```js
+{ fields: [{ id: "windows", title: "Windows", otherNames: ["the glass"], terms: ["glass", "frame"] }] }
+```
+
+`title`, `otherNames` and `terms` may be left out. Headings and terms are matched word for word in normal form
+(case and closing punctuation do not count). The answer is `{ kind: "placed", items, forms }`, each item
+`{ keep, place, certainty, spans }`; `place` may be `{ kind: "instruction" }` for a spoken heading. It throws an
+`Error` for a wish that is not a `place` wish, bad JSON or an unknown key (naming its path), and for a description
+that does not fit the layout, naming every fault at once: `description: not valid: fields[0]: not a field of the
+layout that takes words; fields[2]: the field is described twice`. A group's own id takes no words; describe its
+fields.
 
 ## Building and testing
 

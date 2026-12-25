@@ -591,6 +591,48 @@ export type HistoryEntry = { seq: number; at: number } & (
 );
 
 // ---------------------------------------------------------------------------------------------
+// Placing by rules (output and input)
+
+/** One field as the rule placer reads it, in the order the fields stand on the page. */
+export interface PlaceField {
+  /** A field of the layout that takes words (not a group itself). */
+  id: string;
+  /** The heading as written; said alone, it makes this field the current one. Default: none. */
+  title?: string | null;
+  /** Other names the heading is said by, in any language. */
+  otherNames?: string[] | null;
+  /** Words and phrases that point to this field. */
+  terms?: string[] | null;
+}
+
+/** The fields the rule placer may use. Unknown keys are refused. */
+export interface PlaceDescription {
+  fields?: PlaceField[] | null;
+}
+
+/** A description given as an object or already as JSON text. */
+export type PlaceDescriptionInput = PlaceDescription | string;
+
+/** Where the rule placer puts words; a spoken heading is an `instruction`. */
+export type RulePlace = Place | { kind: "instruction" };
+
+/** An item the rule placer proposes: spans, never text. */
+export interface RulePlacedItem {
+  /** The engine's item kept under this id, or null for a new one. */
+  keep: number | null;
+  place: RulePlace;
+  certainty: Certainty;
+  spans: Span[];
+}
+
+/** The rule placer's answer to a `place` wish, for a `result` command. */
+export interface RulePlacedAnswer {
+  kind: "placed";
+  items: RulePlacedItem[];
+  forms: ProposedForm[];
+}
+
+// ---------------------------------------------------------------------------------------------
 // Functions and the class
 
 /** Settings given as an object, or as JSON text. */
@@ -640,6 +682,14 @@ export class Dictation {
 
   /** The events numbered after `afterSeq`; 0 or left out: all of them. */
   events(afterSeq?: Whole): Event[];
+
+  /**
+   * Answers a `place` wish by the rules of the `shruti-place` crate, from this dictation's
+   * board and the fields' description: the same answer as the crate's.
+   * @throws Error for a wish that is not a `place` wish, or a description that is not one or
+   * does not fit the layout (every fault named).
+   */
+  placeByRules(wish: PlaceWish | string, description: PlaceDescriptionInput): RulePlacedAnswer;
 
   /** What still stands between the dictation and its signature. Changes nothing. */
   readiness(): Readiness;

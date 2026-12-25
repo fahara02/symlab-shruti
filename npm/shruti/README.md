@@ -37,6 +37,49 @@ for (const wish of step.wishes) {
 dictation.free();
 ```
 
+## Placing by rules
+
+A `place` wish can be answered by the rules of the
+[`shruti-place`](https://crates.io/crates/shruti-place) crate, with the same result as the crate: a sentence that is
+nothing but a field's title (or another name of it) is an instruction and makes that field the current one; otherwise
+a sentence goes to the field whose terms it holds most, else to the cursor's field to confirm, else "not placed".
+
+```js
+import { Dictation } from "@fhr-den/symlab-shruti";
+
+const settings = {
+  language: "en",
+  languages: [{ code: "en", scripts: ["latin"] }],
+  recognisers: [{ name: "local" }],
+  layout: { fields: [{ id: "windows" }, { id: "pumps" }] },
+  liveWords: false,
+};
+// The fields in page order: their titles, other names and terms.
+const fields = {
+  fields: [
+    { id: "windows", title: "Windows", terms: ["glass", "frame"] },
+    { id: "pumps", title: "Pumps", otherNames: ["the pumps"], terms: ["flow", "valve"] },
+  ],
+};
+
+const { dictation } = Dictation.start(settings, 0);
+dictation.sound(1000, 0, 0, 0, new Int16Array(16000).fill(1));
+const cut = dictation.step(1000, { kind: "cut", part: 0, partStart: 0, length: 16000 });
+const hear = cut.wishes.find((wish) => wish.kind === "hear");
+const text = "Windows. two are cracked. Pumps: the flow is low.";
+const heard = dictation.step(1300, { kind: "result", wish: hear.id, answer: { kind: "heard", text } });
+
+const place = heard.wishes.find((wish) => wish.kind === "place");
+const answer = dictation.placeByRules(place, fields);
+dictation.step(1600, { kind: "result", wish: place.id, answer });
+console.log(dictation.board().items.map((item) => `${item.place.field ?? item.place.kind}: ${item.text}`));
+// [ "instruction: Windows.", "windows: two are cracked.", "instruction: Pumps:", "pumps: the flow is low." ]
+dictation.free();
+```
+
+A field id the layout does not have, a group's own id, a field described twice or a title or term of more than six
+words throws an `Error` that names each one.
+
 | Call | Returns |
 |---|---|
 | `checkSettings(settings)` | the problems of a settings draft, `[]` when valid |
@@ -46,6 +89,7 @@ dictation.free();
 | `dictation.wishSound(id)` | the sound of an awaited `hear` or `readLive` wish |
 | `dictation.board()` | items, open questions, every live word in spoken order, the focus |
 | `dictation.events(afterSeq)` | the numbered events after `afterSeq` |
+| `dictation.placeByRules(wish, fields)` | the rule placer's `placed` answer to a `place` wish |
 | `dictation.free()` | gives the memory back |
 
 Bad JSON throws an `Error` that names the path (`command.answer.confidence: expected a whole number from 0 to
