@@ -718,6 +718,13 @@ export class Dictation {
    */
   checkField(field: FieldDraft | string): SettingsProblem[];
 
+  /**
+   * What goes between words a person typed and words said after them, by the joining rule of
+   * the language `code` (the dictation's language when left out). Changes nothing.
+   * @throws Error when `code` is not a language of these settings.
+   */
+  afterTyped(typed: string, said: string, code?: string): AfterTyped;
+
   /** Items, open questions, the reading in spoken order, and the focus. */
   board(): Board;
 
@@ -740,4 +747,30 @@ export class Dictation {
 
   /** Gives the dictation's memory back; any later call throws. */
   free(): void;
+}
+
+/** One sentence or two, and why. */
+export type Join = "one" | "two" | "unsure";
+
+/** Why the joining rule decided as it did. */
+export type JoinReason =
+  | "leftCannotEnd"
+  | "rightGivesHead"
+  | "rightCannotBegin"
+  | "leftIsAnswer"
+  | "command"
+  | "rightBegins"
+  | "pauseAgainstText"
+  | "openObject"
+  | "openGenitive";
+
+/**
+ * What goes between typed words and said words: `between` is a space (one sentence) or the
+ * language's stop and a space (two); `null` means the said words go in an item of their own,
+ * shown to confirm when `join` is `"unsure"`.
+ */
+export interface AfterTyped {
+  join: Join;
+  reason: JoinReason;
+  between: string | null;
 }

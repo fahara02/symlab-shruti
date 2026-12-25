@@ -39,6 +39,7 @@
           <li><a href="#ready-to-sign">Ready to sign</a></li>
           <li><a href="#history">History</a></li>
           <li><a href="#a-whole-dictation">A whole dictation</a></li>
+          <li><a href="#typed-words-then-said-words">Typed words, then said words</a></li>
           <li><a href="#placing-by-rules">Placing by rules</a></li>
           <li><a href="#native-addon-for-nodejs">Native addon for Node.js</a></li>
           <li><a href="#building-and-testing">Building and testing</a></li>
@@ -415,6 +416,18 @@ const stopped = dictation.step(1700, { kind: &quot;stop&quot;, nextPart: 1 });
 dictation.free();</code></pre>
 <p>The tests in <code>npm/shruti/test</code> run this dictation, the problems of settings, and the same run twice for the same
 JSON.</p>
+<h2 id="typed-words-then-said-words"><a class="anchor" href="#typed-words-then-said-words">Typed words, then said words</a></h2>
+<p>The engine does not see what a person types. When the person types into an item and then speaks, ask
+<code>dictation.afterTyped(typed, said, code?)</code> what goes between them, by the language's joining rule (the
+guide's &quot;One sentence or two&quot;):</p>
+<pre><code class="language-js">dictation.afterTyped(&quot;There is no&quot;, &quot;broken glass in the hall.&quot;);
+// { join: &quot;one&quot;, reason: &quot;leftCannotEnd&quot;, between: &quot; &quot; }
+dictation.afterTyped(&quot;No broken glass&quot;, &quot;Small crack in the left window.&quot;);
+// { join: &quot;two&quot;, reason: &quot;rightBegins&quot;, between: &quot;. &quot; }</code></pre>
+<p>Write <code>between</code> between the typed and the said words. <code>between: null</code> means: put the said words in an
+item of their own, shown &quot;to confirm&quot; when <code>join</code> is <code>&quot;unsure&quot;</code>; never join them silently. <code>code</code>
+picks the language (the dictation's language when left out); the grammar shipped for <code>en</code>, <code>bn</code> and
+<code>es</code> is used unless the settings give one.</p>
 <h2 id="placing-by-rules"><a class="anchor" href="#placing-by-rules">Placing by rules</a></h2>
 <p><code>dictation.placeByRules(wish, description)</code> answers a <code>place</code> wish with the rules of <code>shruti_place::RulePlacer</code>, run
 on this dictation's own board inside the WebAssembly module: for the same dictation and the same fields it returns

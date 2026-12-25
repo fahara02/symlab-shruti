@@ -8,6 +8,8 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- `dictation.afterTyped(typed, said, code?)` in both npm packages (and `Engine::after_typed` in shruti-engine-json): what goes between words a person typed and words said after them, by the language's joining rule.
+
 - `@fhr-den/symlab-shruti-node`: the dictation as a native Node.js addon (napi-rs, crate `shruti-node`), for Node,
   Bun, Deno and Electron without WebAssembly. The same API and `index.d.ts` as `@fhr-den/symlab-shruti`, so
   switching is one import, and the same JSON for the same commands, byte for byte (a parity test compares every

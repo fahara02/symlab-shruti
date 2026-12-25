@@ -400,6 +400,24 @@ dictation.free();
 The tests in `npm/shruti/test` run this dictation, the problems of settings, and the same run twice for the same
 JSON.
 
+## Typed words, then said words
+
+The engine does not see what a person types. When the person types into an item and then speaks, ask
+`dictation.afterTyped(typed, said, code?)` what goes between them, by the language's joining rule (the
+guide's "One sentence or two"):
+
+```js
+dictation.afterTyped("There is no", "broken glass in the hall.");
+// { join: "one", reason: "leftCannotEnd", between: " " }
+dictation.afterTyped("No broken glass", "Small crack in the left window.");
+// { join: "two", reason: "rightBegins", between: ". " }
+```
+
+Write `between` between the typed and the said words. `between: null` means: put the said words in an
+item of their own, shown "to confirm" when `join` is `"unsure"`; never join them silently. `code`
+picks the language (the dictation's language when left out); the grammar shipped for `en`, `bn` and
+`es` is used unless the settings give one.
+
 ## Placing by rules
 
 `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of `shruti_place::RulePlacer`, run

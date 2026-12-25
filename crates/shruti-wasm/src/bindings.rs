@@ -75,6 +75,14 @@ impl RawDictation {
 
     /// The problems an `addField` command would meet with this field, as a JSON array; `[]`
     /// when it would be added.
+    /// What goes between typed words and words said after them, by the language's joining
+    /// rule, as JSON text; `code` empty means the dictation's language.
+    #[wasm_bindgen(js_name = afterTyped)]
+    pub fn after_typed(&self, code: &str, typed: &str, said: &str) -> Result<String, JsError> {
+        let decision = self.engine.after_typed(code, typed, said);
+        decision.map_err(|problem| JsError::new(&problem.to_string()))
+    }
+
     #[wasm_bindgen(js_name = checkField)]
     pub fn check_field(&self, field: &str) -> Result<String, JsError> {
         let problems = self.engine.check_field(field);

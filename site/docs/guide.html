@@ -36,6 +36,7 @@
           <li><a href="#rebuild-after-a-crash">Rebuild after a crash</a></li>
           <li><a href="#show-questions-and-doubt">Show questions and doubt</a></li>
           <li><a href="#corrections-by-voice">Corrections by voice</a></li>
+          <li><a href="#one-sentence-or-two">One sentence or two</a></li>
           <li><a href="#words-per-field">Words per field</a></li>
           <li><a href="#two-languages-in-one-dictation">Two languages in one dictation</a></li>
           <li><a href="#a-third-hearing">A third hearing</a></li>
@@ -774,6 +775,57 @@ word. A correction is made of heard words, keeps the place of the word it replac
 the person's own word, a word inside an open question, no such field) stays as words, shown, never dropped. A
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like &quot;scratch that&quot;.</p>
+<h2 id="one-sentence-or-two"><a class="anchor" href="#one-sentence-or-two">One sentence or two</a></h2>
+<p>Two runs of words meet in two places: words the person typed and words said after them, and two parts the
+recogniser cut apart where the speaker paused mid-sentence. Written as one sentence when they are two, the second is
+carried into the first's field, or stands under the first's &quot;no&quot;: typed &quot;No crack&quot;, said &quot;small chip in the left
+pane&quot;, reads as a denied chip. Written as two when they are one, a sentence breaks (&quot;There is no.&quot; &quot;Crack.&quot;). Two
+written as two is never wrong in what it says, so the rule joins only where the first cannot end, or the second
+cannot begin.</p>
+<p><strong>Typed, then said.</strong> Show the said words after the person's item with what <code>language.after_typed(typed, said)</code>
+gives in <code>between</code>: a space (one sentence), the language's stop and a space (two; a stop of the rule, not a heard
+word), or <code>None</code>: put the said words in an item of their own, and show them &quot;to confirm&quot; when <code>joint.join</code> is
+<code>Join::Unsure</code>. The engine never changes the typed words (guarantee 9). <strong>Two parts.</strong> The rule placer
+(<code>shruti-place</code>) asks <code>language.joint(left, right, cased, paused)</code> where a part ends: a part that goes on is routed
+with the sentence before it, and two sentences in one field are two items, never one.</p>
+<p>The rule is one algorithm for every language, read from the language's grammar (<code>LanguageDraft::grammar</code>), never
+from words in code: the closed word classes by their <a href="https://universaldependencies.org/u/pos/">Universal Dependencies</a>
+tags, and the side heads stand on. Its decision table:</p>
+<div class="table"><table>
+<thead><tr><th>The left ends on</th><th>The right</th><th>Decision</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>anything</td><td>is a spoken command, or a yes or no and a comma (&quot;No, right&quot;)</td><td>two</td><td>a command never joins</td></tr>
+<tr><td>DET, ADP, CCONJ, SCONJ; in a head-initial language AUX or the negator; in a head-final one a word with a case ending</td><td>anything else</td><td>one</td><td>these need what follows; a stop written after one is not believed (&quot;There is no. Crack.&quot;)</td></tr>
+<tr><td>a yes or no (INTJ) after a label (<code>:</code>, <code>-</code>, <code>?</code>), or after a word that does not govern it</td><td>anything</td><td>two</td><td>an answer closes (&quot;Paid? No&quot;, &quot;Earlier repair no&quot;)</td></tr>
+<tr><td>a word that needs a head (a side said before its noun)</td><td>starts with one open-class word before a closed-class word or the end</td><td>one</td><td>that word is the head (&quot;the right lower&quot; + &quot;pane is seen&quot;)</td></tr>
+<tr><td>a word that is a determiner and a pronoun</td><td>is open-class words only</td><td>one</td><td>&quot;en la&quot; + &quot;ventana&quot;</td></tr>
+<tr><td>a one-word phrase after DET, the negator or NUM</td><td>is one open-class word</td><td>one</td><td>&quot;No visible&quot; + &quot;Crack.&quot;</td></tr>
+<tr><td>ADP, DET and one word: an object that may lack its head (head-initial)</td><td>starts with one open-class word before a closed-class word or the end</td><td>unsure (<code>OpenObject</code>); one with word times and no pause, two with a pause</td><td>&quot;on the north&quot; + &quot;Wall is wet.&quot; reads like &quot;on the floor&quot; + &quot;Window is cracked.&quot;; a new noun phrase (&quot;The wall&quot;, &quot;Small crack&quot;) is two</td></tr>
+<tr><td>a genitive and one word without a case ending (head-final)</td><td>starts with a case-marked word, or one whose ending may mark a case or a verb</td><td>unsure (<code>OpenGenitive</code>); word times decide as above</td><td>&quot;ঘরের উত্তর&quot; + &quot;কোণায় ফাটল আছে&quot;</td></tr>
+<tr><td>anything that can end</td><td>starts with ADP or CCONJ and has no clause of its own, starts with AUX (head-initial) or AUX or the negator (head-final), or is a number and units alone</td><td>one</td><td>&quot;Crack&quot; + &quot;of the left window&quot;; &quot;The crack measures&quot; + &quot;12 mm.&quot;</td></tr>
+<tr><td>anything that can end</td><td>has a small first letter, its first word can be a head, no word that opens a sentence, and no statement of its own, in a text that shows case</td><td>one</td><td>case is evidence only where the recogniser writes capitals</td></tr>
+<tr><td>anything else</td><td></td><td>two</td><td></td></tr>
+</tbody>
+</table></div>
+<p>A clause of its own is a subject and an auxiliary after it (head-initial), or a clause that ends on an auxiliary or
+the negator after a noun (head-final); a statement of its own is a clause, or a noun phrase and an adposition phrase.
+A capital in the middle of a text that shows case is a name, in no class (&quot;Type A&quot;). Word times only add doubt: where a
+join rests on weak evidence (a head, a one-word phrase, a small letter) and the speaker paused at least
+<code>JOIN_PAUSE_MS</code> (700 ms), the two are kept apart and <code>Join::Unsure</code>; without word times the words decide alone.</p>
+<p><strong>The data.</strong> <code>GrammarDraft { head, words: [(WordClass, words)], case_endings, genitive_endings, ambiguous_endings, stop }</code>. Data for English, Bangla and
+Spanish ships in the core and is used when the field is empty (<code>GrammarDraft::shipped(code)</code> to start from); any
+other language works by adding its data, never code, and a language with none never joins on its words. The lists
+are the closed classes as the UD guidelines tag them, after the English EWT, Bengali BRU and Spanish AnCora
+treebanks (CC BY-SA 4.0; word lists drawn from them may be used under that licence). Where they differ from a plain
+reading of the tags: English possessive pronouns are determiners too (they open a noun phrase); English ADP leaves
+out the verb particles that end a clause (&quot;out&quot;, &quot;up&quot;, &quot;off&quot;, &quot;down&quot;, &quot;over&quot;, &quot;away&quot;, &quot;back&quot;); Bangla copulas and the
+verbs of being are AUX; Bangla's locative and objective endings (য়, তে, কে) are case endings, and a vowel sign and র its genitive
+endings; the locative -এ written as the vowel sign ে is an ambiguous ending, because verbs end in it too: it
+never proves a case, and after an open genitive it makes the joint unsure rather than two; words that need a head
+are the sides and positions said before a noun (none in Spanish, where they follow it).</p>
+<p>Known limits: a side used as a noun at a part's end (&quot;a crack on the left&quot; + &quot;door is new&quot;) joins as a head; a word
+in a head-final language that ends like a case ending but is no closed-class word (a verb in -য়) counts as one; a
+noun phrase that is the same in shape as an answer (&quot;La puerta no&quot; + &quot;tiene grietas&quot;) is read as an answer.</p>
 <h2 id="words-per-field"><a class="anchor" href="#words-per-field">Words per field</a></h2>
 <p>A field may carry words recognisers should expect while the cursor stands in it, <code>FieldDraft.words</code>: &quot;millimetres&quot;
 for a measurement, &quot;left&quot; and &quot;right&quot; for a side. Each hearing's word list is the language's words plus the focused

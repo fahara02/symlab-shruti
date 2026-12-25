@@ -40,6 +40,7 @@
           <li><a href="#11-bounded">11 Bounded</a></li>
           <li><a href="#12-leaves-nothing-behind">12 Leaves nothing behind</a></li>
           <li><a href="#13-same-in-same-out">13 Same in, same out</a></li>
+          <li><a href="#one-sentence-or-two">One sentence or two</a></li>
           <li><a href="#fixed-when-it-compiles">Fixed when it compiles</a></li>
           <li><a href="#silence-short-words-and-provisional-answers">Silence, short words and provisional answers</a></li>
           <li><a href="#traced-to-the-sound">Traced to the sound</a></li>
@@ -179,6 +180,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-DOUBT-008</td><td>Words chosen in answer to a question keep the place of the words they replace, also for words only the second hearing had; the core reads the dictation in spoken order with them in it.</td></tr>
 <tr><td>REQ-DOUBT-009</td><td>A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole.</td></tr>
 <tr><td>REQ-DOUBT-010</td><td>An answer that is nothing but a phrase the language lists as invented over silence, or that repeats one run of words more than <code>repeats_max</code> times in a row, is refused, and the next recogniser is asked.</td></tr>
+<tr><td>REQ-DOUBT-015</td><td>Two hearings that say one quantity in other words raise no question: a spoken number against its digits (&quot;twenty five&quot;, &quot;25&quot;), a decimal spoken against its digits, a number glued to its unit against the two apart, a unit word against how the language writes it. A quantity that differs, number words that make no number (&quot;five five&quot;), and a word heard as a number (&quot;to&quot;, &quot;2&quot;) still do.</td></tr>
 <tr><td>REQ-DOUBT-013</td><td>Decimal digits of every script (Unicode Nd) count as the same digits when two hearings are compared: &quot;১২&quot; and &quot;12&quot; raise no question, &quot;১২&quot; and &quot;13&quot; do. A language's <code>digit_zero</code> writes every digit of its phrases, of the second hearing's option and of the number rule in the script of that zero; left out, digits stay as heard.</td></tr>
 <tr><td>REQ-DOUBT-014</td><td>Two hearings that differ in spelling only raise no question: a letter Unicode writes in two ways, a joiner, a number word and its value in digits, words of one group of <code>equivalents</code>. A word whose compared form is that of a decisive word, or holds a digit, is decisive itself, so a difference in it (presence or absence, a side, a number) still raises one.</td></tr>
 <tr><td>REQ-DOUBT-006</td><td>Decisive words and word lists belong to a language; a hearing wish carries its own language's list only.</td></tr>
@@ -214,6 +216,24 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-SAME-003</td><td>Rebuilding from the events gives the same durable state as the live run, at every step.</td></tr>
 <tr><td>REQ-SAME-004</td><td>Fixed seeds give fixed digests, the same on Linux and Windows.</td></tr>
 <tr><td>REQ-SAME-005</td><td>The journal's bytes decode back to the same events, strictly: a truncated, damaged or non-canonical journal is a typed error, never a panic or a different journal.</td></tr>
+</tbody>
+</table></div>
+<h2 id="one-sentence-or-two"><a class="anchor" href="#one-sentence-or-two">One sentence or two</a></h2>
+<p>Where typed words meet said words, and where a part ends without its stop, the words are one
+sentence only where the first cannot end or the second cannot begin (<code>Language::joint</code>,
+<code>Language::after_typed</code>; the guide's &quot;One sentence or two&quot;).</p>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-JOIN-001</td><td>Words said after words the person typed never join a typed sentence silently: <code>Language::after_typed</code> says one sentence only where the typed words cannot end there (a determiner, an adposition, a conjunction, in a head-initial language an auxiliary or a negator, or in a head-final one a word with a case ending); otherwise it gives the language's stop (a stop of the rule, not a heard word) to write between, or, when the language has no stop or the evidence disagrees, says to keep the said words in an item of their own.</td></tr>
+<tr><td>REQ-JOIN-002</td><td>Two parts are one sentence only where the first cannot end, or the second cannot begin: an adposition or coordinator first without a clause of its own, an auxiliary first, a number and its units alone, or a word to be the head of a side said before its noun. A capital or small first letter counts only where the text shows case.</td></tr>
+<tr><td>REQ-JOIN-003</td><td>A yes or no after a label (<code>:</code>, <code>-</code>, <code>?</code>) or after a word that does not govern it closes its sentence; a command, or a yes or no and a comma, never joins; a stop written after a word that cannot end is not believed.</td></tr>
+<tr><td>REQ-JOIN-004</td><td>A pause in the word times only adds evidence: where a join rests on weak evidence (a head, a one-word phrase, case) and the speaker paused at least <code>JOIN_PAUSE_MS</code>, the two are kept apart and marked unsure; without word times the words decide alone, and none of the ordinary cases of the tests is left unsure.</td></tr>
+<tr><td>REQ-JOIN-005</td><td>The rule names no word of any language: it reads the language's grammar, and a test checks its source for words.</td></tr>
+<tr><td>REQ-JOIN-007</td><td>The rule placer cuts sentences by this rule: a part that goes on the sentence before is routed with it, a stop written after a word that cannot end does not cut, and two sentences cut where a part ended without its stop are two items, never one, also in one field; a new sentence the rule was unsure of is shown &quot;to confirm&quot;.</td></tr>
+<tr><td>REQ-JOIN-008</td><td>A noun phrase left open at a part's end is undecidable from the words: in a head-initial language an adposition, a determiner and one word (&quot;on the north&quot;) before a next part whose first word can be its head; in a head-final one a genitive and one word without a case ending before a word that is, or by an ending the language lists as ambiguous (case or verb) may be, case-marked. Without word times the two are kept apart and marked unsure, with the reason (<code>JoinReason::OpenObject</code>, <code>OpenGenitive</code>); with word times, no pause joins them and a pause keeps them two. A next part that starts a new noun phrase (a determiner, or a modifier and a noun) is two.</td></tr>
+<tr><td>REQ-JOIN-009</td><td>The joining rule after typed words is offered to hosts through the JSON engine and both npm packages (<code>afterTyped(typed, said, code?)</code>), as <code>{ join, reason, between }</code>; a language the settings do not have is refused with an error naming it.</td></tr>
+<tr><td>REQ-JOIN-006</td><td>The grammar is a language setting (<code>LanguageDraft::grammar</code>): closed word classes by their Universal Dependencies tags, words that need a head, case endings, head direction and stop. Data is shipped for <code>en</code>, <code>bn</code> and <code>es</code>; a grammar the host gives is kept through the byte form; a language with no grammar never joins on its words.</td></tr>
 </tbody>
 </table></div>
 <h2 id="fixed-when-it-compiles"><a class="anchor" href="#fixed-when-it-compiles">Fixed when it compiles</a></h2>

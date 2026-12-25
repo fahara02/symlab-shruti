@@ -152,6 +152,19 @@ export function createApi({ RawDictation, checkSettings: rawCheckSettings }) {
     }
 
     /**
+     * What goes between words a person typed and words said after them, by the joining rule of
+     * the language `code` (the dictation's language when left out):
+     * `{ join: "one" | "two" | "unsure", reason, between }`. Write `between` between them; when
+     * it is `null`, put the said words in an item of their own (to confirm when unsure).
+     */
+    afterTyped(typed, said, code = "") {
+      if (typeof typed !== "string" || typeof said !== "string" || typeof code !== "string") {
+        throw new Error("afterTyped: expected text for typed, said and code");
+      }
+      return JSON.parse(this.#live().afterTyped(code, typed, said));
+    }
+
+    /**
      * The problems an `addField` command would meet with this field, as `checkSettings` gives
      * them; an empty array when it would be added. Changes nothing. Throws an Error when the
      * value is not a field at all.

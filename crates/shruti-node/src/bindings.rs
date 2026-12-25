@@ -128,6 +128,14 @@ impl RawDictation {
         answer.map_err(|problem| thrown(&problem))
     }
 
+    /// What goes between typed words and words said after them, by the language's joining
+    /// rule, as JSON text; `code` empty means the dictation's language.
+    #[napi]
+    pub fn after_typed(&self, code: String, typed: String, said: String) -> Result<String> {
+        let decision = self.engine()?.after_typed(&code, &typed, &said);
+        decision.map_err(|problem| thrown(&problem))
+    }
+
     /// The problems an `addField` command would meet with this field, as a JSON array; `[]`
     /// when it would be added.
     #[napi]
