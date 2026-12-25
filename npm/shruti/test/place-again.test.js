@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Dictation } from "../index.js";
+import { Dictation } from "./subject.js";
 import { settings, tone } from "./settings.js";
 
 /** A dictation that has heard one part and placed it; returns it with the item's id. */
