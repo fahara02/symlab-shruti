@@ -22,6 +22,20 @@ All notable changes to Symlab Shruti are documented here. The format follows
   times. "The pane is cracked. The frame is loose. Scratch that." keeps "The pane is cracked.". A last sentence the
   person holds, or a question waits on, is not taken alone.
 
+- Digits of every script count as the same when two hearings are compared: "১২" and "12" raise no question
+  (all Unicode decimal digits, up to Unicode 16). `LanguageDraft::digit_zero` (JSON `digitZero`, default none: as
+  heard) writes the digits of every phrase, of the second hearing's option and of the number rule in one script.
+- Spellings that read the same raise no question: letters Unicode writes in two ways (Bengali and Devanagari),
+  joiners, and a number word against its digits ("বারো" / "১২"). A word whose compared form is that of a decisive
+  word is decisive itself (an equivalent such as "নাই" of "নেই", a number word), so dropping it still asks. A
+  tested list for Bangla is in the guide. An equivalence group may now hold two decisive words of the same number
+  ("12", "বারো").
+
+### Changed
+
+- With `number_words` set, number words are decisive (they compare as digits): "twelve" / "thirteen" now raises a
+  question, as a number must.
+
 ### Fixed
 
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.

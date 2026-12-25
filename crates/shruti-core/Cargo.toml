@@ -89,6 +89,10 @@ name = "commands_at_the_end"
 path = "tests/guarantees/commands_at_the_end.rs"
 
 [[test]]
+name = "same_word_other_spelling"
+path = "tests/guarantees/same_word_other_spelling.rs"
+
+[[test]]
 name = "hearing_again"
 path = "tests/guarantees/hearing_again.rs"
 

@@ -175,3 +175,47 @@ impl Language {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::More;
+    use crate::encoding::reader::{DecodeError, Decoder};
+    use crate::encoding::writer::Encoder;
+    use crate::model::form::VoiceCommand;
+
+    fn bytes(more: &More, digits: bool) -> Vec<u8> {
+        let mut out = Encoder::new();
+        let start = out.bytes().len();
+        more.encode_with(digits, &mut out);
+        out.bytes()[start..].to_vec()
+    }
+
+    // covers: REQ-SAME-002
+    #[test]
+    fn defaults_encode_as_in_0_1_0_and_set_values_read_back() {
+        assert_eq!(bytes(&More::default(), true), vec![1]);
+        assert_eq!(bytes(&More::default(), false), vec![0]);
+        let set = More {
+            trailing: [VoiceCommand::UndoLast].into_iter().collect(),
+            digit_zero: Some('\u{09E6}'),
+            undo_last_sentence: true,
+            ..More::default()
+        };
+        let written = bytes(&set, true);
+        assert_eq!(written[0], 3);
+        let read = More::decoded(&mut Decoder::new(&written)).unwrap();
+        assert_eq!(read, (true, set));
+    }
+
+    // covers: REQ-SAME-002
+    #[test]
+    fn a_flag_without_new_values_or_an_unknown_byte_is_refused() {
+        let empty = [2, 0, 0, 0];
+        let read = More::decoded(&mut Decoder::new(&empty));
+        assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
+        let read = More::decoded(&mut Decoder::new(&[4]));
+        assert_eq!(read, Err(DecodeError::BadTag { at: 0 }));
+        let bad_zero = [2, 0, 1, 0x80, 0x80, 0xC4, 0x00, 0];
+        assert!(More::decoded(&mut Decoder::new(&bad_zero)).is_err());
+    }
+}
