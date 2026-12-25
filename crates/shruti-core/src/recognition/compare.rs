@@ -3,9 +3,13 @@
 //! (guarantee 10). Repeated words are compared as they stand: people do say "no no".
 
 use crate::base::spoken::Spoken;
+use crate::model::form::Rule;
 use crate::model::language::Language;
+use crate::model::language::normal_form;
 use crate::model::question::QuestionKind;
+use crate::model::spelling::folded;
 use crate::model::words::{WordRange, words_of};
+use crate::placement::rules;
 
 /// A difference between the hearings that changes the meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +49,12 @@ pub fn disputes(first: &str, second: &str, language: &Language) -> Vec<Dispute> 
     stretches
         .into_iter()
         .filter(|(mine, theirs)| decisive(&first_words, *mine) || decisive(&second_words, *theirs))
+        .filter(|(mine, theirs)| {
+            let (one, other) = (slice(&first_words, *mine), slice(&second_words, *theirs));
+            one.is_empty()
+                || other.is_empty()
+                || quantity(one, language) != quantity(other, language)
+        })
         .map(|(mine, theirs)| Dispute {
             kind: kind_of(mine, theirs),
             words: mine,
@@ -91,6 +101,57 @@ fn touches(stretch: WordRange, mine: WordRange) -> bool {
         return stretch.start > mine.start && stretch.start < mine.end;
     }
     stretch.start < mine.end && stretch.end > mine.start
+}
+
+/// Words as the quantity they say, to compare two writings of one number: digits of every
+/// script as ASCII digits, a number glued to its unit apart from it ("12mm"), spoken number
+/// words as their value by the number rule ("twenty five" as "25"), and unit words as the
+/// language writes them ("millimetres" as "mm"). Two hearings that say the same quantity in
+/// other words raise no question; a quantity that differs still does.
+fn quantity(words: &[&str], language: &Language) -> Vec<String> {
+    let mut pieces: Vec<String> = Vec::new();
+    for word in words {
+        let normal = normal_form(&folded(word));
+        let digits_end = normal
+            .char_indices()
+            .find(|(_, letter)| !letter.is_ascii_digit() && *letter != '.')
+            .map_or(normal.len(), |(at, _)| at);
+        let (number, rest) = normal.split_at_checked(digits_end).unwrap_or((&normal, ""));
+        if !number.is_empty() && !rest.is_empty() && rest.chars().all(char::is_alphabetic) {
+            pieces.push(number.to_owned());
+            pieces.push(rest.to_owned());
+        } else {
+            pieces.push(normal);
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut run: Vec<&str> = Vec::new();
+    let spoken = |word: &str| {
+        language.number_value(word).is_some()
+            || language.is_number_joiner(word)
+            || language.is_decimal_point(word)
+    };
+    let flush = |run: &mut Vec<&str>, out: &mut Vec<String>| {
+        if run.is_empty() {
+            return;
+        }
+        match rules::apply(Rule::Number, run, language) {
+            Some(value) => out.push(normal_form(&folded(&value))),
+            None => out.extend(run.iter().map(|word| (*word).to_owned())),
+        }
+        run.clear();
+    };
+    for piece in &pieces {
+        if spoken(piece) {
+            run.push(piece);
+            continue;
+        }
+        flush(&mut run, &mut out);
+        let unit = language.unit(piece).map(|written| normal_form(written));
+        out.push(unit.unwrap_or_else(|| piece.clone()));
+    }
+    flush(&mut run, &mut out);
+    out
 }
 
 /// A word position as an index.
@@ -276,6 +337,49 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, QuestionKind::HeardOnce);
         assert!(found[0].words.is_empty());
+    }
+
+    fn with_numbers() -> Language {
+        let mut draft = LanguageDraft::new("en", &[Script::Latin]);
+        draft.decisive = vec!["left".to_owned(), "right".to_owned(), "no".to_owned()];
+        let numbers = [("two", 2), ("five", 5), ("twelve", 12), ("twenty", 20)];
+        draft.number_words = numbers
+            .map(|(word, value)| (word.to_owned(), value))
+            .to_vec();
+        draft.units = vec![("millimetres".to_owned(), "mm".to_owned())];
+        draft.decimal_points = vec!["point".to_owned()];
+        Language::check(&draft, &mut Vec::new())
+    }
+
+    // covers: REQ-DOUBT-015
+    #[test]
+    fn one_quantity_written_two_ways_raises_nothing() {
+        let language = with_numbers();
+        // A spoken number of two words against its digits.
+        assert!(disputes("a crack of twenty five mm", "a crack of 25 mm", &language).is_empty());
+        // A number glued to its unit against the two apart, and the unit spoken.
+        assert!(disputes("a crack of 12mm", "a crack of 12 mm", &language).is_empty());
+        assert!(disputes("a crack of 12 millimetres", "a crack of 12mm", &language).is_empty());
+        // A decimal spoken against its digits.
+        assert!(disputes("twelve point five mm", "12.5 mm", &language).is_empty());
+    }
+
+    // covers: REQ-DOUBT-015
+    #[test]
+    fn a_quantity_that_differs_or_a_word_heard_as_a_number_is_still_asked() {
+        let language = with_numbers();
+        assert_eq!(disputes("twenty five mm", "25 mm", &language).len(), 0);
+        assert_eq!(disputes("twenty five mm", "26 mm", &language).len(), 1);
+        assert_eq!(disputes("five five mm", "55 mm", &language).len(), 1);
+        assert_eq!(
+            disputes("a crack of 12mm", "a crack of 12 m", &language).len(),
+            1
+        );
+        // "to" and "2" sound alike and mean different things: the mark is right.
+        assert_eq!(
+            disputes("from left to right", "from left 2 right", &language).len(),
+            1
+        );
     }
 
     #[test]

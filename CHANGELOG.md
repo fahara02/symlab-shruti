@@ -86,6 +86,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
   stop), shipped for `en`, `bn` and `es` and used when the field is left empty. A pause in the word times only adds
   doubt (`Join::Unsure`, shown "to confirm"), never a join (REQ-JOIN-004 to 006). A grammar the host sets is written
   behind its own bit of the `digits_are_decisive` byte, so settings without one encode as before.
+- Two hearings that say one quantity in other words no longer raise a question: "twenty five" and "25", "twelve
+  point five" and "12.5", "12mm" and "12 mm", "12 millimetres" and "12mm". A different quantity, number words that
+  make no number, and a word heard as a number ("to" and "2") still ask (REQ-DOUBT-015).
 
 ## [0.1.0] - 2026-12-25
 
