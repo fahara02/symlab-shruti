@@ -11,3 +11,4 @@ import { createApi } from "./dictation.js";
 import { loadBinding } from "./binding.js";
 
 export const { Dictation, checkSettings } = createApi(loadBinding());
+export { BoardView } from "./dictation.js";

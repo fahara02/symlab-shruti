@@ -76,13 +76,15 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
 | `dictation.checkField(field)` | `SettingsProblem[]` | The problems an `addField` command would meet with this field, as `checkSettings` gives them; `[]` when it would be added. Changes nothing; throws when the value is not a field at all. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
+| `dictation.boardChanges(sinceSeq)` | `BoardChanges` | Only what changed on the board after event `sinceSeq` (see [Board changes](#board-changes)). |
+| `new BoardView()` | `BoardView` | A board kept up to date from `boardChanges`: `view.update(dictation)`, then `view.board()`. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
 | `dictation.placeByRules(wish, description)` | `RulePlacedAnswer` | Answers a `place` wish by the rules of `shruti-place`, from this dictation's board: the same answer as the crate's (see [Placing by rules](#placing-by-rules)). Changes nothing; send the answer in a `result` command. |
 | `dictation.readiness()` | `Readiness` | What still stands between the dictation and its signature (see [Ready to sign](#ready-to-sign)). Changes nothing. |
 | `dictation.history()` | `HistoryEntry[]` | The events read as a history a person can follow (see [History](#history)). |
 | `dictation.free()` | | Gives the memory back. A later call throws; a second `free()` does nothing. |
 
-`nowMs`, `partStart`, `offset` and `afterSeq` may be numbers or `BigInt`s. `part` is a number from 0 to 4294967295.
+`nowMs`, `partStart`, `offset`, `afterSeq` and `sinceSeq` may be numbers or `BigInt`s. `part` is a number from 0 to 4294967295.
 
 ## Errors
 
@@ -328,6 +330,55 @@ from them, so they are what was given to `Dictation.start`.
 - `leftOut`: the "not placed" items the core makes for every run of words that no item or question holds, with ids
   from the next free one: what a placement would leave out. They are not on the board until a placement is taken.
 - `focus`: the person's cursor.
+
+`board()` writes the whole board each time: about 0.7 KB per phrase. A page that reads it at every step pays for the
+whole dictation at every step. To pay only for what changed, keep the board with `boardChanges`.
+
+### Board changes
+
+`dictation.boardChanges(sinceSeq)` gives what changed after event `sinceSeq`:
+
+```ts
+{ kind: "changes", since, seq, items: Item[], removed: number[], reading: [{ part, words: ReadingWord[] }],
+  questions: Question[], leftOut: Item[], focus: Focus }
+```
+
+- `items`: the items added or changed, as they are now. `removed`: the ids of items taken off.
+- `reading`: the reading of each phrase that changed (new words, or words withdrawn or replaced), in spoken order. Its
+  `words` stand in the place of that phrase's earlier words; `[]` when none is live any more.
+- `questions`, `leftOut` and `focus` come whole, as in `board()`; they are small.
+- `seq`: the last event included. Ask from it next time.
+
+`boardChanges(0)` is the whole board as changes. Every event of the dictation is kept, so any event from 0 to the last
+can be asked about. An event not reached yet answers `{ kind: "readWhole", seq }`, never a partial list: read `board()`
+again (or start a new view) and go on from `seq`. To apply the changes yourself: put each item in by its id, take out
+the removed ids, replace each phrase's reading by `part`, and join the phrases' readings in order of `part`.
+`BoardView` does exactly that:
+
+```js
+import { BoardView } from "@fhr-den/symlab-shruti";
+const view = new BoardView();
+// after each step:
+view.update(dictation);            // asks boardChanges(view.seq) and applies it
+const board = view.board();        // the same as dictation.board()
+```
+
+The changes cost as much as the change. At 300 phrases, a phrase's changes are about 1 KB; the whole board is 215 KB.
+
+### Later parts while an earlier one is still being heard
+
+The core puts parts in the order spoken (guarantee 6). A part still being heard holds back the `phrase` events of the
+parts after it, even when their answers are in. Until it is answered, fails or runs out of time, the board has no words
+of the later parts. The words are not lost. To show them with the gap marked:
+
+1. `dictation.readiness().beingHeard` lists the parts being heard, and `awaited` the run of parts awaited.
+2. The page sent the `heard` answers itself, so it has the text of the later parts. Show that text after
+   `board().reading`, apart from it (for example greyed out), with a gap marked for each part in `beingHeard`.
+3. When the `phrase` events for those parts arrive, the core puts their words on the board in spoken order and asks for
+   a new placement. Drop the shown text then.
+
+An option that emits the later phrases at once, with the late part named before them, is designed in
+[design/later-parts.md](design/later-parts.md). 1.0 does not have it.
 
 ## Ready to sign
 

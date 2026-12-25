@@ -77,6 +77,7 @@ pub use base::units::{
     AmendmentNo, DurationMs, Epoch, ItemId, PartNo, Permille, QuestionId, RecogniserNo, Revision,
     SampleOffset, SampleRate, Samples, Seq, TimeMs, WishId,
 };
+pub use dictation::changes::{BoardChanges, BoardSince};
 pub use dictation::durable::Durable;
 pub use dictation::history::{Happened, HistoryEntry, history};
 pub use dictation::machine::Dictation;
@@ -106,8 +107,9 @@ pub use model::step::{LiveWords, Note, Step};
 pub use model::wish::{HearWish, LiveWish, PlaceWish, Wish};
 pub use model::words::{Source, Span, WordRange};
 pub use placement::accounting::Tally;
-pub use placement::board::Board;
+pub use placement::board::{Board, WordKey};
 pub use placement::items::Items;
 pub use placement::joining::{AfterTyped, Evidence, JOIN_PAUSE_MS, Join, JoinReason, Joint};
+pub use placement::marks::{Marked, Marks};
 pub use placement::reading::SpokenPlace;
 pub use placement::sources::{SourceText, Sources, WordState};

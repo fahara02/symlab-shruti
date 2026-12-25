@@ -120,6 +120,12 @@ impl RawDictation {
         Ok(self.engine()?.board())
     }
 
+    /// What changed on the board after event `since_seq`, as JSON text.
+    #[napi(js_name = "boardChanges")]
+    pub fn board_changes(&self, since_seq: BigInt) -> Result<String> {
+        Ok(self.engine()?.board_changes(whole(&since_seq, "sinceSeq")?))
+    }
+
     /// The rule placer's `placed` answer to a `place` wish, as JSON text: the wish as a step
     /// gave it and the fields' description, both as JSON text.
     #[napi]

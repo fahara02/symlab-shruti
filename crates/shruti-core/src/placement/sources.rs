@@ -169,6 +169,11 @@ impl Sources {
         self.texts.iter()
     }
 
+    /// The amendments, in order: the sources after every phrase.
+    pub fn amendments(&self) -> impl Iterator<Item = (&Source, &SourceText)> {
+        self.texts.range(Source::Amendment(AmendmentNo(0))..)
+    }
+
     /// The text of a span: its words joined by one space; `None` when it points past its source.
     #[must_use]
     pub fn text_of(&self, spans: &[crate::model::words::Span]) -> Option<String> {

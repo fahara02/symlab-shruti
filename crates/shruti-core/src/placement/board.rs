@@ -9,6 +9,7 @@ use crate::model::item::{Change, Owner};
 use crate::model::question::{Question, Reply};
 use crate::model::words::{Source, Span, WordRange};
 use crate::placement::items::Items;
+use crate::placement::marks::Marks;
 use crate::placement::sources::{SourceText, Sources, WordState};
 
 /// A word: its source and its position there.
@@ -25,6 +26,8 @@ pub struct Board {
     pub questions: BTreeMap<QuestionId, Question>,
     /// Questions asked so far, answered or not; gives the next id.
     pub questions_asked: u32,
+    /// The last event that changed each item and each phrase's reading.
+    pub marks: Marks,
 }
 
 impl Board {

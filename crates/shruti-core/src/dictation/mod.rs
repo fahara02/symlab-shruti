@@ -2,6 +2,7 @@
 //! and checks its own rules after every step.
 
 pub mod advance;
+pub mod changes;
 pub mod commit;
 pub mod deadline;
 pub mod durable;
