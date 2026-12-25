@@ -204,7 +204,7 @@ default is the limit.
 | Setting | Default | Range | Where you set it | Why |
 |---|---|---|---|---|
 | `sample_rate_hz` | 16,000 Hz | 8,000 Hz to 48,000 Hz | `SettingsDraft::sample_rate_hz` | Samples per second. 16 kHz is what speech recognisers expect; 8 to 48 kHz are the rates of telephones and microphones. |
-| `kept_sound_ms_max` | 60,000 ms | 1,000 ms to 600,000 ms | `limits.kept_sound_ms_max` | Sound one dictation may hold that is not yet heard. 60 s is 1.9 MB at 16 kHz, enough for several parts waiting on a slow recogniser; above it a frame is refused, not queued. |
+| `kept_sound_ms_max` | 60,000 ms | 1,000 ms to 600,000 ms | `limits.kept_sound_ms_max` | Sound one dictation may hold that is not yet heard. 60 s is 1.9 MB at 16 kHz, enough for several parts waiting on a slow recogniser; above it a frame is refused, not queued. The room is a bound, not a reservation: it is made as sound comes and grows only to the most sound held at once, so 600 s costs nothing until it is used. |
 | `part_ms_max` | 30,000 ms | 500 ms to 120,000 ms | `limits.part_ms_max` | The longest part. Recognisers take up to about 30 s; the client cuts long before. |
 | `part_budget_ms` | 20,000 ms | 500 ms to 120,000 ms | `limits.part_budget_ms` | Time for all hearings of one part, from the moment it can be heard. 20 s leaves the local fallback room after a cloud recogniser gave up. |
 | `answer_budget_ms` | 6,000 ms | 100 ms to 120,000 ms | `RecogniserDraft::answer_budget_ms` | Time one recogniser has to answer, when its settings name none. |
@@ -796,8 +796,9 @@ form shows text lengths only, so a log never carries words.
 
 - **The door.** Every frame names its part, the part's first sample and its own offset. Frames may come in any
   order; they fill their holes. Sound that never arrived is reported at its exact samples. A client that keeps its
-  sound is told the offset to send again from. Room for sound is reserved when a dictation starts and holds a part
-  until it is heard; a frame allocates nothing, except the copy of sound a reading of live words takes. The copy each
+  sound is told the offset to send again from. Room for sound is bounded when a dictation starts, made as sound comes
+  (by doubling, never past `kept_sound_ms_max`) and holds a part until it is heard; a frame allocates nothing unless
+  that room grows, except the copy of sound a reading of live words takes. The copy each
   recogniser receives is never more than the sound held, so a dictation holds at most twice its sound limit.
 - **Hearing.** Recognisers are asked in the order of the settings, each with a time budget of its own: a part is given
   up only after each one was asked, so a slow recogniser never uses up the next one's time. The part budget only

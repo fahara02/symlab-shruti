@@ -30,7 +30,7 @@ pub mod shapes;
 pub mod signing;
 pub mod step;
 
-pub use board::board_json;
+pub use board::{board_changes_json, board_changes_json_text, board_json, board_json_text};
 pub use command::{command_json, read_command, wish_answer_json};
 pub use event::event_json;
 pub use reader::{JS_INTEGER_MAX, JsonProblem, parse};

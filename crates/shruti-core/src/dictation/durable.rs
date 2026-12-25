@@ -8,11 +8,13 @@ use crate::base::fault::{InternalFault, ensure};
 use crate::base::units::{Epoch, PartNo, QuestionId, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
+use crate::model::item::Change;
 use crate::model::phrase::{Missing, NotHeard, Phrase};
 use crate::model::question::Reply;
 use crate::model::settings::Settings;
 use crate::model::words::{Source, Span};
 use crate::placement::board::Board;
+use crate::placement::marks::Marked;
 use crate::placement::sources::WordState;
 
 /// The state rebuilt from events.
@@ -118,10 +120,16 @@ impl Durable {
                 ensure(self.phrases.contains(part), "undo-a-phrase")?;
                 self.phrases.retain(|phrase| phrase != part);
                 self.board.withdraw(*part);
+                self.mark(Marked::Part(*part));
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Edited { items } => {
                 self.board.items.give_to_person(items);
+                for id in items {
+                    if self.board.items.get(*id).is_some() {
+                        self.mark(Marked::Item(*id));
+                    }
+                }
                 self.owner_revision = self.owner_revision.next();
             }
             EventKind::Placed(placement) => {
@@ -130,6 +138,13 @@ impl Durable {
                     "placements-in-order",
                 )?;
                 self.board.apply_changes(&placement.changes);
+                for change in &placement.changes {
+                    let id = match change {
+                        Change::Added(item) | Change::Replaced(item) => item.id,
+                        Change::Removed(id) => *id,
+                    };
+                    self.mark(Marked::Item(id));
+                }
                 self.placement_revision = placement.revision;
             }
             EventKind::Asked(question) => self.board.ask(question),
@@ -155,6 +170,9 @@ impl Durable {
         )?;
         let part = self.board.questions.get(&question).map(|open| open.part);
         let amendment = self.board.answer(question, reply);
+        if let Some(part) = part {
+            self.mark(Marked::Part(part));
+        }
         if let (Some(source), Some(part)) = (amendment, part) {
             let code = self.language_heard(part);
             self.mark_decisive(source, &code);
@@ -193,11 +211,17 @@ impl Durable {
         })?;
         let part = self.board.sources.get(source).and_then(|text| text.answers);
         if let Some(part) = part {
+            self.mark(Marked::Part(part));
             let code = self.language_heard(part);
             self.mark_decisive(source, &code);
         }
         self.owner_revision = self.owner_revision.next();
         Ok(())
+    }
+
+    /// Records that the event being applied changed `marked` on the board.
+    fn mark(&mut self, marked: Marked) {
+        self.board.marks.mark(marked, self.last_seq);
     }
 
     /// Marks the decisive words of a source in a language.
@@ -240,6 +264,7 @@ impl Durable {
             text.times = phrase.times.clone();
         }
         self.phrases.push(phrase.part);
+        self.mark(Marked::Part(phrase.part));
         self.phrases_written = self.phrases_written.saturating_add(1);
         Ok(())
     }

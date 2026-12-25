@@ -39,3 +39,10 @@ excessive_nesting = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 dbg_macro = "deny"
+
+# Release builds are tuned for speed: one unit, whole-program optimisation. Panics still unwind:
+# shruti-hear catches a recogniser that panics.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

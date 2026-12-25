@@ -78,6 +78,12 @@ impl RawDictation {
         self.engine.board()
     }
 
+    /// What changed on the board after event `since_seq`, as JSON text.
+    #[wasm_bindgen(js_name = boardChanges)]
+    pub fn board_changes(&self, since_seq: u64) -> String {
+        self.engine.board_changes(since_seq)
+    }
+
     /// The rule placer's `placed` answer to a `place` wish, as JSON text: the wish as a step
     /// gave it and the fields' description, both as JSON text.
     #[wasm_bindgen(js_name = placeByRules)]

@@ -23,8 +23,8 @@ wasm-bindgen = "=0.2.130"
 serde_json = "=1.0.157"
 
 [package.metadata.wasm-pack.profile.release]
-# wasm-pack fetches binaryen's wasm-opt into its cache; -Oz trades build time for a smaller file.
-wasm-opt = ["-Oz"]
+# wasm-pack fetches binaryen's wasm-opt into its cache; -O3 optimises for speed.
+wasm-opt = ["-O3"]
 
 [lints]
 workspace = true

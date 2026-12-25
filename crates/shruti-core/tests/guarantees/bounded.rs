@@ -1228,7 +1228,7 @@ fn counting_allocations_sees_what_the_core_allocates() {
 
 // covers: REQ-BOUND-004
 #[test]
-fn a_sound_frame_allocates_nothing_after_start() {
+fn a_sound_frame_allocates_only_when_the_room_for_sound_grows() {
     let (mut dictation, _) = start_with(|draft| {
         draft.live_words = false;
         draft.placement = false;
@@ -1248,7 +1248,57 @@ fn a_sound_frame_allocates_nothing_after_start() {
         frame(1, 100_000, 0, 1_600),
     ];
     let counts = allocations_per_frame(&mut dictation, &sent);
-    assert_eq!(counts, vec![0; sent.len()], "allocations per frame");
+    // Only the room for sound may grow, once at a time, by doubling: a frame that fills a block
+    // already taken, or a frame sent twice, allocates nothing.
+    assert!(counts.iter().all(|count| *count <= 1), "{counts:?}");
+    assert_eq!((counts[3], counts[4]), (0, 0), "{counts:?}");
+    let blocks = 60_000 / 100;
+    let doublings = u64::BITS - (blocks as u64).leading_zeros();
+    let total: u64 = counts.iter().sum();
+    assert!(total <= u64::from(doublings) + 1, "{counts:?}");
+}
+
+// covers: REQ-BOUND-004, REQ-PERF-004
+#[test]
+fn the_room_for_sound_is_made_as_needed_and_reused() {
+    let (mut dictation, _) = start_with(|draft| {
+        draft.live_words = false;
+        draft.placement = false;
+    });
+    // Ten parts of 1 s, each heard before the next: the room made for the first is reused.
+    let mut counts = Vec::new();
+    for part in 0..10_u32 {
+        let start = u64::from(part) * 64_000;
+        let sent: Vec<Command> = frames(part, start, 16_000)
+            .into_iter()
+            .map(Command::Sound)
+            .collect();
+        counts.push(
+            allocations_per_frame(&mut dictation, &sent)
+                .iter()
+                .sum::<u64>(),
+        );
+        let steps = vec![dictation.step(
+            TimeMs(u64::from(part) * 2_000 + 1_000),
+            &Command::Cut {
+                part: PartNo(part),
+                part_start: SampleOffset(start),
+                length: Samples(16_000),
+                voiced: true,
+            },
+        )];
+        for wish in hear_wishes(&steps) {
+            let answer = heard("a few words");
+            let result = Command::Result {
+                wish: wish.id,
+                answer,
+            };
+            dictation.step(TimeMs(u64::from(part) * 2_000 + 1_100), &result);
+        }
+        assert_eq!(dictation.kept_sound(), Samples(0));
+    }
+    assert!(counts[0] > 0, "{counts:?}");
+    assert!(counts[1..].iter().all(|count| *count == 0), "{counts:?}");
 }
 
 fn seeds(default: u64) -> std::ops::Range<u64> {

@@ -31,7 +31,7 @@ pub struct Dictation {
 }
 
 impl Dictation {
-    /// Starts a dictation. All its room for sound is reserved now.
+    /// Starts a dictation. Its room for sound is bounded now and made as sound comes.
     #[must_use]
     pub fn start(settings: Settings, at: TimeMs) -> (Dictation, Step) {
         let settings = Arc::new(settings);
@@ -171,14 +171,11 @@ impl Dictation {
         &self.log
     }
 
-    /// The events after `seq`, to send again after a lost connection.
+    /// The events after `seq`, to send again after a lost connection. Found by halving, as
+    /// the events are in order: the cost does not grow with the dictation (REQ-PERF-003).
     #[must_use]
     pub fn events_after(&self, seq: Seq) -> &[Event] {
-        let from = self
-            .log
-            .iter()
-            .position(|event| event.seq > seq)
-            .unwrap_or(self.log.len());
+        let from = self.log.partition_point(|event| event.seq <= seq);
         self.log.get(from..).unwrap_or(&[])
     }
 

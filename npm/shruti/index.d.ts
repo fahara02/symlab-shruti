@@ -534,6 +534,47 @@ export interface Board {
   focus: Focus;
 }
 
+/** The reading of one phrase: these words stand in the place of its earlier words. */
+export interface PhraseReading {
+  part: number;
+  /** Empty when no word of the phrase is live any more. */
+  words: ReadingWord[];
+}
+
+/** What changed on the board after event `since`, up to event `seq`. */
+export type BoardChanges =
+  | {
+      kind: "changes";
+      since: number;
+      /** The last event included: ask from here next time. */
+      seq: number;
+      /** Items added or changed, as they are now, by id. */
+      items: Item[];
+      /** Ids of items taken off the board. */
+      removed: number[];
+      /** The reading of each changed phrase, in spoken order. */
+      reading: PhraseReading[];
+      /** Whole, as in `Board`. */
+      questions: Question[];
+      /** Whole, as in `Board`. */
+      leftOut: Item[];
+      focus: Focus;
+    }
+  /** The event asked about is not one of the dictation's yet: read the whole board. */
+  | { kind: "readWhole"; seq: number };
+
+/** A board kept up to date from `boardChanges`. */
+export class BoardView {
+  /** The last event the view has seen; 0 before the first update. */
+  seq: number;
+  /** Asks the dictation what changed since `seq` and applies it. */
+  update(dictation: Dictation): this;
+  /** Applies changes; false for `readWhole`. */
+  apply(changes: BoardChanges): boolean;
+  /** The board in the shape of `dictation.board()`. */
+  board(): Board;
+}
+
 /** A run of parts, first and last. */
 export interface PartRun {
   first: number;
@@ -682,6 +723,13 @@ export class Dictation {
 
   /** The events numbered after `afterSeq`; 0 or left out: all of them. */
   events(afterSeq?: Whole): Event[];
+
+  /**
+   * What changed on the board after event `sinceSeq` (0: the whole board as changes). Costs as
+   * much as the change, not the length of the dictation. An event not reached yet answers
+   * `{ kind: "readWhole" }`, never a partial list. `BoardView` applies the changes.
+   */
+  boardChanges(sinceSeq: Whole): BoardChanges;
 
   /**
    * Answers a `place` wish by the rules of the `shruti-place` crate, from this dictation's

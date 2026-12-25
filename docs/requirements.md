@@ -97,7 +97,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-BOUND-001 | Sound held by one dictation never passes its limit, whatever the rate and block length; a frame over it is refused and changes nothing. |
 | REQ-BOUND-002 | Open parts, parts, part length, gaps, events, items, spans and questions each have a limit, and reaching one is a typed answer. New parts and the person's commands stop at the events limit less a reserve that lets work already begun finish, so the events of a dictation never pass their limit; each rebuild adds at most two. |
 | REQ-BOUND-003 | Every wish has a moment after which it is no longer awaited. |
-| REQ-BOUND-004 | After start, a sound frame allocates no memory in the core. |
+| REQ-BOUND-004 | A sound frame allocates no memory in the core, except when the room for sound grows: by doubling, never past `kept_sound_ms_max`, so a few times in a whole dictation. A frame that fits in the room already made allocates nothing. |
 
 ## 12 Leaves nothing behind
 | Id | Requirement |
@@ -173,6 +173,14 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | Id | Requirement |
 |---|---|
 | REQ-SIM-001 | Seeded whole dictations with every fault of the world keep all checks at every step; a failing seed is printed and runs again alone. |
+
+## Cost as a dictation grows
+| Id | Requirement |
+|---|---|
+| REQ-PERF-001 | Reading the board in spoken order costs time in line with the words, not words times phrases. The board's JSON is written straight out and is byte for byte what 0.1.0 wrote for the same commands. |
+| REQ-PERF-002 | `board_changes(since)` gives only the items and phrase readings that changed after event `since`. Applied in order to an empty board, the changes give the board after every step, through undos, late and refused answers, edits and rebuilds. An event not reached yet answers `ReadWhole`, never a partial list. |
+| REQ-PERF-003 | Finding the events after an event costs time in line with the events returned, not with all the events. |
+| REQ-PERF-004 | The room for sound is made as sound needs it, up to `kept_sound_ms_max` and never past it. Blocks given back are reused first. |
 
 # Requirements of shruti-place
 

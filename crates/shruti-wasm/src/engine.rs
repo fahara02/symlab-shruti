@@ -10,8 +10,8 @@ use shruti_core::{
 };
 
 use shruti_json::{
-    JsonProblem, board_json, event_json, parse, problems_json, read_command, read_settings,
-    step_json,
+    JsonProblem, board_changes_json_text, board_json_text, event_json, parse, problems_json,
+    read_command, read_settings, step_json,
 };
 
 /// The problems of a settings draft given as JSON text, as a JSON array; empty when valid.
@@ -95,7 +95,17 @@ impl Engine {
     #[must_use]
     pub fn board(&self) -> String {
         let focus = &self.dictation.durable().focus;
-        board_json(self.dictation.board(), focus).to_string()
+        board_json_text(self.dictation.board(), focus)
+    }
+
+    /// What changed on the board after event `since_seq`, as JSON (`board_changes_json`):
+    /// only the items and phrases that changed, so that a page that keeps the board pays for
+    /// the change, not for the whole dictation. An event not reached yet answers `readWhole`.
+    #[must_use]
+    pub fn board_changes(&self, since_seq: u64) -> String {
+        let focus = &self.dictation.durable().focus;
+        let changes = self.dictation.board_changes(Seq(since_seq));
+        board_changes_json_text(&changes, self.dictation.board(), focus)
     }
 
     /// The answer of the rule placer of `shruti-place` to a `place` wish, as JSON text: the
