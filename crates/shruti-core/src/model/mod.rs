@@ -18,6 +18,7 @@ pub mod question;
 pub mod recogniser;
 pub mod script;
 pub mod settings;
+pub mod spelling;
 pub mod step;
 pub mod wish;
 pub mod words;

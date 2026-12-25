@@ -1,4 +1,6 @@
-//! The board as JSON: `{ items, questions, reading, leftOut, focus }`. `reading` is every live
+//! The board as JSON: `{ items, questions, reading, leftOut, focus, spokenOrder }`. `items` are
+//! by id; `spokenOrder` holds their ids in spoken order, by their first word
+//! (`Board::items_in_spoken_order`), the order to show a field's items in. `reading` is every live
 //! word in spoken order, answers standing where the words they replaced stood, each word with
 //! its source and position, so that a placer can answer a `place` wish with spans of them.
 //! `leftOut` holds the "not placed" items the core would make for words nothing holds.
@@ -13,6 +15,10 @@ use crate::shapes::{focus_json, source_json};
 #[must_use]
 pub fn board_json(board: &Board, focus: &Focus) -> Value {
     let items = board.items.iter().map(item_json);
+    let order = board
+        .items_in_spoken_order()
+        .into_iter()
+        .map(|item| item.id.0);
     let questions = board.questions.values().map(question_json);
     let left_out = board.left_out_items();
     json!({
@@ -21,6 +27,7 @@ pub fn board_json(board: &Board, focus: &Focus) -> Value {
         "reading": reading_json(board),
         "leftOut": left_out.iter().map(item_json).collect::<Vec<Value>>(),
         "focus": focus_json(focus),
+        "spokenOrder": order.collect::<Vec<u64>>(),
     })
 }
 

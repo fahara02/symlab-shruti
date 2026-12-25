@@ -13,6 +13,9 @@ readme = "README.md"
 publish = true
 
 [features]
+# The contract suite (`contract::check`) and scripted test doubles (`fakes`), for recognisers'
+# and hosts' tests.
+contract = []
 http = ["dep:ureq", "dep:rustls", "dep:serde_json"]
 
 [dependencies]

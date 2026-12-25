@@ -191,6 +191,7 @@ const fn range(name: &'static str, min: u64, max: u64) -> Range {
 
 /// What a client needs to know before it opens a dictation.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Description {
     /// The profiles a client may open.
     pub profiles: Vec<ProfileDescription>,
@@ -204,6 +205,7 @@ pub struct Description {
 
 /// One profile, as a client sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ProfileDescription {
     /// Its name.
     pub name: String,

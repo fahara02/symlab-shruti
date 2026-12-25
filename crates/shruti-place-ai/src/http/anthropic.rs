@@ -12,7 +12,7 @@ use super::Exchange;
 use super::settings::{ModelSettings, Secret, SetupError};
 use crate::failure::AiFailure;
 use crate::placer::Model;
-use crate::question::Question;
+use crate::question::ModelQuestion;
 
 /// The address of Anthropic's API.
 pub const ANTHROPIC_ADDRESS: &str = "https://api.anthropic.com";
@@ -36,7 +36,7 @@ pub const ANTHROPIC_MAX_TOKENS_DEFAULT: u32 = 16_000;
 /// ```no_run
 /// use shruti_place_ai::{AnthropicModel, Secret};
 ///
-/// # fn main() -> Result<(), shruti_place_ai::SetupError> {
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let key = Secret::new("key the host read from its own store".to_owned())?;
 /// let model = AnthropicModel::new(AnthropicModel::settings(key)?)?.with_effort(Some("low"));
 /// # Ok(())
@@ -84,7 +84,7 @@ impl AnthropicModel {
     }
 
     /// The request body for a question.
-    fn body(&self, question: &Question) -> Json {
+    fn body(&self, question: &ModelQuestion) -> Json {
         let settings = &self.exchange.settings;
         let mut output = Map::new();
         let format = json!({ "type": "json_schema", "schema": question.schema() });
@@ -103,7 +103,7 @@ impl AnthropicModel {
 }
 
 impl Model for AnthropicModel {
-    fn ask(&mut self, question: &Question, deadline: Instant) -> Result<String, AiFailure> {
+    fn ask(&mut self, question: &ModelQuestion, deadline: Instant) -> Result<String, AiFailure> {
         let mut headers = vec![("anthropic-version", ANTHROPIC_VERSION.to_owned())];
         if let Some(key) = &self.exchange.settings.key {
             headers.push(("x-api-key", key.reveal().to_owned()));

@@ -20,6 +20,7 @@ pub fn hello_json(hello: &Hello) -> Value {
             "kind": "attach", "dictationId": dictation.as_str(), "role": role.name(),
             "receivedSeq": received.0,
         }),
+        _ => panic!("a hello this harness does not know"),
     }
 }
 
@@ -62,6 +63,7 @@ fn role(role: Role) -> i32 {
         Role::Speaker => wire::Role::Speaker,
         Role::Editor => wire::Role::Editor,
         Role::Viewer => wire::Role::Viewer,
+        _ => panic!("a role this harness does not know"),
     }
     .into()
 }
@@ -85,6 +87,7 @@ pub fn hello_proto(hello: &Hello) -> wire::ClientEnvelope {
             role: role(*as_role),
             received_seq: received.0,
         }),
+        _ => panic!("a hello this harness does not know"),
     };
     let hello = wire::Hello {
         kind: Some(kind),
@@ -155,6 +158,7 @@ pub fn command_proto(message: &ClientMessage) -> wire::ClientEnvelope {
         ClientCommand::Stop { next_part } => C::Stop(wire::Stop {
             next_part: next_part.0,
         }),
+        _ => panic!("a command this harness does not know"),
     };
     let message = wire::ClientMessage {
         ask: message.ask,

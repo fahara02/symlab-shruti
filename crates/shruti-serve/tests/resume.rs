@@ -169,12 +169,7 @@ impl shruti_server::Worlds for SlowWorlds {
             Box<dyn shruti_hear::Recognise + Send>,
         > = std::collections::BTreeMap::new();
         recognisers.insert("local".to_owned(), Box::new(Slow));
-        shruti_hear::World {
-            recognisers,
-            live: None,
-            place: None,
-            clock: Box::new(shruti_hear::SystemClock::new()),
-        }
+        shruti_hear::World::new(recognisers, Box::new(shruti_hear::SystemClock::new()))
     }
 }
 

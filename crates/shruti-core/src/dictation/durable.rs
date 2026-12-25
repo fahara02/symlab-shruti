@@ -143,7 +143,7 @@ impl Durable {
             EventKind::Asked(question) => self.board.ask(question),
             EventKind::Answered { question, reply } => self.apply_answer(*question, reply)?,
             EventKind::LeftNotPlaced { why } => self.left_not_placed = Some(*why),
-            EventKind::Spoken { .. } => {}
+            EventKind::Spoken { part, command } => self.take_trailing(*part, *command),
             EventKind::Corrected { target, with } => self.apply_correction(*target, *with)?,
             EventKind::Stopping { next_part } => self.stopping = Some(*next_part),
             EventKind::Finished { .. } => self.finished = true,
@@ -224,6 +224,25 @@ impl Durable {
             if id < self.board.items.next_id() {
                 self.mark(Marked::Item(id));
             }
+        }
+    }
+
+    /// Withdraws the words a spoken command takes besides its phrase (a command at the end of
+    /// a phrase, the last sentence "scratch that" takes back), worked out again from the board.
+    fn take_trailing(&mut self, part: PartNo, command: crate::model::form::VoiceCommand) {
+        let taken = crate::dictation::trailing::words_taken(self, part, command);
+        if let Some(span) = taken {
+            if let Some(text) = self.board.sources.get_mut(span.source) {
+                text.set_state(span.words, WordState::Withdrawn);
+            }
+            let phrase = match span.source {
+                Source::Part(phrase) => Some(phrase),
+                Source::Amendment(_) => self.board.sources.get(span.source).and_then(|t| t.answers),
+            };
+            if let Some(phrase) = phrase {
+                self.mark(Marked::Part(phrase));
+            }
+            self.owner_revision = self.owner_revision.next();
         }
     }
 

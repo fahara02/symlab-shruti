@@ -1,0 +1,7 @@
+# Copied from npm/shruti by scripts/copy-shared.js.
+dictation.js
+index.d.ts
+LICENSE
+# Local builds of the addon, and the platform packages' binaries.
+*.node
+node_modules/

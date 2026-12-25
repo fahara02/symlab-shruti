@@ -1,0 +1,19 @@
+[
+  {
+    "kind": "missing",
+    "message": "missing: a recogniser",
+    "what": "a recogniser"
+  },
+  {
+    "kind": "duplicate",
+    "message": "field id at position 2 is used before",
+    "position": 2,
+    "what": "field id"
+  },
+  {
+    "kind": "unknown",
+    "message": "unknown starting language at position 0",
+    "position": 0,
+    "what": "starting language"
+  }
+]

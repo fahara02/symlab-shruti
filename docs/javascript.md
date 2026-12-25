@@ -34,7 +34,8 @@ dictation.free();
 10. [The board](#the-board)
 11. [A whole dictation](#a-whole-dictation)
 12. [Placing by rules](#placing-by-rules)
-13. [Building and testing](#building-and-testing)
+13. [Native addon for Node.js](#native-addon-for-nodejs)
+14. [Building and testing](#building-and-testing)
 
 ## Loading
 
@@ -118,7 +119,8 @@ A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may b
 | `switchLanguageByScript` | boolean | false | An answer refused for its script whose letters fit another language has the part heard again in that language, once per part. |
 
 `LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, trailingCommands?,
+digitZero? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
 `"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
 out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
@@ -129,7 +131,10 @@ are commands when said on their own; `patterns` are commands with heard words in
 decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
 occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
 the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
-`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`).
+`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`); `trailingCommands` (`["undoLast"]`)
+lets a fixed command also act at the end of a phrase, when it is a sentence of its own or stands after a pause in the
+word times ("Twelve millimetres. Scratch that."); `digitZero` (`"০"`) writes every digit of a phrase, and of the
+`number` rule, in that script.
 
 `RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }`. `languages` empty or left out: all.
 `shortestMs` (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
@@ -304,10 +309,14 @@ from them, so they are what was given to `Dictation.start`.
 ## The board
 
 ```ts
-{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus }
+{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
+  spokenOrder: number[] }
 ```
 
 - `items`: every item, by id.
+- `spokenOrder`: the ids of `items` in spoken order, by the first word of each. Show the items of a field in this
+  order: words chosen in a late answer stand where they were said, and the next item stands after an item the person
+  typed on (see "Text the person typed" in the guide).
 - `questions`: the open questions, by id.
 - `reading`: every live word, phrase by phrase in spoken order, with the words chosen in answer to a question standing
   where the words they replaced stood. Each word has its source and position, so a placer answers a `place` wish with
@@ -460,6 +469,30 @@ placed; an engine's item that starts with the same word in the same place keeps 
 that does not fit the layout, naming every fault at once: `description: not valid: fields[0]: not a field of the
 layout that takes words; fields[2]: the field is described twice`. A group's own id takes no words; describe its
 fields.
+
+## Native addon for Node.js
+
+`@fhr-den/symlab-shruti-node` (folder `npm/shruti-node`, Rust crate `crates/shruti-node`) is the same dictation as a
+native Node.js addon built with napi-rs, for Node 22 or newer, Bun, Deno and Electron's main process. It has the same
+API and the same `index.d.ts` as this package, so everything on this page holds for it too and switching is one
+import:
+
+```js
+import { Dictation, checkSettings } from "@fhr-den/symlab-shruti-node";
+```
+
+Both packages wrap one engine, the crate `shruti-engine-json` (a dictation driven by JSON text, with the rule
+placer); `shruti-wasm` and `shruti-node` are thin edges over it with one shape, and one JavaScript file,
+`npm/shruti/dictation.js`, turns either into the API. The same commands give the same JSON from both, byte for byte:
+the native package's parity test drives a long dictation through both and compares every step, and the tests of
+`npm/shruti` run through both packages.
+
+Choose the WebAssembly package for browsers and wherever one portable file matters; choose the native one on a server
+or desktop host where speed counts. Sound goes to the addon without a copy at the edge, where WebAssembly copies each
+frame into its memory. The addon is prebuilt for linux-x64 and linux-arm64 (glibc), win32-x64, darwin-x64 and
+darwin-arm64, one npm package per platform, installed as optional dependencies; elsewhere, importing it throws an
+`Error` that names the platform and what it tried. `npm/shruti-node/README.md` has the details, and
+`npm run bench` there compares the two.
 
 ## Building and testing
 

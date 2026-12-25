@@ -42,6 +42,7 @@ impl fmt::Debug for Sound {
 
 /// Why a WAV file was not taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WavProblem {
     /// It does not start with a RIFF WAVE header.
     NotWave,

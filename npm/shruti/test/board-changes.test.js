@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { BoardView, Dictation } from "../index.js";
+import { BoardView, Dictation } from "./subject.js";
 import { tone } from "./settings.js";
 
 const SETTINGS = {

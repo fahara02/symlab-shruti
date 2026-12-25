@@ -8,6 +8,21 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- `@fhr-den/symlab-shruti-node`: the dictation as a native Node.js addon (napi-rs, crate `shruti-node`), for Node,
+  Bun, Deno and Electron without WebAssembly. The same API and `index.d.ts` as `@fhr-den/symlab-shruti`, so
+  switching is one import, and the same JSON for the same commands, byte for byte (a parity test compares every
+  step). Sound is read in place from the `Int16Array`. Prebuilt for linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc,
+  darwin-x64 and darwin-arm64 as optional platform packages `@fhr-den/symlab-shruti-node-<platform>`; elsewhere the
+  import throws an `Error` naming the platform and what it tried. The release workflow builds the five and publishes
+  them after the WebAssembly package; CI builds and tests the Linux x86-64 addon.
+- `shruti-engine-json`: the JSON engine (`Engine`, `SoundFrame`, `check_settings` and the rule placer's
+  `rule_answer`, `read_description`, `read_place_wish`) moved out of `shruti-wasm` into a crate of its own,
+  shared by `shruti-wasm` and `shruti-node`. `shruti-wasm` re-exports the same names, so its API is unchanged.
+- `npm/shruti/dictation.js`: the API over a raw binding, shared by both packages; its JSON methods are one table, so
+  a new engine method is one row there. `npm/shruti`'s tests import the package under test from `test/subject.js`
+  (`SHRUTI_SUBJECT` picks another).
+- Release builds use `lto = "fat"`, `codegen-units = 1` and `opt-level = 3`; the addon is stripped of symbols.
+
 - `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
   `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
   no longer writes its own placer. The description lists the fields in page order as
@@ -29,25 +44,69 @@ All notable changes to Symlab Shruti are documented here. The format follows
   that emits them at once (design/later-parts.md).
 - Measurements: `crates/shruti-wasm/tests/length.rs` (native and through the JSON engine) and
   `npm/shruti/bench/length.js` (through the package) time each phrase at 10, 100 and 300 parts.
+- Commands at the end of a phrase: `LanguageDraft::trailing_commands` (JSON `trailingCommands`, default none) lets a
+  fixed command also act at the end of a longer phrase, where it is a sentence of its own or stands after a pause of
+  300 ms (`command_pause_ms`) in the word times: "Twelve millimetres. Scratch that." Anywhere else, or when a dispute
+  meets its words, it stays words. "Scratch that" there takes out its phrase. A command that moves the
+  cursor cannot be switched on (the words before it would be placed at the new cursor). New language settings are
+  written behind the `digits_are_decisive` byte only when set, so 0.1.0 journals and digests stay the same.
+- Tests that corrections never eat findings: "No crack.", "No left window.", "No." (and the same in Bangla with
+  "না") stay words; "Crack on the right side." / "No, left." corrects "right". 0.1.0 already behaved so.
+
+- `LanguageDraft::undo_last_sentence` (JSON `undoLastSentence`, default false: the whole part, as in 0.1.0):
+  "scratch that" takes back only the last sentence of a part, by its sentence ends and, where given, its word
+  times. "The pane is cracked. The frame is loose. Scratch that." keeps "The pane is cracked.". A last sentence the
+  person holds, or a question waits on, is not taken alone.
+
+- Digits of every script count as the same when two hearings are compared: "১২" and "12" raise no question
+  (all Unicode decimal digits, up to Unicode 16). `LanguageDraft::digit_zero` (JSON `digitZero`, default none: as
+  heard) writes the digits of every phrase, of the second hearing's option and of the number rule in one script.
+- Spellings that read the same raise no question: letters Unicode writes in two ways (Bengali and Devanagari),
+  joiners, and a number word against its digits ("বারো" / "১২"). A word whose compared form is that of a decisive
+  word is decisive itself (an equivalent such as "নাই" of "নেই", a number word), so dropping it still asks. A
+  tested list for Bangla is in the guide. An equivalence group may now hold two decisive words of the same number
+  ("12", "বারো").
+- Items in spoken order: `Board::items_in_spoken_order()` and, in the JSON board, `spokenOrder` (the ids of
+  `items`, which stay by id). Each item stands by its first heard word, so words chosen in a late answer stand where
+  they were said, and every later item stands after an item the person typed on. The guide says how a host reports
+  typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
-
 - The room for sound is a bound, not a reservation (REQ-PERF-004). A dictation used to set aside all of
   `kept_sound_ms_max` when it started (19.2 MB for 600 s). The room is now made as sound comes, by doubling, never past
   the bound, and blocks given back are reused first. A frame allocates only when the room grows (REQ-BOUND-004 says so
   now). Frames past the limit are still refused.
-- Release builds use `lto = "fat"`, `codegen-units = 1` and `opt-level = 3`, and the WebAssembly build uses
-  `wasm-opt -O3` in place of `-Oz`. Panics still unwind: `shruti-hear` catches a recogniser that panics.
+- The WebAssembly build uses `wasm-opt -O3` in place of `-Oz`, for speed.
+- With `number_words` set, number words are decisive (they compare as digits): "twelve" / "thirteen" now raises a
+  question, as a number must.
+- Enums a host or a transport matches on are `#[non_exhaustive]`: `HearFailure`, `HttpSetupError`, `Body`, `Sent`
+  (shruti-hear); `ServerMessage`, `ClientCommand`, `Hello`, `Refusal`, `CloseReason`, `SendError`, `JournalError`,
+  `RecoveryFault`, `Ask`, `Role` (shruti-server); `Message`, `JobFailure`, `ProtocolError`, `WireError`
+  (shruti-native); `DescriptionProblem` (shruti-place); `AiFailure`, `SetupError`, `AnswerFormat` (shruti-place-ai);
+  `StartError`, `TlsError`, `GrantError`, `ConnectError`, `ClientFrame` (shruti-serve); `Outcome`, `WavProblem`,
+  `RecogniserSection`, `Edit` (shruti-bench). A `match` on them needs a `_` arm.
+- Structs that may gain fields are `#[non_exhaustive]`: `Request` and `World` (shruti-hear, built with the new
+  `Request::new` and `World::new`, then fields set), `Recovery`, `Description`, `ProfileDescription` and `Observed`
+  (shruti-server, `Observed::new` for a host testing its watcher), `WorkerCounts` (shruti-native), `Report`
+  (shruti-place-ai).
+- `shruti_hear::{contract, fakes}` and `shruti_server::contract` are behind a `contract` feature, for tests.
+- `shruti-place-ai` uses `shruti_hear::Secret` instead of a second `Secret` (its `SetupError::BadKey` is gone; a bad
+  key is `HttpSetupError::BadKey`); `Secret::reveal` is public. `shruti_place_ai::Question` is now `ModelQuestion`.
+- The worker's code (`shruti_native::worker`) and shruti-serve's plumbing modules are `#[doc(hidden)]`: not part of
+  the API.
 
 ### Fixed
-
 - Reading the board cost words times phrases (REQ-PERF-001). `Board::reading` scanned every source for answers at
   every word of every phrase. That made `board()` (with its JSON) and the rule placer quadratic: at 300 phrases a page
   paid about 220 ms a phrase through the npm package. The answers are now indexed once. `board()` gives the same bytes
   as before (a golden digest from 0.1.0 checks it) and is written straight out, not built as JSON values first.
 - `Dictation::events_after` (npm `events(afterSeq)`) finds its start by halving, not by a scan from the first event
   (REQ-PERF-003).
+- `shruti-wasm` builds again: the rule placer's messages no longer match `DescriptionProblem` exhaustively, which
+  the 1.0 freeze made `non_exhaustive`; a fault it does not know yet is named by its debug form.
+
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
+- JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
 
 ## [0.1.0] - 2026-12-25
 

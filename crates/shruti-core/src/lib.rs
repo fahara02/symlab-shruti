@@ -108,4 +108,5 @@ pub use placement::accounting::Tally;
 pub use placement::board::{Board, WordKey};
 pub use placement::items::Items;
 pub use placement::marks::{Marked, Marks};
+pub use placement::reading::SpokenPlace;
 pub use placement::sources::{SourceText, Sources, WordState};

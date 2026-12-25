@@ -4,7 +4,7 @@
 //! fixed fields per recogniser and per language and a repeated word list, answering words and
 //! spacings with log-probabilities. What it sends, what it makes of each answer, and that it
 //! keeps the recogniser contract.
-#![cfg(feature = "http")]
+#![cfg(all(feature = "http", feature = "contract"))]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -90,13 +90,8 @@ fn hear_in(
 ) -> Result<HeardTimed, HearFailure> {
     let words = vec!["valve".to_owned(), "water".to_owned()];
     let sound = vec![300_i16; 16_000];
-    let request = Request {
-        sound: &sound,
-        sample_rate: SampleRate(16_000),
-        language,
-        words: &words,
-        budget: DurationMs(budget_ms),
-    };
+    let mut request = Request::new(&sound, SampleRate(16_000), language, DurationMs(budget_ms));
+    request.words = &words;
     recogniser.hear_keyed(&request, 7)
 }
 

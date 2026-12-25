@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use crate::base::spoken::Spoken;
 use crate::base::units::{DurationMs, PartNo, RecogniserNo, SampleOffset, Samples};
 use crate::dictation::stepper::Stepper;
 use crate::dictation::work::{PartHearing, Resolution};
@@ -347,7 +348,10 @@ impl Stepper<'_> {
             part,
             start: work.start,
             length: work.length,
-            text: heard.text,
+            text: match language {
+                Some(language) => Spoken::new(language.with_digits(heard.text.as_str())),
+                None => heard.text,
+            },
             language: work.language.clone(),
             recogniser: heard.recogniser,
             confidence: heard.confidence,

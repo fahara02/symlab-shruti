@@ -26,6 +26,7 @@ pub mod protocol;
 mod restarts;
 mod supervise;
 pub mod wire;
+#[doc(hidden)]
 pub mod worker;
 
 pub use process::WorkerCommand;

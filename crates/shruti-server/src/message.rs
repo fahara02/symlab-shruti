@@ -12,6 +12,7 @@ use crate::role::Role;
 
 /// A command a client may send. The hub sends ticks and the answers to wishes itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClientCommand {
     /// Sound of a part.
     Sound(Frame),
@@ -126,6 +127,7 @@ pub struct ClientMessage {
 
 /// How a client begins a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Hello {
     /// Open a new dictation from one of the host's profiles, attached with this role.
     Open {
@@ -147,6 +149,7 @@ pub enum Hello {
 
 /// One message to a client.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ServerMessage {
     /// The first message of a session.
     Welcome {
@@ -198,6 +201,7 @@ pub enum ServerMessage {
 
 /// Why a session ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CloseReason {
     /// The client left.
     Left,
@@ -216,6 +220,7 @@ pub enum CloseReason {
 
 /// Why a session was not begun. Nothing changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refusal {
     /// The host's hook does not allow it.
     NotAllowed,
@@ -238,6 +243,7 @@ pub enum Refusal {
 
 /// Why a message was not taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SendError {
     /// The session's role may not send it; it changed nothing, and the session goes on.
     NotAllowed {

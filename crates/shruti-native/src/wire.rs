@@ -10,6 +10,7 @@ const INTERRUPTS_MAX: u32 = 64;
 
 /// Why no message was read.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum WireError {
     /// The stream ended between two messages: the other side left.
     Closed,

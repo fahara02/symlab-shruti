@@ -6,7 +6,7 @@
 use shruti_core::{Epoch, WishId};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
-use crate::engine::{Engine, SoundFrame, check_settings};
+use shruti_engine_json::{Engine, SoundFrame, check_settings};
 
 /// The problems of settings given as JSON text, as a JSON array; `[]` when they are valid.
 #[wasm_bindgen(js_name = checkSettings)]

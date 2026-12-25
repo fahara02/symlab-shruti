@@ -27,6 +27,7 @@ const FIXED = {
   name_chars_max: "code points in a language code, recogniser name or field id",
   word_list_max: "words in each of a language's `words`, `decisive` and `equivalents`",
   correction_reach_phrases: "phrases a spoken \"change … to …\" looks back over",
+  command_pause_ms: "silence in the word times before a command at the end of a phrase",
 };
 
 const FILES = {

@@ -1,5 +1,6 @@
 //! A dictation that is busy (a slow recogniser hears one of its parts, or its journal is slow to
 //! sync) holds up nobody else: the ticker skips it and the registry stays free.
+#![cfg(feature = "contract")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -44,12 +45,7 @@ impl Worlds for SlowWorlds {
         let recogniser = SlowRecogniser(ScriptedRecogniser::new(vec![Scripted::text(HEARD)]));
         let mut recognisers: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
         recognisers.insert("local".to_owned(), Box::new(recogniser));
-        World {
-            recognisers,
-            live: None,
-            place: None,
-            clock: Box::new(FakeClock::default()),
-        }
+        World::new(recognisers, Box::new(FakeClock::default()))
     }
 }
 
@@ -173,12 +169,7 @@ mod shruti_server_worlds {
                 ScriptedRecogniser::new(vec![shruti_hear::fakes::Scripted::text(HEARD)]);
             let mut recognisers: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
             recognisers.insert("local".to_owned(), Box::new(recogniser));
-            World {
-                recognisers,
-                live: None,
-                place: None,
-                clock: Box::new(FakeClock::default()),
-            }
+            World::new(recognisers, Box::new(FakeClock::default()))
         }
     }
 }

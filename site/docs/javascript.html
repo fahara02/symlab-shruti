@@ -39,6 +39,8 @@
           <li><a href="#ready-to-sign">Ready to sign</a></li>
           <li><a href="#history">History</a></li>
           <li><a href="#a-whole-dictation">A whole dictation</a></li>
+          <li><a href="#placing-by-rules">Placing by rules</a></li>
+          <li><a href="#native-addon-for-nodejs">Native addon for Node.js</a></li>
           <li><a href="#building-and-testing">Building and testing</a></li>
         </ol>
       </nav>
@@ -58,6 +60,7 @@ const step3 = dictation.sound(nowMs, part, partStart, offset, pcm); // fast path
 const sound = dictation.wishSound(wish.id);                      // Int16Array | undefined
 const board = dictation.board();                                 // items, questions, reading, focus
 const events = dictation.events(afterSeq);                       // numbered events after afterSeq
+const answer = dictation.placeByRules(placeWish, fields);        // the rule placer's answer
 dictation.free();</code></pre>
 <h2 id="contents"><a class="anchor" href="#contents">Contents</a></h2>
 <ol>
@@ -72,6 +75,8 @@ dictation.free();</code></pre>
 <li><a href="#events">Events</a></li>
 <li><a href="#the-board">The board</a></li>
 <li><a href="#a-whole-dictation">A whole dictation</a></li>
+<li><a href="#placing-by-rules">Placing by rules</a></li>
+<li><a href="#native-addon-for-nodejs">Native addon for Node.js</a></li>
 <li><a href="#building-and-testing">Building and testing</a></li>
 </ol>
 <h2 id="loading"><a class="anchor" href="#loading">Loading</a></h2>
@@ -110,6 +115,7 @@ alphabetical order.</li>
 <tr><td><code>dictation.wishSound(id)</code></td><td><code>Int16Array | undefined</code></td><td>The sound of an awaited <code>hear</code> or <code>readLive</code> wish. It is kept until the wish is answered (answer <code>taken</code> or <code>alreadyHad</code>), forgotten (a <code>forget</code> wish) or the dictation is finished; then <code>undefined</code>.</td></tr>
 <tr><td><code>dictation.board()</code></td><td><code>Board</code></td><td>Items, open questions, every live word in spoken order, the words left out, and the focus.</td></tr>
 <tr><td><code>dictation.events(afterSeq = 0)</code></td><td><code>Event[]</code></td><td>The events numbered after <code>afterSeq</code>, to send again after a lost connection.</td></tr>
+<tr><td><code>dictation.placeByRules(wish, description)</code></td><td><code>RulePlacedAnswer</code></td><td>Answers a <code>place</code> wish by the rules of <code>shruti-place</code>, from this dictation's board: the same answer as the crate's (see <a href="#placing-by-rules">Placing by rules</a>). Changes nothing; send the answer in a <code>result</code> command.</td></tr>
 <tr><td><code>dictation.readiness()</code></td><td><code>Readiness</code></td><td>What still stands between the dictation and its signature (see <a href="#ready-to-sign">Ready to sign</a>). Changes nothing.</td></tr>
 <tr><td><code>dictation.history()</code></td><td><code>HistoryEntry[]</code></td><td>The events read as a history a person can follow (see <a href="#history">History</a>).</td></tr>
 <tr><td><code>dictation.free()</code></td><td></td><td>Gives the memory back. A later call throws; a second <code>free()</code> does nothing.</td></tr>
@@ -149,7 +155,8 @@ recogniser is in <code>step.failures</code>. Nothing the core says is thrown.</l
 </tbody>
 </table></div>
 <p><code>LanguageDraft</code>: <code>{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, trailingCommands?,
+digitZero? }</code>. <code>scripts</code> holds names from <code>&quot;latin&quot;</code>, <code>&quot;bengali&quot;</code>, <code>&quot;devanagari&quot;</code>, <code>&quot;arabic&quot;</code>, <code>&quot;cyrillic&quot;</code>,
 <code>&quot;greek&quot;</code>, <code>&quot;han&quot;</code>, <code>&quot;other&quot;</code>. <code>digitsAreDecisive</code> is <code>true</code> and <code>foreignSharePermille</code> the core's default when left
 out. <code>phantoms</code> are phrases recognisers write over silence; <code>numberWords</code> (<code>[{ word: &quot;eighteen&quot;, value: 18 }]</code>),
 <code>numberJoiners</code> (<code>[&quot;and&quot;]</code>) and <code>units</code> (<code>[{ word: &quot;millimetres&quot;, written: &quot;mm&quot; }]</code>) serve the <code>number</code> and <code>unit</code>
@@ -160,7 +167,10 @@ are commands when said on their own; <code>patterns</code> are commands with hea
 decisive word), <code>{ command: &quot;change&quot;, prefix: &quot;change&quot;, middle: &quot;to&quot; }</code> (&quot;change left to right&quot;: the last
 occurrence of the heard words in the recent phrases) and <code>{ command: &quot;goTo&quot;, prefix: &quot;go to&quot; }</code> (&quot;go to comments&quot;:
 the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
-<code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>).</p>
+<code>equivalents</code> are groups of words that mean the same (<code>[[&quot;18&quot;, &quot;eighteen&quot;]]</code>); <code>trailingCommands</code> (<code>[&quot;undoLast&quot;]</code>)
+lets a fixed command also act at the end of a phrase, when it is a sentence of its own or stands after a pause in the
+word times (&quot;Twelve millimetres. Scratch that.&quot;); <code>digitZero</code> (<code>&quot;০&quot;</code>) writes every digit of a phrase, and of the
+<code>number</code> rule, in that script.</p>
 <p><code>RecogniserDraft</code>: <code>{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }</code>. <code>languages</code> empty or left out: all.
 <code>shortestMs</code> (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
 next recogniser that takes it, and when none does, it is not heard (see <code>cut</code> and <code>notHeard</code>).</p>
@@ -326,9 +336,13 @@ asked and agreed with one of them), or <code>null</code>. It is a hint: nothing 
 <p>The <code>started</code> event shows what the core's checked settings let be read: their languages and fields cannot be listed
 from them, so they are what was given to <code>Dictation.start</code>.</p>
 <h2 id="the-board"><a class="anchor" href="#the-board">The board</a></h2>
-<pre><code class="language-ts">{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus }</code></pre>
+<pre><code class="language-ts">{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
+  spokenOrder: number[] }</code></pre>
 <ul>
 <li><code>items</code>: every item, by id.</li>
+<li><code>spokenOrder</code>: the ids of <code>items</code> in spoken order, by the first word of each. Show the items of a field in this
+order: words chosen in a late answer stand where they were said, and the next item stands after an item the person
+typed on (see &quot;Text the person typed&quot; in the guide).</li>
 <li><code>questions</code>: the open questions, by id.</li>
 <li><code>reading</code>: every live word, phrase by phrase in spoken order, with the words chosen in answer to a question standing
 where the words they replaced stood. Each word has its source and position, so a placer answers a <code>place</code> wish with
@@ -395,6 +409,41 @@ const stopped = dictation.step(1700, { kind: &quot;stop&quot;, nextPart: 1 });
 dictation.free();</code></pre>
 <p>The tests in <code>npm/shruti/test</code> run this dictation, the problems of settings, and the same run twice for the same
 JSON.</p>
+<h2 id="placing-by-rules"><a class="anchor" href="#placing-by-rules">Placing by rules</a></h2>
+<p><code>dictation.placeByRules(wish, description)</code> answers a <code>place</code> wish with the rules of <code>shruti_place::RulePlacer</code>, run
+on this dictation's own board inside the WebAssembly module: for the same dictation and the same fields it returns
+the same answer as the crate, byte for byte (<code>crates/shruti-wasm/tests/rule_placer.rs</code> runs both). The rules, in
+order: a cursor set to &quot;only here&quot; takes every word; a sentence that is nothing but a field's title or other name is
+an <code>instruction</code> and makes that field the current one, whose field takes the sentences after it; otherwise a sentence
+goes to the field whose terms it holds most often (a tie to the field first on the page), else to the cursor's field
+to confirm, else &quot;not placed&quot;. A field in a group takes the cursor's row (at least 1). The person's words are never
+placed; an engine's item that starts with the same word in the same place keeps its id.</p>
+<p><code>wish</code> is the <code>place</code> wish as a step gave it (or its JSON text). <code>description</code> lists the fields in page order:</p>
+<pre><code class="language-js">{ fields: [{ id: &quot;windows&quot;, title: &quot;Windows&quot;, otherNames: [&quot;the glass&quot;], terms: [&quot;glass&quot;, &quot;frame&quot;] }] }</code></pre>
+<p><code>title</code>, <code>otherNames</code> and <code>terms</code> may be left out. Headings and terms are matched word for word in normal form
+(case and closing punctuation do not count). The answer is <code>{ kind: &quot;placed&quot;, items, forms }</code>, each item
+<code>{ keep, place, certainty, spans }</code>; <code>place</code> may be <code>{ kind: &quot;instruction&quot; }</code> for a spoken heading. It throws an
+<code>Error</code> for a wish that is not a <code>place</code> wish, bad JSON or an unknown key (naming its path), and for a description
+that does not fit the layout, naming every fault at once: <code>description: not valid: fields[0]: not a field of the
+layout that takes words; fields[2]: the field is described twice</code>. A group's own id takes no words; describe its
+fields.</p>
+<h2 id="native-addon-for-nodejs"><a class="anchor" href="#native-addon-for-nodejs">Native addon for Node.js</a></h2>
+<p><code>@fhr-den/symlab-shruti-node</code> (folder <code>npm/shruti-node</code>, Rust crate <code>crates/shruti-node</code>) is the same dictation as a
+native Node.js addon built with napi-rs, for Node 22 or newer, Bun, Deno and Electron's main process. It has the same
+API and the same <code>index.d.ts</code> as this package, so everything on this page holds for it too and switching is one
+import:</p>
+<pre><code class="language-js">import { Dictation, checkSettings } from &quot;@fhr-den/symlab-shruti-node&quot;;</code></pre>
+<p>Both packages wrap one engine, the crate <code>shruti-engine-json</code> (a dictation driven by JSON text, with the rule
+placer); <code>shruti-wasm</code> and <code>shruti-node</code> are thin edges over it with one shape, and one JavaScript file,
+<code>npm/shruti/dictation.js</code>, turns either into the API. The same commands give the same JSON from both, byte for byte:
+the native package's parity test drives a long dictation through both and compares every step, and the tests of
+<code>npm/shruti</code> run through both packages.</p>
+<p>Choose the WebAssembly package for browsers and wherever one portable file matters; choose the native one on a server
+or desktop host where speed counts. Sound goes to the addon without a copy at the edge, where WebAssembly copies each
+frame into its memory. The addon is prebuilt for linux-x64 and linux-arm64 (glibc), win32-x64, darwin-x64 and
+darwin-arm64, one npm package per platform, installed as optional dependencies; elsewhere, importing it throws an
+<code>Error</code> that names the platform and what it tried. <code>npm/shruti-node/README.md</code> has the details, and
+<code>npm run bench</code> there compares the two.</p>
 <h2 id="building-and-testing"><a class="anchor" href="#building-and-testing">Building and testing</a></h2>
 <p>The package is built with <code>wasm-pack</code> (target <code>web</code>, release, no generated TypeScript: <code>index.d.ts</code> is written by
 hand) into <code>npm/shruti/pkg</code>, which is not committed:</p>

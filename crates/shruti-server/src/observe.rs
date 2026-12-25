@@ -10,6 +10,7 @@ use crate::role::Role;
 
 /// One call of a dictation, as the hub saw it.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Observed<'a> {
     /// The dictation.
     pub dictation: &'a DictationId,
@@ -20,6 +21,24 @@ pub struct Observed<'a> {
     /// Whether the steps' events were written to the journal; `false` when it failed and the
     /// dictation ended. True also when there was nothing to write.
     pub journalled: bool,
+}
+
+impl<'a> Observed<'a> {
+    /// A call as the hub saw it, for a host that tests its own watcher.
+    #[must_use]
+    pub const fn new(
+        dictation: &'a DictationId,
+        settings: &'a Settings,
+        steps: &'a [Step],
+        journalled: bool,
+    ) -> Observed<'a> {
+        Observed {
+            dictation,
+            settings,
+            steps,
+            journalled,
+        }
+    }
 }
 
 /// The host's watcher.

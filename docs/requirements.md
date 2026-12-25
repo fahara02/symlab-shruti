@@ -74,6 +74,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-USER-002 | A placement prepared before the person's last edit, undo or answer is refused as stale, and a new one is asked for. |
 | REQ-USER-003 | An undo leaves the person's items built from that phrase alone and names them in its event. |
 | REQ-USER-004 | Text the person typed in answer to a question is theirs and is never placed by the engine. |
+| REQ-USER-005 | Text the person types on at the end of an item is reported with `Edited` for that item: the engine never places a word in it again, and every later item stands after it in spoken order (`Board::items_in_spoken_order`, `spokenOrder` in JSON), behind the typed words, never inside or before them. Words chosen in a late answer stand where they were said, so the order is kept after the answer. |
 
 ## 10 Doubt is shown
 | Id | Requirement |
@@ -87,6 +88,8 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-DOUBT-008 | Words chosen in answer to a question keep the place of the words they replace, also for words only the second hearing had; the core reads the dictation in spoken order with them in it. |
 | REQ-DOUBT-009 | A decisive word (a side, a negation, a number) stays in one item with the word after it, unless a sentence ends between them; a placement that separates them, or leaves the second out, is refused as a whole. |
 | REQ-DOUBT-010 | An answer that is nothing but a phrase the language lists as invented over silence, or that repeats one run of words more than `repeats_max` times in a row, is refused, and the next recogniser is asked. |
+| REQ-DOUBT-013 | Decimal digits of every script (Unicode Nd) count as the same digits when two hearings are compared: "১২" and "12" raise no question, "১২" and "13" do. A language's `digit_zero` writes every digit of its phrases, of the second hearing's option and of the number rule in the script of that zero; left out, digits stay as heard. |
+| REQ-DOUBT-014 | Two hearings that differ in spelling only raise no question: a letter Unicode writes in two ways, a joiner, a number word and its value in digits, words of one group of `equivalents`. A word whose compared form is that of a decisive word, or holds a digit, is decisive itself, so a difference in it (presence or absence, a side, a number) still raises one. |
 | REQ-DOUBT-006 | Decisive words and word lists belong to a language; a hearing wish carries its own language's list only. |
 | REQ-DOUBT-011 | A hearing's word list is its language's list and the words of the field the cursor stands in that are written in the language's scripts, each once, within `word_list_max`; when the limit is reached the field's words are kept and the language's fill the rest. |
 | REQ-DOUBT-012 | With `third_hearing` set, two hearings that differ in a decisive word are put to the next recogniser of the language before the phrase is written, while the part's sound is held and within the part's budget; its question then names the option two of the three hearings agree on (`recommended`), and nothing is settled without the person. Without a third recogniser, a third answer, or time left, the question is raised as before, with no recommendation. |
@@ -162,6 +165,9 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.
 | REQ-VOICE-003 | "change <a> to <b>" replaces the last occurrence of the heard words `a` (compared in their compared form, in one source, free of the person and of questions) in the last `correction_reach_phrases` phrases by the heard words `b`, as an amendment that keeps its place. |
 | REQ-VOICE-004 | "next row" moves the cursor to the next row of the group its field is in; "go to <name>" moves it to the field the language calls so (spoken names per language and field, from the settings). Each move is an event. |
 | REQ-VOICE-005 | Command phrases and patterns are settings, checked as a whole (a fixed phrase takes no heard words; a pattern has a prefix, and a middle exactly when it is a change; spoken names of fields name a language of the settings and a field that takes words, once per language). A phrase is a command only when all of it fits; a command's own words are withdrawn in the same step. A command that cannot act, or a correction whose words two hearings heard differently, stays as words. |
+| REQ-VOICE-006 | A fixed command the language switches on in `trailing_commands` also acts at the end of a longer phrase, but only where it is a sentence of its own or stands after a pause of `command_pause_ms` in the word times; anywhere else, and when a dispute meets its words, it stays as words. Its own words are withdrawn; "scratch that" there undoes its phrase (or, with `undo_last_sentence`, only the sentence before it). Nothing is switched on by default, and a command that moves the cursor cannot be switched on. The words taken are worked out again from the events. |
+| REQ-VOICE-008 | With a language's `undo_last_sentence` on, "scratch that" (said alone, or at the end of a phrase) takes back only the last sentence of the phrase, back to a sentence end or a pause in the word times: its words are withdrawn and the engine's items holding them go. A phrase of one sentence, or a last sentence with a word the person holds or a question waits on, is undone as a whole. Off (the default), the whole phrase goes, as in 0.1.0. |
+| REQ-VOICE-007 | Corrections never eat findings: "no" followed by anything but one heard decisive word ("No crack.", "No left window.", "No."), in any language ("না ফাটল।"), stays as words, and so does a correction with no decisive word before it. |
 
 ## Live words
 | Id | Requirement |
@@ -365,3 +371,11 @@ language. See [bench.md](bench.md).
 |---|---|
 | REQ-HEAR-001 | The driver gives a placer the time the core still gives its wish (`Place::propose(dictation, wish, left)`), so a placer never answers later than the core waits. |
 | REQ-HEAR-002 | The recogniser contract suite checks the keyed hearing (`hear_keyed`) as well: it hears the speech in time, and word times, when given, are one per word, never backwards, and inside the clip. |
+
+# Requirements of the native Node.js package
+
+| Id | Requirement |
+|---|---|
+| REQ-NODE-001 | `@fhr-den/symlab-shruti-node` has the same JavaScript API and the same `index.d.ts` as `@fhr-den/symlab-shruti`, so switching between them is one import: the tests of `npm/shruti` pass through both packages. |
+| REQ-NODE-002 | The native addon (`crates/shruti-node`) and the WebAssembly module (`crates/shruti-wasm`) wrap one engine, `shruti-engine-json`: the same commands at the same moments give the same JSON from both, at every step, and the same wrong input throws an `Error` with the same message. |
+| REQ-NODE-003 | The native package loads the prebuilt addon of its platform package on linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc, darwin-x64 and darwin-arm64; anywhere else, or when that package is missing, it throws an `Error` that names the platform, each place it tried and why, and the WebAssembly package as the way out. |

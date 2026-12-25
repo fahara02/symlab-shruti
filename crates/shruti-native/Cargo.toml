@@ -42,3 +42,7 @@ rustix = { version = "=1.1.7", default-features = false, features = ["std", "std
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The contract suite and scripted recognisers, for the tests.
+shruti-hear = { path = "../shruti-hear", features = ["contract"] }

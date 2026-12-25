@@ -8,6 +8,7 @@ use shruti_core::{DurationMs, Permille, SampleRate, Spoken, WishFailed, WordTime
 
 /// One clip to hear. Its `Debug` shows lengths only, so no sound or word reaches a log.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Request<'a> {
     /// Mono 16-bit samples.
     pub sound: &'a [i16],
@@ -21,6 +22,26 @@ pub struct Request<'a> {
     /// Time the recogniser has, from the moment `hear` is called. After it the recogniser has
     /// answered, with [`HearFailure::TimedOut`] if nothing better.
     pub budget: DurationMs,
+}
+
+impl<'a> Request<'a> {
+    /// A request for this sound in this language, with an empty word list; set `words` after
+    /// when the language has one.
+    #[must_use]
+    pub const fn new(
+        sound: &'a [i16],
+        sample_rate: SampleRate,
+        language: &'a str,
+        budget: DurationMs,
+    ) -> Request<'a> {
+        Request {
+            sound,
+            sample_rate,
+            language,
+            words: &[],
+            budget,
+        }
+    }
 }
 
 impl fmt::Debug for Request<'_> {
@@ -61,6 +82,7 @@ pub struct HeardTimed {
 
 /// Why a clip was not heard. The names say where it went wrong, never what was said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum HearFailure {
     /// The clip had no sample. Refused at our edge: some runtimes crash on an empty batch.
     EmptyClip,

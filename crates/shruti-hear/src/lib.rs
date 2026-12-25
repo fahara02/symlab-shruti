@@ -21,8 +21,10 @@
 #![forbid(unsafe_code)]
 
 mod clock;
+#[cfg(feature = "contract")]
 pub mod contract;
 mod driver;
+#[cfg(feature = "contract")]
 pub mod fakes;
 #[cfg(feature = "http")]
 mod http;
