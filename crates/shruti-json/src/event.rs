@@ -259,7 +259,7 @@ mod tests {
         listed.to_vec()
     }
 
-    // covers: REQ-DOUBT-015
+    // covers: REQ-DOUBT-016
     #[test]
     fn every_question_kind_has_the_same_keys_and_shows_its_text_and_options() {
         let mut shapes = Vec::new();
