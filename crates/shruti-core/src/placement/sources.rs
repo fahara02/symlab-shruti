@@ -42,6 +42,9 @@ pub struct SourceText {
     /// For an amendment: the words of that part it stands in for; an empty range marks the
     /// place of words only the second hearing had.
     pub replaces: Option<WordRange>,
+    /// For an amendment a spoken change of a decisive word made: the words it replaced, as they
+    /// read before. Its words are shown to confirm, with both readings ("right", was "left").
+    pub was: Option<Spoken>,
 }
 
 impl SourceText {
@@ -64,7 +67,15 @@ impl SourceText {
             persons,
             answers: None,
             replaces: None,
+            was: None,
         }
+    }
+
+    /// True when the words are shown to confirm: in doubt, or changed by voice from a decisive
+    /// word.
+    #[must_use]
+    pub const fn to_confirm(&self) -> bool {
+        self.doubtful || self.was.is_some()
     }
 
     /// The same words, as the answer to a question about words `range` of a part.

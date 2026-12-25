@@ -6,7 +6,8 @@
 //! its source and position, so that a placer can answer a `place` wish with spans of them.
 //! `leftOut` holds the "not placed" items the core would make for words nothing holds.
 //! `changesNotMade` holds the spoken changes not carried out, whose words stay, each with why;
-//! one waiting on a part not heard names it in `waitsFor`.
+//! one waiting on a part not heard names it in `waitsFor`. `changedReadings` holds what each
+//! carried-out spoken change of a decisive word reads now and read before, to confirm.
 
 use serde_json::{Value, json};
 use shruti_core::{Board, Focus, WordRange};
@@ -32,7 +33,20 @@ pub fn board_json(board: &Board, focus: &Focus) -> Value {
         "focus": focus_json(focus),
         "spokenOrder": order.collect::<Vec<u64>>(),
         "changesNotMade": board.unmade.values().map(unmade_json).collect::<Vec<Value>>(),
+        "changedReadings": changed_readings_json(board),
     })
+}
+
+/// `[{ source, now, was }]`: the readings spoken changes of decisive words made, to confirm.
+fn changed_readings_json(board: &Board) -> Value {
+    let readings = board.changed_readings().into_iter().map(|reading| {
+        json!({
+            "source": source_json(reading.source),
+            "now": reading.now.as_str(),
+            "was": reading.was.as_str(),
+        })
+    });
+    Value::Array(readings.collect())
 }
 
 /// `[{ source, word, text }]` in spoken order.

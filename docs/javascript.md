@@ -310,7 +310,7 @@ from them, so they are what was given to `Dictation.start`.
 
 ```ts
 { items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
-  spokenOrder: number[], changesNotMade: UnmadeChange[] }
+  spokenOrder: number[], changesNotMade: UnmadeChange[], changedReadings: [{ source, now, was }] }
 ```
 
 - `items`: every item, by id.
@@ -329,6 +329,8 @@ from them, so they are what was given to `Dictation.start`.
   `notCarriedOut` event. Tell the person why ("no, right" was not carried out: part 1 was not heard); their words stay
   and may be placed. A change waiting on a part not heard (`waitsFor`) is carried out when a `lateText` command gives
   that part's text, and leaves the list; so does a change whose phrase is undone.
+- `changedReadings`: what each carried-out spoken change of a decisive word reads now and read before. Show both,
+  "right (was left)": the items holding the new words are shown to confirm.
 
 ## Ready to sign
 

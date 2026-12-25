@@ -600,6 +600,11 @@ export interface Board {
    * on a part not heard names it in `waitsFor`.
    */
   changesNotMade: UnmadeChange[];
+  /**
+   * What each carried-out spoken change of a decisive word reads now and read before, to
+   * confirm: show "right (was left)". Its items are shown to confirm.
+   */
+  changedReadings: { source: Source; now: string; was: string }[];
 }
 
 /** A run of parts, first and last. */

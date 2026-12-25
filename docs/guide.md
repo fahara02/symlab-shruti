@@ -853,6 +853,12 @@ is still uncertain on part 1, a new `NotCarriedOut` says why and it waits no mor
 
 "No, right." after "Crack in the left window." (one decisive word, another value) is carried out.
 
+**A change of a decisive word is confirmed.** A carried-out change that replaces or brings a decisive word ("Crack in
+the left window." / "No, right.") is never written as settled: the items holding the new words are shown to confirm,
+and `Board::changed_readings()` gives both readings, `ChangedReading { now: "right.", was: "left", .. }`, so the page
+shows "Crack in the right window." with "right (was left)". The person confirms as with any item to confirm (an
+`Edited` makes it theirs). A change of other words ("change window to door") needs no mark.
+
 **Decisive words hidden in longer words.** A recogniser may write a side or a negation inside a longer word; a change
 near one could mean a part of it. List such words per language in `hidden_decisive` (JSON `hiddenDecisive`, default
 none). The lists tested in `spoken_changes.rs`:

@@ -23,6 +23,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
   in the guide). `LanguageDraft::agreements` (JSON `agreements`) lists phrases of agreement, by default for English
   "that's right", "that is right" and "correct": "No, that's right." is never a change. Both are written behind a new
   bit of the language's `digits_are_decisive` byte only when set, so earlier journals and digests stay the same.
+- Every carried-out spoken change of a decisive word is marked to confirm with both readings: the amendment keeps
+  what it replaced (`SourceText::was`), `Board::changed_readings()` lists `ChangedReading { source, now, was }` (JSON
+  board `changedReadings`), so a page shows "Crack in the right window." with "right (was left)", and the items holding
+  the new words are `ToConfirm`, listed in `readiness().to_confirm`.
 - `Command::LateText { part, text }` (JSON `{ kind: "lateText", part, text }`) gives the text of a part that ended not
   heard or missing: a `LateText` event (tag 22) makes it the part's phrase, the part leaves `readiness().not_heard`, and
   a change waiting on it is carried out on that part, in the same step and journalled. The server does not take it

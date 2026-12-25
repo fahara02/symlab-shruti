@@ -15,6 +15,17 @@ use crate::placement::sources::{SourceText, Sources, WordState};
 /// A word: its source and its position there.
 pub type WordKey = (Source, u32);
 
+/// A reading a spoken change of a decisive word made: shown to confirm with both readings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangedReading {
+    /// The amendment that holds the new words.
+    pub source: Source,
+    /// What it reads now.
+    pub now: Spoken,
+    /// What it read before the change.
+    pub was: Spoken,
+}
+
 /// Every heard word, the items made of them, and the open questions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Board {
@@ -133,6 +144,32 @@ impl Board {
             .get_mut(target.source)?
             .set_state(target.words, WordState::Replaced);
         Some(self.sources.amend(replacement))
+    }
+
+    /// The readings spoken changes of decisive words made, to confirm: each amendment with a
+    /// live word, what it reads now and what it read before ("right", was "left").
+    #[must_use]
+    pub fn changed_readings(&self) -> Vec<ChangedReading> {
+        let live = |text: &SourceText| {
+            (0..text.len()).any(|word| text.state(word) == Some(WordState::Live))
+        };
+        let changed = self.sources.iter().filter_map(|(source, text)| {
+            let was = text.was.clone().filter(|_| live(text))?;
+            let words = WordRange {
+                start: 0,
+                end: text.len(),
+            };
+            let now = Spoken::new(self.sources.text_of(&[Span {
+                source: *source,
+                words,
+            }])?);
+            Some(ChangedReading {
+                source: *source,
+                now,
+                was,
+            })
+        });
+        changed.collect()
     }
 
     /// Applies the changes of a placement.

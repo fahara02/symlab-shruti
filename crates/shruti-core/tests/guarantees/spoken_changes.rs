@@ -585,3 +585,72 @@ fn a_certain_change_is_still_carried_out() {
         still_whole(&dictation);
     }
 }
+
+// covers: REQ-FIX-006
+#[test]
+fn a_carried_out_change_of_a_decisive_word_is_marked_to_confirm_with_both_readings() {
+    for words in [ENGLISH, BANGLA] {
+        for said in [words.no_right, words.change] {
+            let mut dictation = dictation(words);
+            let step = say(&mut dictation, 0, words.left_window);
+            place(&mut dictation, &step);
+            let step = say(&mut dictation, 1, said);
+            assert_eq!(corrections(&step), 1, "{said}");
+            let readings = dictation.board().changed_readings();
+            assert_eq!(readings.len(), 1, "{said}");
+            assert_eq!(readings[0].now.as_str(), words.right, "{said}");
+            assert_eq!(readings[0].was.as_str(), words.left, "{said}");
+            let page = format!(
+                "{} (was {})",
+                readings[0].now.as_str(),
+                readings[0].was.as_str()
+            );
+            assert_eq!(page, format!("{} (was {})", words.right, words.left));
+            place(&mut dictation, &step);
+            let changed = dictation
+                .board()
+                .items
+                .iter()
+                .find(|item| {
+                    item.spans
+                        .iter()
+                        .any(|span| span.source == readings[0].source)
+                })
+                .expect("the new word is placed")
+                .clone();
+            assert_eq!(changed.certainty, Certainty::ToConfirm, "{said}");
+            let readiness = dictation.readiness();
+            assert!(readiness.to_confirm.contains(&changed.id), "{said}");
+            assert!(!readiness.ready, "{said}: not ready until confirmed");
+            still_whole(&dictation);
+        }
+    }
+}
+
+// covers: REQ-FIX-006
+#[test]
+fn a_change_of_words_that_are_not_decisive_needs_no_mark() {
+    for (code, before, said) in [
+        ("en", "Crack in the left window.", "Change window to door."),
+        ("bn", "বাম জানালায় ফাটল।", "বদলাও জানালায় কে দরজায়।"),
+    ] {
+        let words = if code == "en" { ENGLISH } else { BANGLA };
+        let mut dictation = dictation(words);
+        say(&mut dictation, 0, before);
+        let step = say(&mut dictation, 1, said);
+        assert_eq!(corrections(&step), 1, "{said}");
+        assert!(dictation.board().changed_readings().is_empty(), "{said}");
+        still_whole(&dictation);
+    }
+}
+
+// covers: REQ-FIX-003, REQ-FIX-006
+#[test]
+fn a_change_carried_out_on_late_text_is_marked_too() {
+    let (mut dictation, _) = across_a_part_not_heard(BANGLA, BANGLA.no_right);
+    late_text(&mut dictation, 1, BANGLA.left_window);
+    let readings = dictation.board().changed_readings();
+    assert_eq!(readings.len(), 1);
+    assert_eq!(readings[0].was.as_str(), BANGLA.left);
+    still_whole(&dictation);
+}

@@ -1,5 +1,6 @@
 {
   "board": {
+    "changedReadings": [],
     "changesNotMade": [],
     "focus": {
       "field": "findings",

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::base::fault::{InternalFault, ensure};
+use crate::base::spoken::Spoken;
 use crate::base::units::{Epoch, PartNo, QuestionId, Revision, SampleOffset, Seq};
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
@@ -228,6 +229,7 @@ impl Durable {
             matches!(with.source, Source::Part(_)),
             "correct-with-heard-words",
         )?;
+        let before = self.reading_before(target);
         let amendment = self.board.correct(target, with);
         let source = amendment.ok_or(InternalFault {
             rule: "correct-with-heard-words",
@@ -237,8 +239,34 @@ impl Durable {
             let code = self.language_heard(part);
             self.mark_decisive(source, &code);
         }
+        self.keep_was(source, before);
         self.owner_revision = self.owner_revision.next();
         Ok(())
+    }
+
+    /// The words a spoken change replaces, and whether one of them is decisive.
+    fn reading_before(&self, target: Span) -> (Option<Spoken>, bool) {
+        let was = self.board.sources.text_of(&[target]).map(Spoken::new);
+        let decisive = self.board.sources.get(target.source).is_some_and(|text| {
+            let start = usize::try_from(target.words.start).unwrap_or(usize::MAX);
+            let length = usize::try_from(target.words.len()).unwrap_or(0);
+            text.decisive
+                .iter()
+                .skip(start)
+                .take(length)
+                .any(|mark| *mark)
+        });
+        (was, decisive)
+    }
+
+    /// Keeps the words a spoken change replaced in its amendment, to be confirmed with both
+    /// readings, when the old or the new words hold a decisive word.
+    fn keep_was(&mut self, source: Source, (was, decisive): (Option<Spoken>, bool)) {
+        if let Some(text) = self.board.sources.get_mut(source) {
+            if decisive || text.decisive.iter().any(|mark| *mark) {
+                text.was = was;
+            }
+        }
     }
 
     /// Withdraws the words a spoken command takes besides its phrase (a command at the end of
