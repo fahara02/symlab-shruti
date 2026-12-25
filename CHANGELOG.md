@@ -10,6 +10,30 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 - `dictation.afterTyped(typed, said, code?)` in both npm packages (and `Engine::after_typed` in shruti-engine-json): what goes between words a person typed and words said after them, by the language's joining rule.
 
+- Headings misheard: a phrase that, as a whole and said alone, is close to a field's spoken name in its language
+  (`FieldDraft::names`) but not equal to it ("Sommery." for "Summary") raises a question of the new kind
+  `QuestionKind::NearHeading` (JSON `"nearHeading"`), option 0 the words as heard, option 1 the name; never a silent
+  guess. While it is open, every engine item holding words said after it names the question in `disputes` and is
+  shown to confirm; choosing the name makes it the phrase's words and everything is placed again. A second hearing
+  that wrote the name exactly settles it with no question. A phrase with a decisive word the name lacks ("Not
+  cracked.", "No.", "Left."), a name inside a longer sentence and the exact name stay text.
+- Setting `LanguageDraft::near_heading_permille` (JSON `nearHeadingPermille`): how far, in letter edits per
+  thousand letters, such a phrase may be from the name; 0 to 500, 0 never asks, default 300, measured on a table of
+  misheard headings and ordinary short answers (`recognition/heading.rs`). Left out, it takes the default, so 0.1.0
+  settings load unchanged.
+- `shruti-place`: the rule placer shows a phrase waiting in a `NearHeading` question as not placed, to confirm, and
+  routes the sentences after it to confirm until the next heading.
+- More spoken commands, fixed phrases set per language as before, several phrases per command:
+  `VoiceCommand::NewLine`, `NewParagraph` and `FullStop` (JSON `"newLine"`, `"newParagraph"`, `"fullStop"`) are text
+  commands: their words stay and the item holding them gets a form of the new rules `Rule::NewLine`,
+  `Rule::NewParagraph`, `Rule::FullStop`, so its text shows `\n`, `\n\n` or a full stop joined to the word before,
+  with the words said as the source. `StopDictation` (`"stopDictation"`) is a `spoken` event the host acts on;
+  `NextField` and `PreviousField` (`"nextField"`, `"previousField"`) move the cursor in page order, as a `focusSet`
+  event. The rule placer sends a text command where the sentence before it went.
+
+- Every question kind has the same shape: JSON questions (and `asked` history entries) carry `text`, the words to
+  show (option 0), beside `options`; `Question::text()` in Rust; `QuestionBase` in `index.d.ts`. A page may ignore an
+  unknown event or wish kind, never a question.
 - `@fhr-den/symlab-shruti-node`: the dictation as a native Node.js addon (napi-rs, crate `shruti-node`), for Node,
   Bun, Deno and Electron without WebAssembly. The same API and `index.d.ts` as `@fhr-den/symlab-shruti`, so
   switching is one import, and the same JSON for the same commands, byte for byte (a parity test compares every
@@ -110,6 +134,12 @@ All notable changes to Symlab Shruti are documented here. The format follows
   key is `HttpSetupError::BadKey`); `Secret::reveal` is public. `shruti_place_ai::Question` is now `ModelQuestion`.
 - The worker's code (`shruti_native::worker`) and shruti-serve's plumbing modules are `#[doc(hidden)]`: not part of
   the API.
+- Phrases are compared with marks that combine with a letter (vowel signs, hasanta, nukta) as letters, so a closing
+  hasanta is no longer cut off; a closing full stop or danda (`।`, `॥`) is still punctuation (`normal_form`).
+- A language's near-heading limit is written behind bit 2 of its `digits_are_decisive` byte, only when not 0;
+  the encoding version stays 5, and 0.1.0 journals read (the limit at 0, as they ran) to the same bytes. The golden
+  `fixed-dictation.journal` grows by those two bytes (its language has the default limit, 300), and the golden JSON
+  of questions gains `text`.
 
 ### Fixed
 - Reading the board cost words times phrases (REQ-PERF-001). `Board::reading` scanned every source for answers at

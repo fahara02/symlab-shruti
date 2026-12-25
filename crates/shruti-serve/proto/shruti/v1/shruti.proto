@@ -682,6 +682,9 @@ enum Rule {
   RULE_UNSPECIFIED = 0;
   RULE_NUMBER = 1; // spoken numbers as digits
   RULE_UNIT = 2; // a unit word as the language writes it
+  RULE_NEW_LINE = 3; // the words of a "new line" phrase, written as a line break
+  RULE_NEW_PARAGRAPH = 4; // the words of a "new paragraph" phrase, written as an empty line
+  RULE_FULL_STOP = 5; // the words of a "full stop" phrase, written as a full stop
 }
 
 message FormWritten {
@@ -694,6 +697,7 @@ enum QuestionKind {
   QUESTION_KIND_UNSPECIFIED = 0;
   QUESTION_KIND_HEARD_DIFFERENTLY = 1;
   QUESTION_KIND_HEARD_ONCE = 2;
+  QUESTION_KIND_NEAR_HEADING = 3; // a phrase alone close to a field's spoken name; option 1 is the name
 }
 
 message Question {
@@ -703,6 +707,7 @@ message Question {
   WordRange words = 4;
   repeated string options = 5;
   optional uint32 recommended = 6; // the option two of three hearings agree on; a hint only
+  string text = 7; // the words to show, option 0; the same for every kind: show any question by text and options
 }
 
 message Answered {
@@ -730,6 +735,12 @@ enum VoiceCommand {
   VOICE_COMMAND_CHANGE = 3; // "change <a> to <b>"
   VOICE_COMMAND_NEXT_ROW = 4; // the cursor moves to the next row of its group
   VOICE_COMMAND_GO_TO = 5; // "go to <name>": the cursor moves to that field
+  VOICE_COMMAND_NEW_LINE = 6; // a text command: its words stay, written as a line break
+  VOICE_COMMAND_NEW_PARAGRAPH = 7; // a text command: written as an empty line
+  VOICE_COMMAND_FULL_STOP = 8; // a text command: written as a full stop
+  VOICE_COMMAND_STOP_DICTATION = 9; // the host stops the dictation
+  VOICE_COMMAND_NEXT_FIELD = 10; // the cursor moves to the next field
+  VOICE_COMMAND_PREVIOUS_FIELD = 11; // the cursor moves to the field before
 }
 
 // A spoken correction replaced live words with heard words of the command's phrase.

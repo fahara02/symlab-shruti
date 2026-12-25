@@ -1,8 +1,11 @@
 //! Spoken commands: a phrase that is, as a whole, one of its language's command phrases or fits
 //! one of its command patterns. "scratch that" takes out the phrase before; "no, <word>" and
 //! "change <a> to <b>" replace heard words by heard words, keeping their place; "next row" and
-//! "go to <name>" move the cursor. Every effect is an event, and the command's own words are
-//! taken out (withdrawn) in the same step, so they are counted and never placed.
+//! "go to <name>", "next field" and "previous field" move the cursor; "stop dictation" is an
+//! event the host acts on. Every effect is an event, and the command's own words are taken out
+//! (withdrawn) in the same step, so they are counted and never placed. Text commands ("new
+//! line", "new paragraph", "full stop") are no action: their words stay and are placed, and the
+//! item holding them writes the mark (see `placement/forms.rs`).
 //!
 //! A command that cannot act (nothing to correct, no such field, no row) is no command: its
 //! phrase stays as words, where the person sees it. A correction whose words two hearings heard
@@ -27,6 +30,8 @@ use crate::placement::board::WordKey;
 pub enum VoiceAction {
     /// Take out the phrase before.
     UndoLast,
+    /// Tell the host to stop the dictation.
+    Stop,
     /// Replace the words of `target` by the heard words `with`.
     Correct {
         /// The command said.
@@ -50,6 +55,7 @@ impl VoiceAction {
     fn command(&self) -> VoiceCommand {
         match self {
             VoiceAction::UndoLast => VoiceCommand::UndoLast,
+            VoiceAction::Stop => VoiceCommand::StopDictation,
             VoiceAction::Correct { command, .. } | VoiceAction::Focus { command, .. } => *command,
         }
     }
@@ -61,19 +67,64 @@ impl Stepper<'_> {
         let language = self.settings.language(&phrase.language)?;
         let text = phrase.text.as_str();
         if let Some(command) = language.command(text) {
-            return match command {
-                VoiceCommand::UndoLast => Some(VoiceAction::UndoLast),
-                VoiceCommand::NextRow => self.next_row(),
-                VoiceCommand::CorrectLast | VoiceCommand::Change | VoiceCommand::GoTo => None,
-            };
+            return self.fixed_action(command);
         }
         let matched = language.pattern(text).filter(|_| !disputed)?;
         match matched.command {
             VoiceCommand::CorrectLast => self.correct_last(phrase, matched.first, language),
             VoiceCommand::Change => self.change(phrase, matched, language),
             VoiceCommand::GoTo => self.go_to(phrase, matched.first),
-            VoiceCommand::UndoLast | VoiceCommand::NextRow => None,
+            VoiceCommand::UndoLast
+            | VoiceCommand::NextRow
+            | VoiceCommand::NewLine
+            | VoiceCommand::NewParagraph
+            | VoiceCommand::FullStop
+            | VoiceCommand::StopDictation
+            | VoiceCommand::NextField
+            | VoiceCommand::PreviousField => None,
         }
+    }
+
+    /// What a fixed command phrase does; `None` for a text command, whose words stay.
+    fn fixed_action(&self, command: VoiceCommand) -> Option<VoiceAction> {
+        match command {
+            VoiceCommand::UndoLast => Some(VoiceAction::UndoLast),
+            VoiceCommand::StopDictation => Some(VoiceAction::Stop),
+            VoiceCommand::NextRow => self.next_row(),
+            VoiceCommand::NextField => self.next_field(true),
+            VoiceCommand::PreviousField => self.next_field(false),
+            VoiceCommand::CorrectLast
+            | VoiceCommand::Change
+            | VoiceCommand::GoTo
+            | VoiceCommand::NewLine
+            | VoiceCommand::NewParagraph
+            | VoiceCommand::FullStop => None,
+        }
+    }
+
+    /// "next field" or "previous field": the next field of the layout that takes words, after
+    /// or before the cursor's; with no cursor, "next field" goes to the first. A field of a group
+    /// keeps the cursor's row, or takes the first.
+    fn next_field(&self, forward: bool) -> Option<VoiceAction> {
+        let layout = self.settings.layout();
+        let now = &self.durable.focus;
+        let field = layout.field_beside(now.field.as_ref(), forward)?;
+        let row = match layout.shape(field)? {
+            FieldShape::Plain => 0,
+            FieldShape::InRows => now.row.max(1),
+            FieldShape::Group => return None,
+        };
+        let focus = Focus {
+            field: Some(field.clone()),
+            row,
+            only: now.only,
+        };
+        let command = if forward {
+            VoiceCommand::NextField
+        } else {
+            VoiceCommand::PreviousField
+        };
+        Some(VoiceAction::Focus { command, focus })
     }
 
     /// Does a spoken command, then takes its own phrase out.
@@ -84,6 +135,7 @@ impl Stepper<'_> {
             .flatten();
         self.emit(EventKind::Spoken { part, command });
         match action {
+            VoiceAction::Stop => {}
             VoiceAction::UndoLast if sentence.is_some() => {
                 sentence
                     .into_iter()

@@ -7,8 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::encoding::reader::{DecodeError, Decoder};
-use crate::encoding::writer::Encoder;
+use crate::base::units::Permille;
+use crate::encoding::reader::{Decode, DecodeError, Decoder};
+use crate::encoding::writer::{Encode, Encoder};
 use crate::model::defaults::WORD_LIST_MAX;
 use crate::model::form::VoiceCommand;
 use crate::model::grammar::{Grammar, data};
@@ -20,6 +21,9 @@ use crate::model::spelling::{folded, is_digit_zero, written_with};
 const EXTENDED: u8 = 2;
 /// The bit that says a grammar the host gave follows (after the new settings, when they do).
 const GRAMMAR: u8 = 4;
+/// The bit that says a near-heading limit other than 0 follows (after the grammar, when it
+/// does): a language read from 0.1.0 has none, so it never asks about a misheard heading.
+const NEAR_HEADING: u8 = 8;
 
 /// A language's newer settings, and the forms derived from its lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -81,11 +85,19 @@ impl More {
         }
     }
 
-    /// Writes `digits_are_decisive`, and the newer settings when one is not its default.
-    pub(super) fn encode_with(&self, digits_are_decisive: bool, out: &mut Encoder) {
+    /// Writes `digits_are_decisive`, the newer settings when one is not its default, the
+    /// grammar the host gave, and the near-heading limit when it is not 0.
+    pub(super) fn encode_with(
+        &self,
+        (digits_are_decisive, near_heading): (bool, Permille),
+        out: &mut Encoder,
+    ) {
         let extended = !self.is_default();
         let grammar = !self.given_grammar.is_empty();
-        let flag = if extended { EXTENDED } else { 0 } | if grammar { GRAMMAR } else { 0 };
+        let near = near_heading.get() != 0;
+        let flag = if extended { EXTENDED } else { 0 }
+            | if grammar { GRAMMAR } else { 0 }
+            | if near { NEAR_HEADING } else { 0 };
         out.tag(u8::from(digits_are_decisive) | flag);
         if extended {
             out.list(&self.trailing.iter().copied().collect::<Vec<_>>());
@@ -96,13 +108,17 @@ impl More {
         if grammar {
             self.given_grammar.encode(out);
         }
+        if near {
+            near_heading.encode(out);
+        }
     }
 
-    /// Reads what `encode_with` wrote: `digits_are_decisive` and the newer settings.
-    pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More), DecodeError> {
+    /// Reads what `encode_with` wrote: `digits_are_decisive`, the newer settings, the grammar
+    /// and the near-heading limit (0 when none was written).
+    pub(super) fn decoded(input: &mut Decoder<'_>) -> Result<(bool, More, Permille), DecodeError> {
         let at = input.position();
         let byte = input.tag()?;
-        if byte > (GRAMMAR | EXTENDED | 1) {
+        if byte > (NEAR_HEADING | GRAMMAR | EXTENDED | 1) {
             return Err(DecodeError::BadTag { at });
         }
         let digits_are_decisive = (byte & 1) == 1;
@@ -118,7 +134,21 @@ impl More {
                 return Err(DecodeError::NotCanonical { at: grammar_at });
             }
         }
-        Ok((digits_are_decisive, more))
+        let near_heading = Self::near_heading(input, byte)?;
+        Ok((digits_are_decisive, more, near_heading))
+    }
+
+    /// The near-heading limit after the byte, when its bit says one follows; 0 otherwise.
+    fn near_heading(input: &mut Decoder<'_>, byte: u8) -> Result<Permille, DecodeError> {
+        if byte & NEAR_HEADING == 0 {
+            return Ok(Permille::default());
+        }
+        let near_at = input.position();
+        let near = Permille::decode(input)?;
+        if near.get() == 0 {
+            return Err(DecodeError::NotCanonical { at: near_at });
+        }
+        Ok(near)
     }
 
     /// Reads the newer settings that follow the flag `EXTENDED`.
@@ -222,6 +252,7 @@ impl Language {
 #[cfg(test)]
 mod tests {
     use super::More;
+    use crate::base::units::Permille;
     use crate::encoding::reader::{DecodeError, Decoder};
     use crate::encoding::writer::Encoder;
     use crate::model::form::VoiceCommand;
@@ -229,7 +260,7 @@ mod tests {
     fn bytes(more: &More, digits: bool) -> Vec<u8> {
         let mut out = Encoder::new();
         let start = out.bytes().len();
-        more.encode_with(digits, &mut out);
+        more.encode_with((digits, Permille::default()), &mut out);
         out.bytes()[start..].to_vec()
     }
 
@@ -247,7 +278,7 @@ mod tests {
         let written = bytes(&set, true);
         assert_eq!(written[0], 3);
         let read = More::decoded(&mut Decoder::new(&written)).unwrap();
-        assert_eq!(read, (true, set));
+        assert_eq!(read, (true, set, Permille::default()));
     }
 
     // covers: REQ-SAME-002
@@ -256,9 +287,24 @@ mod tests {
         let empty = [2, 0, 0, 0];
         let read = More::decoded(&mut Decoder::new(&empty));
         assert_eq!(read, Err(DecodeError::NotCanonical { at: 0 }));
-        let read = More::decoded(&mut Decoder::new(&[8]));
+        let read = More::decoded(&mut Decoder::new(&[16]));
         assert_eq!(read, Err(DecodeError::BadTag { at: 0 }));
         let bad_zero = [2, 0, 1, 0x80, 0x80, 0xC4, 0x00, 0];
         assert!(More::decoded(&mut Decoder::new(&bad_zero)).is_err());
+    }
+
+    // covers: REQ-HEAD-004
+    #[test]
+    fn a_near_heading_limit_is_written_only_when_not_zero() {
+        let mut out = Encoder::new();
+        let start = out.bytes().len();
+        let limit = Permille::new(300).unwrap();
+        More::default().encode_with((true, limit), &mut out);
+        let written = out.bytes()[start..].to_vec();
+        assert_eq!(written, vec![9, 0xAC, 0x02]);
+        let read = More::decoded(&mut Decoder::new(&written)).unwrap();
+        assert_eq!(read, (true, More::default(), limit));
+        let zero = More::decoded(&mut Decoder::new(&[8, 0]));
+        assert_eq!(zero, Err(DecodeError::NotCanonical { at: 1 }));
     }
 }

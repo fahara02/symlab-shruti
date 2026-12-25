@@ -37,6 +37,7 @@
           <li><a href="#show-questions-and-doubt">Show questions and doubt</a></li>
           <li><a href="#corrections-by-voice">Corrections by voice</a></li>
           <li><a href="#one-sentence-or-two">One sentence or two</a></li>
+          <li><a href="#headings-misheard">Headings misheard</a></li>
           <li><a href="#words-per-field">Words per field</a></li>
           <li><a href="#two-languages-in-one-dictation">Two languages in one dictation</a></li>
           <li><a href="#a-third-hearing">A third hearing</a></li>
@@ -185,7 +186,9 @@ to recognisers only with parts of this language; <code>decisive</code> words, co
 <code>phantoms</code>, phrases recognisers are known to write over silence or noise (an answer that is nothing but one of them is
 refused); <code>number_words</code> (such as <code>(&quot;twelve&quot;, 12)</code>, <code>(&quot;hundred&quot;, 100)</code>), <code>number_joiners</code> (such as &quot;and&quot;) and
 <code>units</code> (such as <code>(&quot;millimetres&quot;, &quot;mm&quot;)</code>), for the rules of form; and <code>equivalents</code>, groups of words that mean the same when two hearings are compared, such as <code>[&quot;18&quot;, &quot;eighteen&quot;]</code>. A
-group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal.</p>
+group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal. <code>near_heading_permille</code> (300 from
+<code>new</code>; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language and still be
+put to the person as that heading misheard (see <a href="#headings-misheard">Headings misheard</a>).</p>
 <p>Newer language settings, each off by default: <code>trailing_commands</code>, fixed commands that also act at the end of a
 phrase (below); <code>undo_last_sentence</code>, &quot;scratch that&quot; takes back only the last sentence of a part; and <code>digit_zero</code>,
 the zero of the digits phrases are written in (<code>'০'</code>: every digit a recogniser writes, and the digits of the number
@@ -275,7 +278,7 @@ confirm&quot;, whatever the placer said.</p>
 its fields repeat in rows, from 1. <code>FieldDraft::alone(id)</code> is a field that takes a decisive word by itself, such as a
 side or a yes or no; only there may a decisive word stand apart from the word after it.</p>
 <h3 id="settings-reference"><a class="anchor" href="#settings-reference">Settings reference</a></h3>
-<p>34 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
+<p>35 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
 outside its range is a <code>SettingsProblem::OutOfRange</code> naming the setting. A &quot;fixed&quot; limit is not a setting: the
 default is the limit.</p>
 <div class="table"><table>
@@ -310,6 +313,7 @@ default is the limit.</p>
 <tr><td><code>correction_reach_phrases</code></td><td>5</td><td>not a setting</td><td>fixed: phrases a spoken &quot;change … to …&quot; looks back over</td><td>Phrases, counted back from the last, in which &quot;change &lt;a&gt; to &lt;b&gt;&quot; looks for the words <code>a</code>. A person correcting by voice means what they just said; reaching further back would let a common word be changed in a phrase they no longer see.</td></tr>
 <tr><td><code>command_pause_ms</code></td><td>300 ms</td><td>not a setting</td><td>fixed: silence in the word times before a command at the end of a phrase</td><td>The silence in a phrase's word times before a command that makes it a command at the end of the phrase (&quot;left window cracked ... scratch that&quot;). Words of one breath stand closer than 300 ms; a pause a client cuts a part at is longer (often 600 ms and more).</td></tr>
 <tr><td><code>foreign_share_permille</code></td><td>300 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>LanguageDraft::foreign_share_permille</code></td><td>Share of letters from scripts the language does not allow, above which an answer is refused.</td></tr>
+<tr><td><code>near_heading_permille</code></td><td>300 ‰</td><td>0 ‰ to 500 ‰</td><td><code>LanguageDraft::near_heading_permille</code></td><td>How far a phrase said alone may be from a field's spoken name and still be asked about as that heading misheard: edits of letters per thousand letters of the longer of the two. 300 is measured: misheard headings (&quot;sommery&quot; for &quot;summary&quot;, &quot;note&quot; for &quot;notes&quot;) lie at 285 or below, ordinary short answers (&quot;no&quot;, &quot;none&quot;, &quot;sorry&quot;, &quot;left&quot;) at 400 or above; see the table in <code>recognition/heading.rs</code>. 0: never asked. Above 500, half the letters could differ.</td></tr>
 <tr><td><code>low_confidence_permille</code></td><td>0 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>SettingsDraft::low_confidence_permille</code></td><td>Confidence below which a phrase is shown as low. 0: never.</td></tr>
 <tr><td><code>part_gaps_max</code></td><td>32</td><td>1 to 1,024</td><td><code>limits.part_gaps_max</code></td><td>Gaps remembered in one part; a part with more is not heard.</td></tr>
 <tr><td><code>recognisers_max</code></td><td>16</td><td>not a setting</td><td>fixed: recognisers in <code>SettingsDraft::recognisers</code></td><td>Recognisers in the settings.</td></tr>
@@ -587,6 +591,8 @@ finished: true</code></pre>
 <p><code>Dictation::events_after(seq)</code> gives the events after a number: use it to send a client what it missed after a lost
 connection.</p>
 <h2 id="show-questions-and-doubt"><a class="anchor" href="#show-questions-and-doubt">Show questions and doubt</a></h2>
+<p>Every question, of any kind, has the same fields: <code>Question::text()</code> (option 0, the words to show) and <code>options</code>.
+A host may ignore an event or wish kind it does not know, never a question: show it by its text and options.</p>
 <p>The engine makes sure doubt is there; showing it is the host's job. A page that shows Shruti's words should:</p>
 <ul>
 <li><strong>Show items to confirm differently.</strong> An item with <code>certainty: Certainty::ToConfirm</code> is not settled. Mark it (an
@@ -767,8 +773,14 @@ VoiceCommand::NextRow)]</code>. <strong>Patterns</strong> take heard words: a <c
 <tr><td>&quot;no, right&quot;</td><td>pattern <code>CorrectLast</code>, prefix &quot;no&quot;</td><td>The last decisive word of the phrase before becomes the heard word, which must itself be decisive.</td></tr>
 <tr><td>&quot;change twelve to fifteen&quot;</td><td>pattern <code>Change</code>, prefix &quot;change&quot;, middle &quot;to&quot;</td><td>The last occurrence of the heard &quot;twelve&quot; in the last five phrases becomes the heard &quot;fifteen&quot;.</td></tr>
 <tr><td>&quot;go to notes&quot;</td><td>pattern <code>GoTo</code>, prefix &quot;go to&quot;</td><td>The cursor moves to the field the language names &quot;notes&quot; (<code>FieldDraft.names</code>).</td></tr>
+<tr><td>&quot;next field&quot;, &quot;previous field&quot;</td><td>fixed, <code>NextField</code>, <code>PreviousField</code></td><td>The cursor moves to the next or previous field of the layout that takes words; with no cursor, &quot;next field&quot; goes to the first.</td></tr>
+<tr><td>&quot;stop dictation&quot;</td><td>fixed, <code>StopDictation</code></td><td>A <code>Spoken</code> event the host acts on by sending <code>Command::Stop</code>; the core does not stop by itself.</td></tr>
+<tr><td>&quot;new line&quot;, &quot;new paragraph&quot;, &quot;full stop&quot;</td><td>fixed, <code>NewLine</code>, <code>NewParagraph</code>, <code>FullStop</code></td><td>Text commands: the words stay and are placed; the item holding all of them shows a line break (<code>\n</code>), an empty line (<code>\n\n</code>) or a full stop joined to the word before, as a form (<code>Rule::NewLine</code>, <code>Rule::NewParagraph</code>, <code>Rule::FullStop</code>) whose source is the words said.</td></tr>
 </tbody>
 </table></div>
+<p>Several phrases may name one command (<code>(&quot;full stop&quot;, FullStop)</code> and <code>(&quot;period&quot;, FullStop)</code>). A phrase is compared in
+normal form: marks that combine with a letter (vowel signs, hasanta, nukta) count as letters, and a closing full stop
+or danda (<code>।</code>, <code>॥</code>) is punctuation, so <code>(&quot;মুছে দাও&quot;, UndoLast)</code> matches &quot;মুছে দাও&quot;, &quot;মুছে দাও।&quot; and &quot;মুছে দাও ।&quot;.</p>
 <p>A phrase is a command only when all of it fits, so &quot;no crack seen&quot; stays words: &quot;no&quot; is followed by more than one
 word. A correction is made of heard words, keeps the place of the word it replaces, and is an event of its own,
 <code>Corrected</code>; the replaced word is marked replaced and still counted. A command that cannot act (nothing to correct,
@@ -826,6 +838,22 @@ are the sides and positions said before a noun (none in Spanish, where they foll
 <p>Known limits: a side used as a noun at a part's end (&quot;a crack on the left&quot; + &quot;door is new&quot;) joins as a head; a word
 in a head-final language that ends like a case ending but is no closed-class word (a verb in -য়) counts as one; a
 noun phrase that is the same in shape as an answer (&quot;La puerta no&quot; + &quot;tiene grietas&quot;) is read as an answer.</p>
+<h2 id="headings-misheard"><a class="anchor" href="#headings-misheard">Headings misheard</a></h2>
+<p>A spoken heading decides where everything after it goes, so a misheard one (&quot;Sommery.&quot; for &quot;Summary&quot;) would send
+every later phrase to the wrong field. When a whole phrase, said alone, is close to a field's spoken name in its
+language (<code>FieldDraft::names</code>) but not equal to it, the core asks: a question of kind <code>QuestionKind::NearHeading</code>,
+option 0 the phrase as heard, option 1 the name. While it is open, every item holding words said after it names the
+question in <code>disputes</code> and is shown to confirm; the rule placer shows the phrase itself as not placed. Choosing 1
+makes the name the phrase's words (a heading, then), and the next placement places everything again; choosing 0 or
+dismissing keeps the words as text. It is never a silent guess.</p>
+<p>Closeness is counted in letter edits (insert, delete, replace) per thousand letters of the longer of the phrase and
+the name, both in normal form, marks that combine with a letter counted as letters; the limit is the language's
+<code>near_heading_permille</code>, 300 by default. The default is measured: misheard headings such as &quot;sommery&quot; for &quot;summary&quot;
+(285) and &quot;note&quot; for &quot;notes&quot; (200) lie at or below it, ordinary short answers such as &quot;none&quot; (400), &quot;sorry&quot; (571) and
+&quot;no&quot; (600) above it; the table is in <code>crates/shruti-core/src/recognition/heading.rs</code>. Never asked about: a phrase
+with a decisive word the name does not hold (&quot;Not cracked.&quot;, &quot;No.&quot;, &quot;Left.&quot;), a phrase of more words than the name
+and one more (a name inside a sentence), and the exact name. When a second hearing wrote the name exactly, that
+settles it: the second hearing's words are the phrase, with no question.</p>
 <h2 id="words-per-field"><a class="anchor" href="#words-per-field">Words per field</a></h2>
 <p>A field may carry words recognisers should expect while the cursor stands in it, <code>FieldDraft.words</code>: &quot;millimetres&quot;
 for a measurement, &quot;left&quot; and &quot;right&quot; for a side. Each hearing's word list is the language's words plus the focused

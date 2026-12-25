@@ -48,6 +48,7 @@
           <li><a href="#ready-to-sign">Ready to sign</a></li>
           <li><a href="#audit-trail">Audit trail</a></li>
           <li><a href="#spoken-commands">Spoken commands</a></li>
+          <li><a href="#headings-misheard">Headings misheard</a></li>
           <li><a href="#live-words">Live words</a></li>
           <li><a href="#simulation">Simulation</a></li>
           <li><a href="#cost-as-a-dictation-grows">Cost as a dictation grows</a></li>
@@ -187,6 +188,7 @@ table from requirement to test. Guarantee numbers are those of DESIGN.md.</p>
 <tr><td>REQ-DOUBT-006</td><td>Decisive words and word lists belong to a language; a hearing wish carries its own language's list only.</td></tr>
 <tr><td>REQ-DOUBT-011</td><td>A hearing's word list is its language's list and the words of the field the cursor stands in that are written in the language's scripts, each once, within <code>word_list_max</code>; when the limit is reached the field's words are kept and the language's fill the rest.</td></tr>
 <tr><td>REQ-DOUBT-012</td><td>With <code>third_hearing</code> set, two hearings that differ in a decisive word are put to the next recogniser of the language before the phrase is written, while the part's sound is held and within the part's budget; its question then names the option two of the three hearings agree on (<code>recommended</code>), and nothing is settled without the person. Without a third recogniser, a third answer, or time left, the question is raised as before, with no recommendation.</td></tr>
+<tr><td>REQ-DOUBT-015</td><td>Every kind of question has the same fields in the same places (Rust <code>Question</code>, JSON <code>{ id, kind, part, words, text, options, recommended }</code>): <code>text</code> is the words to show (option 0) and <code>options</code> the choices, so a page that does not know a kind still shows the question by its text and options. Unknown kinds may be ignored for events and wishes, never for questions.</td></tr>
 </tbody>
 </table></div>
 <h2 id="11-bounded"><a class="anchor" href="#11-bounded">11 Bounded</a></h2>
@@ -300,6 +302,21 @@ sentence only where the first cannot end or the second cannot begin (<code>Langu
 <tr><td>REQ-VOICE-006</td><td>A fixed command the language switches on in <code>trailing_commands</code> also acts at the end of a longer phrase, but only where it is a sentence of its own or stands after a pause of <code>command_pause_ms</code> in the word times; anywhere else, and when a dispute meets its words, it stays as words. Its own words are withdrawn; &quot;scratch that&quot; there undoes its phrase (or, with <code>undo_last_sentence</code>, only the sentence before it). Nothing is switched on by default, and a command that moves the cursor cannot be switched on. The words taken are worked out again from the events.</td></tr>
 <tr><td>REQ-VOICE-008</td><td>With a language's <code>undo_last_sentence</code> on, &quot;scratch that&quot; (said alone, or at the end of a phrase) takes back only the last sentence of the phrase, back to a sentence end or a pause in the word times: its words are withdrawn and the engine's items holding them go. A phrase of one sentence, or a last sentence with a word the person holds or a question waits on, is undone as a whole. Off (the default), the whole phrase goes, as in 0.1.0.</td></tr>
 <tr><td>REQ-VOICE-007</td><td>Corrections never eat findings: &quot;no&quot; followed by anything but one heard decisive word (&quot;No crack.&quot;, &quot;No left window.&quot;, &quot;No.&quot;), in any language (&quot;না ফাটল।&quot;), stays as words, and so does a correction with no decisive word before it.</td></tr>
+<tr><td>REQ-VOICE-009</td><td>Text commands (<code>NewLine</code>, <code>NewParagraph</code>, <code>FullStop</code>), each a phrase said alone, are no action: their words stay, and the item holding all of them gets the form of the rule of the same name from the core, so its text shows a line break, an empty line or a full stop joined to the word before, with the heard words as the source. Several phrases may name one command; inside a longer phrase they are words. The rule placer sends such a phrase where the sentence before it went.</td></tr>
+<tr><td>REQ-VOICE-010</td><td><code>StopDictation</code> is a <code>Spoken</code> event the host acts on, its words withdrawn; <code>NextField</code> and <code>PreviousField</code> move the cursor to the next or previous field of the layout that takes words (with no cursor, &quot;next field&quot; goes to the first), as an event; a move that cannot be made stays words.</td></tr>
+<tr><td>REQ-VOICE-011</td><td>A phrase is compared with its words in normal form, where marks that combine with a letter (vowel signs, hasanta, nukta) count as letters and a closing full stop or danda (<code>।</code>, <code>॥</code>) is punctuation: <code>মুছে দাও</code> matches with and without <code>।</code>.</td></tr>
+</tbody>
+</table></div>
+<h2 id="headings-misheard"><a class="anchor" href="#headings-misheard">Headings misheard</a></h2>
+<div class="table"><table>
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>REQ-HEAD-001</td><td>A phrase that, as a whole and said alone, is close to a spoken name of a field in its language (<code>FieldDraft::names</code>) but not equal to it raises a question of kind <code>NearHeading</code>, holding all its words, with the phrase as heard as option 0 and the name as option 1; never a silent guess. While it is open, every engine item holding a word of a later phrase (or of an answer standing in one) names it and is shown to confirm; choosing the name makes it the phrase's words, and everything is placed again.</td></tr>
+<tr><td>REQ-HEAD-002</td><td>Closeness is letter edits per thousand letters of the longer of the phrase and the name, in normal form; the limit is a setting per language, <code>near_heading_permille</code> (0 to 500, 0 never asks), with a measured default (300) that separates misheard headings from ordinary short answers, held by a table in a test.</td></tr>
+<tr><td>REQ-HEAD-003</td><td>Stays text, with no question: a phrase holding a decisive word the name does not hold (&quot;Not cracked.&quot;, &quot;No.&quot;, &quot;Left.&quot;), a phrase of more words than the name and one more (a name inside a longer sentence), and the exact name.</td></tr>
+<tr><td>REQ-HEAD-004</td><td>The limit is read from settings with a default when left out, so earlier settings load unchanged; it is written in a journal only when not 0, behind a flag bit, so the encoding version stays 5 and a 0.1.0 journal reads (with the limit at 0, as it ran) and encodes to the same bytes.</td></tr>
+<tr><td>REQ-HEAD-005</td><td>When the first hearing is close to a name and the second hearing wrote that name exactly, the second hearing's answer is the phrase, with no question.</td></tr>
+<tr><td>REQ-HEAD-006</td><td>The rule placer shows a phrase waiting in a <code>NearHeading</code> question as not placed, to confirm, and routes the sentences after it to confirm until the next heading.</td></tr>
 </tbody>
 </table></div>
 <h2 id="live-words"><a class="anchor" href="#live-words">Live words</a></h2>

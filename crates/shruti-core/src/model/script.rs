@@ -37,6 +37,37 @@ const RANGES: [(u32, u32, Script); 9] = [
     (0xFB50, 0xFDFF, Script::Arabic),
 ];
 
+/// Code point ranges of marks that combine with the letter before them (Unicode categories Mn
+/// and Mc) in the listed scripts and the general combining blocks. A table, not logic.
+const MARKS: [(u32, u32); 17] = [
+    (0x0300, 0x036F),
+    (0x0483, 0x0489),
+    (0x0610, 0x061A),
+    (0x064B, 0x065F),
+    (0x0670, 0x0670),
+    (0x06D6, 0x06ED),
+    (0x0900, 0x0903),
+    (0x093A, 0x094F),
+    (0x0951, 0x0957),
+    (0x0962, 0x0963),
+    (0x0981, 0x0983),
+    (0x09BC, 0x09D7),
+    (0x09E2, 0x09E3),
+    (0x09FE, 0x09FE),
+    (0x1AB0, 0x1AFF),
+    (0x1DC0, 0x1DFF),
+    (0x20D0, 0x20FF),
+];
+
+/// True when the character is a mark that combines with the letter before it.
+#[must_use]
+pub fn is_mark(letter: char) -> bool {
+    let code = u32::from(letter);
+    MARKS
+        .iter()
+        .any(|(low, high)| code >= *low && code <= *high)
+}
+
 impl Script {
     /// The script of a letter; `None` for anything that is not a letter.
     #[must_use]

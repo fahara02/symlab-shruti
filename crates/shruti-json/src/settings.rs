@@ -64,7 +64,7 @@ pub fn read_settings(value: &Value, path: &str) -> Result<SettingsDraft, JsonPro
 }
 
 /// The keys of a language.
-const LANGUAGE_KEYS: [&str; 17] = [
+const LANGUAGE_KEYS: [&str; 18] = [
     "patterns",
     "code",
     "scripts",
@@ -82,6 +82,7 @@ const LANGUAGE_KEYS: [&str; 17] = [
     "trailingCommands",
     "digitZero",
     "undoLastSentence",
+    "nearHeadingPermille",
 ];
 
 /// Reads a language: `code` and `scripts` are needed, the rest take `LanguageDraft::new`'s.
@@ -107,6 +108,8 @@ fn read_language(value: &Value, path: &str) -> Result<LanguageDraft, JsonProblem
     language.digits_are_decisive = object.bool_or("digitsAreDecisive", true)?;
     let share = language.foreign_share_permille;
     language.foreign_share_permille = object.whole_or("foreignSharePermille", share)?;
+    let near = language.near_heading_permille;
+    language.near_heading_permille = object.whole_or("nearHeadingPermille", near)?;
     let numbers = object.array("numberWords")?.into_iter();
     language.number_words = numbers
         .map(|(number, at)| read_number_word(number, &at))
@@ -165,7 +168,8 @@ fn read_field_name(value: &Value, path: &str) -> Result<(String, String), JsonPr
 }
 
 /// Reads `{ phrase, command }`: a phrase that is a command when said on its own
-/// (`"undoLast"` or `"nextRow"`; the check refuses a command that takes heard words here).
+/// (`"undoLast"`, `"nextRow"`, `"newLine"`, `"newParagraph"`, `"fullStop"`, `"stopDictation"`,
+/// `"nextField"` or `"previousField"`; the check refuses a command that takes heard words here).
 fn read_voice_command(value: &Value, path: &str) -> Result<(String, VoiceCommand), JsonProblem> {
     let object = Object::open(value, path, &["phrase", "command"])?;
     let command = read_command_name(&object)?;
@@ -187,7 +191,19 @@ fn read_pattern(value: &Value, path: &str) -> Result<CommandPattern, JsonProblem
 }
 
 /// The names of the spoken commands, in the order of `VoiceCommand`.
-const COMMAND_NAMES: [&str; 5] = ["undoLast", "correctLast", "change", "nextRow", "goTo"];
+const COMMAND_NAMES: [&str; 11] = [
+    "undoLast",
+    "correctLast",
+    "change",
+    "nextRow",
+    "goTo",
+    "newLine",
+    "newParagraph",
+    "fullStop",
+    "stopDictation",
+    "nextField",
+    "previousField",
+];
 
 /// Reads the `command` of an object by its name.
 fn read_command_name(object: &Object<'_>) -> Result<VoiceCommand, JsonProblem> {
@@ -203,6 +219,12 @@ fn command_named(name: &str, path: &str) -> Result<VoiceCommand, JsonProblem> {
         "change" => VoiceCommand::Change,
         "nextRow" => VoiceCommand::NextRow,
         "goTo" => VoiceCommand::GoTo,
+        "newLine" => VoiceCommand::NewLine,
+        "newParagraph" => VoiceCommand::NewParagraph,
+        "fullStop" => VoiceCommand::FullStop,
+        "stopDictation" => VoiceCommand::StopDictation,
+        "nextField" => VoiceCommand::NextField,
+        "previousField" => VoiceCommand::PreviousField,
         _ => return Err(unknown_name(path, &COMMAND_NAMES)),
     })
 }
@@ -491,6 +513,7 @@ mod tests {
         english.decisive = vec!["left".to_owned(), "no".to_owned()];
         english.digits_are_decisive = false;
         english.foreign_share_permille = 300;
+        english.near_heading_permille = 250;
         english.phantoms = vec!["thank you".to_owned()];
         english.number_words = vec![("eighteen".to_owned(), 18), ("hundred".to_owned(), 100)];
         english.number_joiners = vec!["and".to_owned()];
@@ -554,7 +577,7 @@ mod tests {
                 "numberJoiners": ["and"], "decimalPoints": ["point"],
                 "commands": [{ "phrase": "scratch that", "command": "undoLast" }],
                 "units": [{ "word": "millimetres", "written": "mm" }],
-                "equivalents": [["18", "eighteen"]],
+                "equivalents": [["18", "eighteen"]], "nearHeadingPermille": 250,
             }],
             "recognisers": [
                 { "name": "cloud" },

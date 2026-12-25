@@ -307,6 +307,9 @@ fn form(form: &Form) -> wire::FormWritten {
     let rule = match form.rule {
         Rule::Number => wire::Rule::Number,
         Rule::Unit => wire::Rule::Unit,
+        Rule::NewLine => wire::Rule::NewLine,
+        Rule::NewParagraph => wire::Rule::NewParagraph,
+        Rule::FullStop => wire::Rule::FullStop,
     };
     wire::FormWritten {
         rule: rule.into(),
@@ -320,6 +323,7 @@ fn question_of(question: &Question) -> wire::Question {
     let kind = match question.kind {
         QuestionKind::HeardDifferently => wire::QuestionKind::HeardDifferently,
         QuestionKind::HeardOnce => wire::QuestionKind::HeardOnce,
+        QuestionKind::NearHeading => wire::QuestionKind::NearHeading,
     };
     wire::Question {
         id: question.id.0,
@@ -332,6 +336,7 @@ fn question_of(question: &Question) -> wire::Question {
             .map(|option| option.as_str().to_owned())
             .collect(),
         recommended: question.recommended,
+        text: question.text().to_owned(),
     }
 }
 
@@ -376,6 +381,12 @@ const fn voice_command(command: VoiceCommand) -> wire::VoiceCommand {
         VoiceCommand::Change => wire::VoiceCommand::Change,
         VoiceCommand::NextRow => wire::VoiceCommand::NextRow,
         VoiceCommand::GoTo => wire::VoiceCommand::GoTo,
+        VoiceCommand::NewLine => wire::VoiceCommand::NewLine,
+        VoiceCommand::NewParagraph => wire::VoiceCommand::NewParagraph,
+        VoiceCommand::FullStop => wire::VoiceCommand::FullStop,
+        VoiceCommand::StopDictation => wire::VoiceCommand::StopDictation,
+        VoiceCommand::NextField => wire::VoiceCommand::NextField,
+        VoiceCommand::PreviousField => wire::VoiceCommand::PreviousField,
     }
 }
 
