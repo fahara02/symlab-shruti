@@ -1,0 +1,45 @@
+# cargo-deny: what the dependency tree may hold (docs/dependencies.md says why each crate is
+# there). `cargo deny check` runs in CI (.github/workflows/supply-chain.yml).
+
+[graph]
+all-features = false
+
+[advisories]
+# Every advisory in the RustSec database fails the check, unmaintained crates included, unless it
+# is listed here with the reason it does not apply.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Shruti is MIT. Dependencies may be under these permissive licences (docs/dependencies.md).
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "Zlib",
+    # whisper-rs, behind shruti-native's `whisper` feature.
+    "Unlicense",
+    # Root certificate lists that rustls-platform-verifier links on some platforms.
+    "CDLA-Permissive-2.0",
+    # Build time only, in sherpa-onnx-sys's download code (`sherpa` feature): libbz2-rs-sys and
+    # ppmd-rust (CC0-1.0 OR MIT-0).
+    "bzip2-1.0.6",
+    "MIT-0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between the workspace's own crates carry versions, so they are not wildcards.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

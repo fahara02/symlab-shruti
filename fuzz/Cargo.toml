@@ -1,0 +1,108 @@
+# Fuzz targets for every decoder and parser that reads bytes from outside: the journal, settings,
+# the JSON wire forms, the native worker protocol and the server's requests. Not part of the
+# workspace and never published. Run with a nightly toolchain and cargo-fuzz (see README.md).
+[package]
+name = "shruti-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace, so the main workspace's `cargo` commands never build it.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "=0.4.10"
+shruti-core = { path = "../crates/shruti-core" }
+shruti-json = { path = "../crates/shruti-json" }
+shruti-server = { path = "../crates/shruti-server", features = ["file-journal", "contract"] }
+shruti-hear = { path = "../crates/shruti-hear", features = ["contract"] }
+shruti-native = { path = "../crates/shruti-native" }
+shruti-serve = { path = "../crates/shruti-serve", default-features = false }
+shruti-bench = { path = "../crates/shruti-bench" }
+serde_json = "=1.0.157"
+prost = "=0.14.6"
+axum = { version = "=0.8.9", default-features = false }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "journal_events"
+path = "fuzz_targets/journal_events.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "journal_recovery"
+path = "fuzz_targets/journal_recovery.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "journal_file"
+path = "fuzz_targets/journal_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_json"
+path = "fuzz_targets/settings_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "command_json"
+path = "fuzz_targets/command_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_config_toml"
+path = "fuzz_targets/server_config_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bench_manifest"
+path = "fuzz_targets/bench_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "native_protocol"
+path = "fuzz_targets/native_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_frame"
+path = "fuzz_targets/client_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "grpc_envelope"
+path = "fuzz_targets/grpc_envelope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hub_session"
+path = "fuzz_targets/hub_session.rs"
+test = false
+doc = false
+bench = false
