@@ -67,6 +67,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
+- The danda `।` (U+0964) and double danda `॥` (U+0965) end a sentence like `.`: a decisive word before them no longer
+  has to stay with the next word, so `ডান জানালা না। বাম জানালা ভাঙা।` may go to two items without `splitsDecisive`.
+  The rule placer (`shruti_place::sentences`) cuts sentences there too, and anchoring treats them as closing
+  punctuation. The sentence ends of trailing commands and `undo_last_sentence` already counted them.
 
 ## [0.1.0] - 2026-12-25
 

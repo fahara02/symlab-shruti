@@ -17,12 +17,13 @@ pub struct Word {
     pub normal: String,
     /// The part it belongs to: its own, or the part an answer stands in.
     pub part: PartNo,
-    /// It ends a sentence: it ends in `.`, `?`, `!`, `;` or `:`.
+    /// It ends a sentence: it ends in `.`, `?`, `!`, `;`, `:`, `।` or `॥`.
     pub ends_sentence: bool,
 }
 
-/// Characters that end a sentence when a word ends with one.
-const SENTENCE_ENDS: [char; 5] = ['.', '?', '!', ';', ':'];
+/// Characters that end a sentence when a word ends with one. The danda and double danda end a
+/// sentence in Bangla and Hindi as `.` does in English.
+const SENTENCE_ENDS: [char; 7] = ['.', '?', '!', ';', ':', '\u{0964}', '\u{0965}'];
 
 /// The words a placer may place, in spoken order.
 #[must_use]
