@@ -18,11 +18,24 @@ pub enum Marked {
 }
 
 /// The last change of every item and phrase, and the same ordered by event.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+///
+/// Marks say when something changed, not what the board holds: two boards with the same words,
+/// items and questions are equal whatever events led to them (a rebuild adds an event, so the
+/// same answer after a crash has a later number). That marks are right is checked on their
+/// own: changes applied in order give the board, through rebuilds too (REQ-PERF-002).
+#[derive(Clone, Debug, Default)]
 pub struct Marks {
     last: BTreeMap<Marked, Seq>,
     by_seq: BTreeSet<(Seq, Marked)>,
 }
+
+impl PartialEq for Marks {
+    fn eq(&self, _other: &Marks) -> bool {
+        true
+    }
+}
+
+impl Eq for Marks {}
 
 impl Marks {
     /// Records that event `seq` changed `marked`.
