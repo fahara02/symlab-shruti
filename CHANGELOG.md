@@ -142,6 +142,8 @@ All notable changes to Symlab Shruti are documented here. The format follows
   typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
+
+- API policy for 1.x (docs/api-review-1.0.md): the JSON and npm surface is additive; the Rust enums of `shruti-core` stay exhaustive, and a new variant comes only with a new major version, so every crate is forced by the compiler to handle it. The outer crates' error and message enums are `#[non_exhaustive]`.
 - "no, <word>" replaces the decisive word of the phrase before only when it has exactly one: "The left door is not
   open." / "No, right." no longer replaces "not" (0.1.0 took the last decisive word) but says `SeveralTargets`.
   "change <a> to <b>" changes the words only when the newest phrase holding them holds them once.

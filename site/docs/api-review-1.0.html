@@ -143,7 +143,18 @@ other <code>shruti-json</code> changes. <code>World::new</code>, <code>Request::
 build them. shruti-serve's plumbing modules are <code>#[doc(hidden)]</code> rather than <code>pub(crate)</code> (its binary and tests use
 them); <code>listen</code> (<code>listen::serve</code>) and <code>ticker</code> (<code>ticker::run</code>) stay public, since a host embedding the router needs
 them. Unifying <code>Secret</code> made <code>shruti_hear::Secret::reveal</code> public, as a placer in another crate sends the key.</li>
-<li>To do after the feature branches are merged, so their new variants get them too: changes 1 to 5 and 12.</li>
+<li>Changes 1 to 5 and 12 are <strong>decided against</strong> for 1.0, after trying them: marking the core's enums
+<code>#[non_exhaustive]</code> forces <code>_ =&gt;</code> arms in every Symlab crate that matches them (about 65 places in shruti-json,
+shruti-place and the tests, before the crates further down). The code standard denies wildcard arms in library code
+(<code>clippy::wildcard_enum_match_arm</code>), and for a reason: today a new event or question kind does not compile until the
+JSON writer, the placer and the server say what it is. With wildcard arms a new kind would leave as an &quot;unknown&quot;
+value without anyone deciding it: a silent fault, which Shruti exists to prevent.</li>
+<li><strong>The 1.x policy instead:</strong> the JSON and npm surface is additive (new kinds may appear; a host ignores event and
+wish kinds it does not know, never question kinds, which all carry <code>text</code> and <code>options</code>). The Rust enums of
+<code>shruti-core</code> stay exhaustive: a new variant comes only with a new major version, so the compiler keeps forcing
+every crate to handle it. <code>cargo semver-checks</code> holds this in CI.</li>
+<li>The outer crates' changes 6 to 11 stay as made: their enums are errors and messages a host matches with a fallback
+anyway, and no Symlab crate needs to match them exhaustively.</li>
 </ul>
 <h2 id="per-crate"><a class="anchor" href="#per-crate">Per crate</a></h2>
 <h3 id="shruti-core"><a class="anchor" href="#shruti-core">shruti-core</a></h3>

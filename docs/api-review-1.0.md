@@ -109,7 +109,18 @@ Everything not listed is frozen as it is.
   build them. shruti-serve's plumbing modules are `#[doc(hidden)]` rather than `pub(crate)` (its binary and tests use
   them); `listen` (`listen::serve`) and `ticker` (`ticker::run`) stay public, since a host embedding the router needs
   them. Unifying `Secret` made `shruti_hear::Secret::reveal` public, as a placer in another crate sends the key.
-- To do after the feature branches are merged, so their new variants get them too: changes 1 to 5 and 12.
+- Changes 1 to 5 and 12 are **decided against** for 1.0, after trying them: marking the core's enums
+  `#[non_exhaustive]` forces `_ =>` arms in every Symlab crate that matches them (about 65 places in shruti-json,
+  shruti-place and the tests, before the crates further down). The code standard denies wildcard arms in library code
+  (`clippy::wildcard_enum_match_arm`), and for a reason: today a new event or question kind does not compile until the
+  JSON writer, the placer and the server say what it is. With wildcard arms a new kind would leave as an "unknown"
+  value without anyone deciding it: a silent fault, which Shruti exists to prevent.
+- **The 1.x policy instead:** the JSON and npm surface is additive (new kinds may appear; a host ignores event and
+  wish kinds it does not know, never question kinds, which all carry `text` and `options`). The Rust enums of
+  `shruti-core` stay exhaustive: a new variant comes only with a new major version, so the compiler keeps forcing
+  every crate to handle it. `cargo semver-checks` holds this in CI.
+- The outer crates' changes 6 to 11 stay as made: their enums are errors and messages a host matches with a fallback
+  anyway, and no Symlab crate needs to match them exhaustively.
 
 ## Per crate
 
