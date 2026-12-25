@@ -11,6 +11,7 @@ use crate::message::ClientCommand;
 
 /// What a client may do in a dictation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Role {
     /// Sends the sound, and may send every other command too: the person speaking usually
     /// edits on the same device. One speaker at a time per dictation.
@@ -109,6 +110,7 @@ impl fmt::Debug for Caller {
 
 /// What a caller asks to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Ask<'a> {
     /// Open a new dictation of this profile, and attach to it with this role.
     Open {

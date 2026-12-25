@@ -55,6 +55,23 @@ export interface LanguageDraft {
   /** Groups of words that mean the same when two hearings are compared. Default: none. */
   equivalents?: string[][];
   /**
+   * Fixed commands that also act at the end of a phrase, when they are a sentence of their own
+   * or stand after a pause in the word times ("Twelve millimetres. Scratch that."). Each is
+   * switched on by itself; a command that moves the cursor cannot be one. Default: none.
+   */
+  trailingCommands?: VoiceCommand[];
+  /**
+   * The zero of the digits phrases are written in, such as "০": digits a recogniser writes, and
+   * those of the "number" rule, are written in its script. Default: digits as heard.
+   */
+  digitZero?: string;
+  /**
+   * "scratch that" takes back only the last sentence of a phrase (back to a sentence end or a
+   * pause in the word times); a phrase of one sentence still goes whole. Default: false, the
+   * whole phrase.
+   */
+  undoLastSentence?: boolean;
+  /**
    * How far a phrase said alone may be from a field's spoken name (the layout's `names`) and
    * still be asked about as that heading misheard (question kind "nearHeading"), in letter
    * edits per thousand letters, 0 to 500; 0 never asks. Default: 300.
@@ -179,7 +196,7 @@ export interface Span {
 }
 
 /** Where an item goes. `row` is 0 for a plain field and from 1 in a group's field. */
-export type Place = { kind: "field"; field: string; row: number } | { kind: "notPlaced" };
+export type Place = { kind: "field"; field: string; row: number } | { kind: "instruction" } | { kind: "notPlaced" };
 
 export type Certainty = "certain" | "toConfirm";
 
@@ -569,6 +586,12 @@ export interface Board {
    */
   leftOut: Item[];
   focus: Focus;
+  /**
+   * The ids of `items` in spoken order, by the first word of each: the order to show the items
+   * of one field in. A late answer's words stand where they were said; the next item stands
+   * after an item the person typed on.
+   */
+  spokenOrder: number[];
 }
 
 /** A run of parts, first and last. */
@@ -629,6 +652,48 @@ export type HistoryEntry = { seq: number; at: number } & (
 );
 
 // ---------------------------------------------------------------------------------------------
+// Placing by rules (output and input)
+
+/** One field as the rule placer reads it, in the order the fields stand on the page. */
+export interface PlaceField {
+  /** A field of the layout that takes words (not a group itself). */
+  id: string;
+  /** The heading as written; said alone, it makes this field the current one. Default: none. */
+  title?: string | null;
+  /** Other names the heading is said by, in any language. */
+  otherNames?: string[] | null;
+  /** Words and phrases that point to this field. */
+  terms?: string[] | null;
+}
+
+/** The fields the rule placer may use. Unknown keys are refused. */
+export interface PlaceDescription {
+  fields?: PlaceField[] | null;
+}
+
+/** A description given as an object or already as JSON text. */
+export type PlaceDescriptionInput = PlaceDescription | string;
+
+/** Where the rule placer puts words; a spoken heading is an `instruction`. */
+export type RulePlace = Place | { kind: "instruction" };
+
+/** An item the rule placer proposes: spans, never text. */
+export interface RulePlacedItem {
+  /** The engine's item kept under this id, or null for a new one. */
+  keep: number | null;
+  place: RulePlace;
+  certainty: Certainty;
+  spans: Span[];
+}
+
+/** The rule placer's answer to a `place` wish, for a `result` command. */
+export interface RulePlacedAnswer {
+  kind: "placed";
+  items: RulePlacedItem[];
+  forms: ProposedForm[];
+}
+
+// ---------------------------------------------------------------------------------------------
 // Functions and the class
 
 /** Settings given as an object, or as JSON text. */
@@ -678,6 +743,14 @@ export class Dictation {
 
   /** The events numbered after `afterSeq`; 0 or left out: all of them. */
   events(afterSeq?: Whole): Event[];
+
+  /**
+   * Answers a `place` wish by the rules of the `shruti-place` crate, from this dictation's
+   * board and the fields' description: the same answer as the crate's.
+   * @throws Error for a wish that is not a `place` wish, or a description that is not one or
+   * does not fit the layout (every fault named).
+   */
+  placeByRules(wish: PlaceWish | string, description: PlaceDescriptionInput): RulePlacedAnswer;
 
   /** What still stands between the dictation and its signature. Changes nothing. */
   readiness(): Readiness;

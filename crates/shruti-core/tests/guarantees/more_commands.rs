@@ -175,7 +175,7 @@ impl Run {
     }
 }
 
-// covers: REQ-VOICE-006
+// covers: REQ-VOICE-009
 #[test]
 fn text_commands_are_marks_in_the_item_with_their_words_as_source() {
     let mut run = Run::new(|_| {});
@@ -206,7 +206,7 @@ fn text_commands_are_marks_in_the_item_with_their_words_as_source() {
     assert_eq!(tally.withdrawn, 0, "the words of a text command stay");
 }
 
-// covers: REQ-VOICE-006
+// covers: REQ-VOICE-009
 #[test]
 fn several_phrases_name_one_command_and_inside_a_sentence_they_are_words() {
     let mut run = Run::new(|_| {});
@@ -218,7 +218,7 @@ fn several_phrases_name_one_command_and_inside_a_sentence_they_are_words() {
     assert_eq!(item.forms.len(), 1);
 }
 
-// covers: REQ-VOICE-007
+// covers: REQ-VOICE-010
 #[test]
 fn stop_dictation_is_an_event_for_the_host_and_its_words_are_withdrawn() {
     let mut run = Run::new(|_| {});
@@ -230,7 +230,7 @@ fn stop_dictation_is_an_event_for_the_host_and_its_words_are_withdrawn() {
     assert!(!run.dictation.durable().finished, "the host stops it");
 }
 
-// covers: REQ-VOICE-007
+// covers: REQ-VOICE-010
 #[test]
 fn next_and_previous_field_move_the_cursor_in_page_order() {
     let mut run = Run::new(|_| {});
@@ -261,7 +261,7 @@ fn next_and_previous_field_move_the_cursor_in_page_order() {
     );
 }
 
-// covers: REQ-VOICE-008
+// covers: REQ-VOICE-011
 #[test]
 fn a_bangla_command_matches_with_and_without_a_danda() {
     for said in ["মুছে দাও", "মুছে দাও।", "মুছে দাও ।", "মুছে দাও."]
@@ -274,7 +274,7 @@ fn a_bangla_command_matches_with_and_without_a_danda() {
     }
 }
 
-// covers: REQ-VOICE-008
+// covers: REQ-VOICE-011
 #[test]
 fn combining_marks_count_as_letters() {
     assert_eq!(normal_form("দাও।"), "দাও");
@@ -293,4 +293,34 @@ fn a_text_command_as_a_pattern_is_refused() {
         middle: String::new(),
     }];
     assert!(Settings::check(&draft).is_err());
+}
+
+// covers: REQ-VOICE-009
+#[test]
+fn a_text_command_at_the_end_of_a_phrase_writes_its_mark_when_switched_on() {
+    let mut run = Run::new(|draft| {
+        draft.languages[0].trailing_commands = vec![VoiceCommand::NewLine];
+    });
+    run.say("Left window cracked, new line.");
+    run.say("Replace the pane.");
+    run.say("draw a new line");
+    let item = run.place_as_one();
+    assert_eq!(
+        item.text.as_str(),
+        "Left window cracked,\nReplace the pane. draw a new line"
+    );
+    assert_eq!(item.forms.len(), 1);
+    assert_eq!(item.forms[0].rule, Rule::NewLine);
+    assert_eq!(item.forms[0].span.words, WordRange { start: 3, end: 5 });
+    assert_eq!(run.dictation.tally().unwrap().withdrawn, 0);
+}
+
+// covers: REQ-VOICE-009
+#[test]
+fn a_text_command_at_the_end_stays_words_unless_switched_on() {
+    let mut run = Run::new(|_| {});
+    run.say("Left window cracked, new line.");
+    let item = run.place_as_one();
+    assert_eq!(item.text.as_str(), "Left window cracked, new line.");
+    assert!(item.forms.is_empty());
 }

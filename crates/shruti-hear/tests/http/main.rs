@@ -1,6 +1,6 @@
 //! The HTTP recogniser against a fake server on this computer: what it sends, what it makes of
 //! each answer, and that it keeps the recogniser contract.
-#![cfg(feature = "http")]
+#![cfg(all(feature = "http", feature = "contract"))]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -43,13 +43,8 @@ fn json(status: u16, body: &str) -> Reply {
 fn hear(recogniser: &mut HttpRecogniser, budget_ms: u64) -> Result<String, HearFailure> {
     let words = vec!["valve".to_owned(), "water".to_owned()];
     let sound = vec![300_i16; 16_000];
-    let request = Request {
-        sound: &sound,
-        sample_rate: SampleRate(16_000),
-        language: "en-GB",
-        words: &words,
-        budget: DurationMs(budget_ms),
-    };
+    let mut request = Request::new(&sound, SampleRate(16_000), "en-GB", DurationMs(budget_ms));
+    request.words = &words;
     recogniser
         .hear(&request)
         .map(|heard| heard.text.as_str().to_owned())
@@ -57,13 +52,7 @@ fn hear(recogniser: &mut HttpRecogniser, budget_ms: u64) -> Result<String, HearF
 
 fn keyed(recogniser: &mut HttpRecogniser, key: u64) -> Result<Vec<WordTime>, HearFailure> {
     let sound = vec![300_i16; 16_000];
-    let request = Request {
-        sound: &sound,
-        sample_rate: SampleRate(16_000),
-        language: "en",
-        words: &[],
-        budget: DurationMs(5_000),
-    };
+    let request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(5_000));
     recogniser
         .hear_keyed(&request, key)
         .map(|timed| timed.times)
@@ -233,13 +222,7 @@ fn refusals_and_absences_are_told_apart() {
 #[test]
 fn an_empty_clip_is_refused_before_anything_is_sent() {
     let server = Server::start(|_| json(200, TIMED));
-    let request = Request {
-        sound: &[],
-        sample_rate: SampleRate(16_000),
-        language: "en",
-        words: &[],
-        budget: DurationMs(5_000),
-    };
+    let request = Request::new(&[], SampleRate(16_000), "en", DurationMs(5_000));
     let answer = recogniser(&server.address).hear(&request);
     assert_eq!(answer, Err(HearFailure::EmptyClip));
     std::thread::sleep(Duration::from_millis(100));

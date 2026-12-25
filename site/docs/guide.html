@@ -188,6 +188,69 @@ refused); <code>number_words</code> (such as <code>(&quot;twelve&quot;, 12)</cod
 group may hold at most one decisive word, so &quot;15&quot; and &quot;50&quot; can never be made equal. <code>near_heading_permille</code> (300 from
 <code>new</code>; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language and still be
 put to the person as that heading misheard (see <a href="#headings-misheard">Headings misheard</a>).</p>
+<p>Newer language settings, each off by default: <code>trailing_commands</code>, fixed commands that also act at the end of a
+phrase (below); <code>undo_last_sentence</code>, &quot;scratch that&quot; takes back only the last sentence of a part; and <code>digit_zero</code>,
+the zero of the digits phrases are written in (<code>'০'</code>: every digit a recogniser writes, and the digits of the number
+rule, in Bengali digits).</p>
+<p><strong>What raises a question, and what does not.</strong> Two hearings are compared word by word in each word's compared form
+(<code>Language::compared_form</code>): lower case, without the punctuation around it, digits of every script as ASCII digits
+(&quot;১২&quot; is &quot;12&quot;), a letter Unicode writes in two ways in one way, no joiners, a number word as its value (&quot;বারো&quot; is
+&quot;12&quot;), and a word of a group of <code>equivalents</code> as the group's first word. A word is decisive when it is listed, holds
+a digit, or its compared form is that of a decisive word: list one spelling of a decisive word and put the others in
+its group. This list for Bangla is tested as it stands (<code>same_word_other_spelling.rs</code>): <code>নেই</code> / <code>নাই</code>, <code>বাম</code> / <code>বাঁ</code>,
+two ways of writing a letter, and <code>বারো</code> / <code>১২</code> / <code>12</code> raise no question; <code>আছে</code> / <code>নেই</code>, <code>ডান</code> / <code>বাম</code> and <code>বারো</code> /
+<code>তেরো</code> do.</p>
+<pre><code class="language-rust">/// Bangla with its decisive words, the spellings that mean the same, and its number words.
+fn bangla() -&gt; LanguageDraft {
+    let words = |list: &amp;[&amp;str]| {
+        list.iter()
+            .map(|word| (*word).to_owned())
+            .collect::&lt;Vec&lt;_&gt;&gt;()
+    };
+    let mut bangla = LanguageDraft::new(&quot;bn&quot;, &amp;[Script::Bengali]);
+    // Presence and absence, negation, sides. Digits are decisive too (`digits_are_decisive`).
+    bangla.decisive = words(&amp;[&quot;আছে&quot;, &quot;নেই&quot;, &quot;না&quot;, &quot;নয়&quot;, &quot;ডান&quot;, &quot;বাম&quot;]);
+    // One word, two spellings: list one of them as decisive, the other follows it.
+    bangla.equivalents = vec![words(&amp;[&quot;নেই&quot;, &quot;নাই&quot;]), words(&amp;[&quot;বাম&quot;, &quot;বাঁ&quot;])];
+    // Number words compare as their digits. &quot;নয়&quot; (nine) is left out: it also means &quot;not&quot;.
+    let numbers = [
+        (&quot;এক&quot;, 1),
+        (&quot;দুই&quot;, 2),
+        (&quot;তিন&quot;, 3),
+        (&quot;চার&quot;, 4),
+        (&quot;পাঁচ&quot;, 5),
+        (&quot;ছয়&quot;, 6),
+        (&quot;সাত&quot;, 7),
+        (&quot;আট&quot;, 8),
+        (&quot;দশ&quot;, 10),
+        (&quot;এগারো&quot;, 11),
+        (&quot;বারো&quot;, 12),
+        (&quot;তেরো&quot;, 13),
+        (&quot;চোদ্দ&quot;, 14),
+        (&quot;পনেরো&quot;, 15),
+        (&quot;ষোলো&quot;, 16),
+        (&quot;সতেরো&quot;, 17),
+        (&quot;আঠারো&quot;, 18),
+        (&quot;উনিশ&quot;, 19),
+        (&quot;বিশ&quot;, 20),
+    ];
+    bangla.number_words = numbers
+        .map(|(word, value)| (word.to_owned(), value))
+        .to_vec();
+    bangla
+}</code></pre>
+<p><strong>A command at the end of a phrase.</strong> &quot;Twelve millimetres. Scratch that.&quot; heard as one part: with
+<code>trailing_commands: vec![VoiceCommand::UndoLast]</code>, &quot;scratch that&quot; acts there when it is a sentence of its own or
+follows a pause of 300 ms in the word times; elsewhere (&quot;the scratch that was left&quot;) it stays words. Its own words are
+withdrawn and it undoes its part (with <code>undo_last_sentence</code>, only the sentence before it). A command that moves the
+cursor cannot act at the end: the words before it would be placed at the new cursor.</p>
+<p><strong>Text the person typed.</strong> When the person types on at the end of an item (or anywhere in it), send
+<code>Command::Edited { items: vec![id] }</code> at once and keep the typed words with that item in your page: from then on the
+item is the person's, and the engine never places a word in it, moves it or removes it. Show the items of a field in
+spoken order (<code>board.items_in_spoken_order()</code>, or <code>spokenOrder</code> in the JSON board): each item stands by its first
+heard word, so every later item stands after the person's item, behind the typed words, never inside or before them.
+Words chosen in a late answer stand where they were said, so the order holds after the answer too. Typed text the
+engine must know about is typed as an answer to a question (<code>Reply::Typed</code>).</p>
 <p><strong>A recogniser</strong> (<code>RecogniserDraft::new(name)</code>): <code>languages</code> it serves (empty: all), its own <code>answer_budget_ms</code>
 (<code>None</code>: the default), <code>fallback</code>, which marks its text as provisional, and <code>shortest_ms</code> (0 to 10,000; 0: none),
 the shortest part it is sent. A shorter part goes to the next recogniser in the order that takes it.</p>
@@ -214,7 +277,7 @@ confirm&quot;, whatever the placer said.</p>
 its fields repeat in rows, from 1. <code>FieldDraft::alone(id)</code> is a field that takes a decisive word by itself, such as a
 side or a yes or no; only there may a decisive word stand apart from the word after it.</p>
 <h3 id="settings-reference"><a class="anchor" href="#settings-reference">Settings reference</a></h3>
-<p>34 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
+<p>35 limits, read from <a href="https://github.com/fahara02/symlab-shruti/blob/main/crates/shruti-core/src/model/defaults.rs">undefined</a>. A value
 outside its range is a <code>SettingsProblem::OutOfRange</code> naming the setting. A &quot;fixed&quot; limit is not a setting: the
 default is the limit.</p>
 <div class="table"><table>
@@ -247,6 +310,7 @@ default is the limit.</p>
 <tr><td><code>events_max</code></td><td>100,000</td><td>16 to 10,000,000</td><td><code>limits.events_max</code></td><td>Events in one dictation. With the parts limit this bounds the journal.</td></tr>
 <tr><td><code>word_list_max</code></td><td>100</td><td>not a setting</td><td>fixed: words in each of a language's <code>words</code>, <code>decisive</code> and <code>equivalents</code></td><td>Words in one language's word list. Some cloud recognisers bill more above 100.</td></tr>
 <tr><td><code>correction_reach_phrases</code></td><td>5</td><td>not a setting</td><td>fixed: phrases a spoken &quot;change … to …&quot; looks back over</td><td>Phrases, counted back from the last, in which &quot;change &lt;a&gt; to &lt;b&gt;&quot; looks for the words <code>a</code>. A person correcting by voice means what they just said; reaching further back would let a common word be changed in a phrase they no longer see.</td></tr>
+<tr><td><code>command_pause_ms</code></td><td>300 ms</td><td>not a setting</td><td>fixed: silence in the word times before a command at the end of a phrase</td><td>The silence in a phrase's word times before a command that makes it a command at the end of the phrase (&quot;left window cracked ... scratch that&quot;). Words of one breath stand closer than 300 ms; a pause a client cuts a part at is longer (often 600 ms and more).</td></tr>
 <tr><td><code>foreign_share_permille</code></td><td>300 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>LanguageDraft::foreign_share_permille</code></td><td>Share of letters from scripts the language does not allow, above which an answer is refused.</td></tr>
 <tr><td><code>near_heading_permille</code></td><td>300 ‰</td><td>0 ‰ to 500 ‰</td><td><code>LanguageDraft::near_heading_permille</code></td><td>How far a phrase said alone may be from a field's spoken name and still be asked about as that heading misheard: edits of letters per thousand letters of the longer of the two. 300 is measured: misheard headings (&quot;sommery&quot; for &quot;summary&quot;, &quot;note&quot; for &quot;notes&quot;) lie at 285 or below, ordinary short answers (&quot;no&quot;, &quot;none&quot;, &quot;sorry&quot;, &quot;left&quot;) at 400 or above; see the table in <code>recognition/heading.rs</code>. 0: never asked. Above 500, half the letters could differ.</td></tr>
 <tr><td><code>low_confidence_permille</code></td><td>0 ‰</td><td>0 ‰ to 1,000 ‰</td><td><code>SettingsDraft::low_confidence_permille</code></td><td>Confidence below which a phrase is shown as low. 0: never.</td></tr>

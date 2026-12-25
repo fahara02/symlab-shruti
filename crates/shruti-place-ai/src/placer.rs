@@ -13,7 +13,7 @@ use shruti_place::Description;
 use crate::answer::choices;
 use crate::choose::chosen;
 use crate::failure::AiFailure;
-use crate::question::{Question, question};
+use crate::question::{ModelQuestion, question};
 
 /// Time a placement may take, unless set otherwise: below the core's default placement budget
 /// (12 s), so a slow model is given up before the core gives up the wish.
@@ -32,11 +32,12 @@ pub trait Model {
     /// # Errors
     ///
     /// Why no answer came.
-    fn ask(&mut self, question: &Question, deadline: Instant) -> Result<String, AiFailure>;
+    fn ask(&mut self, question: &ModelQuestion, deadline: Instant) -> Result<String, AiFailure>;
 }
 
 /// What the last placement made of the model's answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Report {
     /// Values the model gave.
     pub values: u32,
@@ -50,10 +51,10 @@ pub struct Report {
 /// A placer that asks a model.
 ///
 /// ```
-/// use shruti_place_ai::{AiFailure, AiPlacer, Model, Question};
+/// use shruti_place_ai::{AiFailure, AiPlacer, Model, ModelQuestion};
 /// struct Silent;
 /// impl Model for Silent {
-///     fn ask(&mut self, _: &Question, _: std::time::Instant) -> Result<String, AiFailure> {
+///     fn ask(&mut self, _: &ModelQuestion, _: std::time::Instant) -> Result<String, AiFailure> {
 ///         Err(AiFailure::Unavailable)
 ///     }
 /// }

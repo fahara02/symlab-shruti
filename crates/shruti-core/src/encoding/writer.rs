@@ -5,11 +5,7 @@
 //! their length first, enums with a tag byte. Every encoding starts with `ENCODING_VERSION`.
 
 /// The version of the byte form. It changes whenever one encoded value would read differently.
-/// Version 6 adds a language's near-heading limit; version 5 still reads.
-pub const ENCODING_VERSION: u32 = 6;
-
-/// The oldest version still read. What a newer version added reads as it was before it: off.
-pub(crate) const ENCODING_VERSION_OLDEST: u32 = 5;
+pub const ENCODING_VERSION: u32 = 5;
 
 /// Collects the bytes of values written into it.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -139,7 +135,7 @@ mod tests {
         out.u64(127);
         out.u64(128);
         out.i64(-1);
-        assert_eq!(out.bytes(), &[6, 0, 127, 0x80, 1, 1]);
+        assert_eq!(out.bytes(), &[5, 0, 127, 0x80, 1, 1]);
     }
 
     #[test]

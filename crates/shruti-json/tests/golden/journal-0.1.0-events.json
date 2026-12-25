@@ -1,0 +1,2587 @@
+{
+  "journal-0.1.0-seed-0.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": false,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 400,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 1,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": false,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": false,
+        "switchLanguageByScript": true,
+        "thirdHearing": true
+      }
+    },
+    {
+      "at": 1639,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 403,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 14400,
+        "part": 0,
+        "recogniser": 0,
+        "start": 0,
+        "text": "the left seen",
+        "times": []
+      },
+      "seq": 2
+    },
+    {
+      "at": 10678,
+      "kind": "stopping",
+      "nextPart": 6,
+      "seq": 3
+    },
+    {
+      "at": 16299,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 0,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 1,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "the"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 1,
+              "owner": "engine",
+              "place": {
+                "field": "side",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 2,
+                    "start": 1
+                  }
+                }
+              ],
+              "text": "left"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 2,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 2
+                  }
+                }
+              ],
+              "text": "seen"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 1
+      },
+      "seq": 4
+    },
+    {
+      "at": 18263,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 324,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": true,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [
+          {
+            "from": 30790,
+            "to": 32390
+          }
+        ],
+        "language": "bn",
+        "length": 16800,
+        "part": 1,
+        "recogniser": 1,
+        "start": 21190,
+        "text": "বাম দিকে না",
+        "times": []
+      },
+      "seq": 5
+    },
+    {
+      "at": 18763,
+      "kind": "missing",
+      "missing": {
+        "from": 37990,
+        "last": 2,
+        "part": 2,
+        "to": 53239
+      },
+      "seq": 6
+    },
+    {
+      "at": 18939,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "id": 0,
+            "kind": "removed"
+          },
+          {
+            "id": 1,
+            "kind": "removed"
+          },
+          {
+            "id": 2,
+            "kind": "removed"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 3,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "the left seen"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "toConfirm",
+              "disputes": [],
+              "forms": [],
+              "id": 4,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 1
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "বাম দিকে না"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 2
+      },
+      "seq": 7
+    },
+    {
+      "at": 19705,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 169,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 17600,
+        "part": 3,
+        "recogniser": 0,
+        "start": 53239,
+        "text": "change water to dust",
+        "times": []
+      },
+      "seq": 8
+    },
+    {
+      "at": 20785,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 454,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 8800,
+        "part": 4,
+        "recogniser": 0,
+        "start": 71076,
+        "text": "water",
+        "times": []
+      },
+      "seq": 9
+    },
+    {
+      "at": 20785,
+      "kind": "discarded",
+      "part": 5,
+      "seq": 10
+    },
+    {
+      "at": 22116,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "id": 3,
+            "kind": "removed"
+          },
+          {
+            "id": 4,
+            "kind": "removed"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 5,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "the left seen"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "toConfirm",
+              "disputes": [],
+              "forms": [],
+              "id": 6,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 1
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "বাম দিকে না"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 7,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 3
+                  },
+                  "words": {
+                    "end": 4,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "change water to dust"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 3
+      },
+      "seq": 11
+    },
+    {
+      "at": 24966,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "id": 5,
+            "kind": "removed"
+          },
+          {
+            "id": 6,
+            "kind": "removed"
+          },
+          {
+            "id": 7,
+            "kind": "removed"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 8,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "the left seen"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "toConfirm",
+              "disputes": [],
+              "forms": [],
+              "id": 9,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 1
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "বাম দিকে না"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 10,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 3
+                  },
+                  "words": {
+                    "end": 4,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "change water to dust"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 11,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 4
+                  },
+                  "words": {
+                    "end": 1,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "water"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 4
+      },
+      "seq": 12
+    },
+    {
+      "at": 24966,
+      "kind": "finished",
+      "phrases": 4,
+      "revision": 4,
+      "seq": 13
+    }
+  ],
+  "journal-0.1.0-seed-1.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": false,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 1200,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 3,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 0,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": false,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [
+              "en"
+            ],
+            "name": "backup",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": true,
+        "switchLanguageByScript": false,
+        "thirdHearing": false
+      }
+    },
+    {
+      "at": 0,
+      "code": "bn",
+      "from": 0,
+      "kind": "languageSet",
+      "seq": 2
+    },
+    {
+      "at": 1274,
+      "kind": "paused",
+      "seq": 3
+    },
+    {
+      "at": 1574,
+      "kind": "unpaused",
+      "seq": 4
+    },
+    {
+      "at": 1987,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 19200,
+        "part": 0,
+        "reason": "allFailed",
+        "start": 0
+      },
+      "seq": 5
+    },
+    {
+      "at": 5030,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [
+          {
+            "from": 34173,
+            "to": 35773
+          }
+        ],
+        "length": 9600,
+        "part": 1,
+        "reason": "allFailed",
+        "start": 27773
+      },
+      "seq": 6
+    },
+    {
+      "at": 7023,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 11200,
+        "part": 2,
+        "reason": "allFailed",
+        "start": 40254
+      },
+      "seq": 7
+    },
+    {
+      "at": 11379,
+      "kind": "paused",
+      "seq": 8
+    },
+    {
+      "at": 11679,
+      "kind": "unpaused",
+      "seq": 9
+    },
+    {
+      "at": 12069,
+      "kind": "stopping",
+      "nextPart": 5,
+      "seq": 10
+    },
+    {
+      "at": 12736,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 9600,
+        "part": 3,
+        "reason": "allFailed",
+        "start": 58092
+      },
+      "seq": 11
+    },
+    {
+      "at": 12736,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 881,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [
+          {
+            "from": 81085,
+            "to": 82685
+          }
+        ],
+        "language": "bn",
+        "length": 15200,
+        "part": 4,
+        "recogniser": 0,
+        "start": 71485,
+        "text": "12",
+        "times": []
+      },
+      "seq": 12
+    },
+    {
+      "at": 15474,
+      "kept": [],
+      "kind": "undone",
+      "part": 4,
+      "seq": 13
+    },
+    {
+      "at": 36736,
+      "kind": "finished",
+      "phrases": 1,
+      "revision": 0,
+      "seq": 14
+    }
+  ],
+  "journal-0.1.0-seed-190.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": true,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 400,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 6,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 1500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": true,
+        "lowConfidencePermille": 0,
+        "placement": false,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": true,
+        "switchLanguageByScript": true,
+        "thirdHearing": true
+      }
+    },
+    {
+      "at": 1482,
+      "kind": "paused",
+      "seq": 2
+    },
+    {
+      "at": 1782,
+      "kind": "unpaused",
+      "seq": 3
+    },
+    {
+      "at": 3525,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 781,
+        "doubt": {
+          "disputed": true,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 19200,
+        "part": 0,
+        "recogniser": 0,
+        "start": 0,
+        "text": "left the",
+        "times": []
+      },
+      "seq": 4
+    },
+    {
+      "at": 3525,
+      "kind": "asked",
+      "question": {
+        "id": 0,
+        "kind": "heardDifferently",
+        "options": [
+          "left",
+          "right"
+        ],
+        "part": 0,
+        "recommended": null,
+        "text": "left",
+        "words": {
+          "end": 1,
+          "start": 0
+        }
+      },
+      "seq": 5
+    },
+    {
+      "at": 5028,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 529,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": true,
+          "unasked": false,
+          "unchecked": true
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 2400,
+        "part": 1,
+        "recogniser": 1,
+        "start": 24664,
+        "text": "no",
+        "times": []
+      },
+      "seq": 6
+    },
+    {
+      "at": 5770,
+      "kind": "stopping",
+      "nextPart": 6,
+      "seq": 7
+    },
+    {
+      "at": 6528,
+      "kind": "missing",
+      "missing": {
+        "from": 27064,
+        "last": 2,
+        "part": 2,
+        "to": 29814
+      },
+      "seq": 8
+    },
+    {
+      "at": 9845,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 10400,
+        "part": 3,
+        "reason": "allFailed",
+        "start": 29814
+      },
+      "seq": 9
+    },
+    {
+      "at": 9845,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 687,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 6400,
+        "part": 4,
+        "recogniser": 0,
+        "start": 46722,
+        "text": "water",
+        "times": []
+      },
+      "seq": 10
+    },
+    {
+      "at": 9845,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 6400,
+        "part": 5,
+        "reason": "emptyAnswer",
+        "start": 59858
+      },
+      "seq": 11
+    },
+    {
+      "at": 9845,
+      "kind": "finished",
+      "phrases": 3,
+      "revision": 0,
+      "seq": 12
+    }
+  ],
+  "journal-0.1.0-seed-2.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": true,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 1200,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 4,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": false,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": true,
+        "switchLanguageByScript": false,
+        "thirdHearing": false
+      }
+    },
+    {
+      "at": 7120,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 16800,
+        "part": 0,
+        "reason": "allFailed",
+        "start": 0
+      },
+      "seq": 2
+    },
+    {
+      "at": 7120,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 1600,
+        "part": 1,
+        "reason": "emptyAnswer",
+        "start": 21126
+      },
+      "seq": 3
+    },
+    {
+      "at": 9332,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 1600,
+        "part": 2,
+        "reason": "allFailed",
+        "start": 26034
+      },
+      "seq": 4
+    },
+    {
+      "at": 9573,
+      "kind": "stopping",
+      "nextPart": 6,
+      "seq": 5
+    },
+    {
+      "at": 10208,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 6400,
+        "part": 3,
+        "reason": "allFailed",
+        "start": 32001
+      },
+      "seq": 6
+    },
+    {
+      "at": 10208,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 5600,
+        "part": 4,
+        "reason": "allFailed",
+        "start": 40402
+      },
+      "seq": 7
+    },
+    {
+      "at": 10208,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 6400,
+        "part": 5,
+        "reason": "allFailed",
+        "start": 50186
+      },
+      "seq": 8
+    },
+    {
+      "at": 10208,
+      "kind": "finished",
+      "phrases": 0,
+      "revision": 0,
+      "seq": 9
+    }
+  ],
+  "journal-0.1.0-seed-256.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": false,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 1200,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 1,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 1500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": true,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [
+              "en"
+            ],
+            "name": "backup",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": true,
+        "switchLanguageByScript": false,
+        "thirdHearing": true
+      }
+    },
+    {
+      "at": 1733,
+      "epoch": 1,
+      "kind": "rebuilt",
+      "seq": 2
+    },
+    {
+      "at": 5953,
+      "focus": {
+        "field": "name",
+        "only": false,
+        "row": 1
+      },
+      "kind": "focusSet",
+      "seq": 3
+    },
+    {
+      "at": 6638,
+      "kind": "stopping",
+      "nextPart": 4,
+      "seq": 4
+    },
+    {
+      "at": 9354,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 929,
+        "doubt": {
+          "disputed": true,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 4800,
+        "part": 0,
+        "recogniser": 0,
+        "start": 0,
+        "text": "listed normal left",
+        "times": []
+      },
+      "seq": 5
+    },
+    {
+      "at": 9354,
+      "kind": "asked",
+      "question": {
+        "id": 0,
+        "kind": "heardDifferently",
+        "options": [
+          "left",
+          "right"
+        ],
+        "part": 0,
+        "recommended": null,
+        "text": "left",
+        "words": {
+          "end": 3,
+          "start": 2
+        }
+      },
+      "seq": 6
+    },
+    {
+      "at": 10914,
+      "kind": "answered",
+      "question": 0,
+      "reply": {
+        "kind": "typed",
+        "text": "typed words"
+      },
+      "seq": 7
+    },
+    {
+      "at": 11969,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 0,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 2,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "listed normal"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 1
+      },
+      "seq": 8
+    },
+    {
+      "at": 12721,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 588,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": true
+        },
+        "gaps": [
+          {
+            "from": 21818,
+            "to": 23418
+          }
+        ],
+        "language": "en",
+        "length": 18400,
+        "part": 1,
+        "recogniser": 0,
+        "start": 12218,
+        "text": "go to amount",
+        "times": []
+      },
+      "seq": 9
+    },
+    {
+      "at": 12721,
+      "command": "goTo",
+      "kind": "spoken",
+      "part": 1,
+      "seq": 10
+    },
+    {
+      "at": 12721,
+      "focus": {
+        "field": "amount",
+        "only": false,
+        "row": 1
+      },
+      "kind": "focusSet",
+      "seq": 11
+    },
+    {
+      "at": 12721,
+      "kept": [],
+      "kind": "undone",
+      "part": 1,
+      "seq": 12
+    },
+    {
+      "at": 13624,
+      "items": [
+        0
+      ],
+      "kind": "edited",
+      "seq": 13
+    },
+    {
+      "at": 16802,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 892,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 10400,
+        "part": 2,
+        "recogniser": 0,
+        "start": 34286,
+        "text": "small right",
+        "times": []
+      },
+      "seq": 14
+    },
+    {
+      "at": 18302,
+      "kind": "missing",
+      "missing": {
+        "from": 44686,
+        "last": 3,
+        "part": 3,
+        "to": null
+      },
+      "seq": 15
+    },
+    {
+      "at": 19131,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 1,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 2
+                  },
+                  "words": {
+                    "end": 2,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "small right"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 2
+      },
+      "seq": 16
+    },
+    {
+      "at": 19131,
+      "kind": "finished",
+      "phrases": 3,
+      "revision": 2,
+      "seq": 17
+    }
+  ],
+  "journal-0.1.0-seed-4.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": true,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 400,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 2,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": true,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": false,
+        "switchLanguageByScript": false,
+        "thirdHearing": false
+      }
+    },
+    {
+      "at": 0,
+      "code": "bn",
+      "from": 0,
+      "kind": "languageSet",
+      "seq": 2
+    },
+    {
+      "at": 2877,
+      "kind": "paused",
+      "seq": 3
+    },
+    {
+      "at": 3177,
+      "kind": "unpaused",
+      "seq": 4
+    },
+    {
+      "at": 3583,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 986,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "bn",
+        "length": 20000,
+        "part": 0,
+        "recogniser": 0,
+        "start": 0,
+        "text": "আছে না আছে আছে",
+        "times": []
+      },
+      "seq": 5
+    },
+    {
+      "at": 3583,
+      "kind": "discarded",
+      "part": 1,
+      "seq": 6
+    },
+    {
+      "at": 4724,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 32,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "bn",
+        "length": 16800,
+        "part": 2,
+        "recogniser": 0,
+        "start": 30266,
+        "text": "বাম দিকে না",
+        "times": []
+      },
+      "seq": 7
+    },
+    {
+      "at": 5794,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 0,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 4,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "আছে না আছে আছে"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 1
+      },
+      "seq": 8
+    },
+    {
+      "at": 6095,
+      "items": [
+        0
+      ],
+      "kind": "edited",
+      "seq": 9
+    },
+    {
+      "at": 8713,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 1,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 2
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "বাম দিকে না"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 2
+      },
+      "seq": 10
+    },
+    {
+      "at": 10188,
+      "kind": "stopping",
+      "nextPart": 6,
+      "seq": 11
+    },
+    {
+      "at": 10639,
+      "kind": "paused",
+      "seq": 12
+    },
+    {
+      "at": 10939,
+      "kind": "unpaused",
+      "seq": 13
+    },
+    {
+      "at": 12540,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 12800,
+        "part": 3,
+        "reason": "allFailed",
+        "start": 53868
+      },
+      "seq": 14
+    },
+    {
+      "at": 12540,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 954,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "bn",
+        "length": 4000,
+        "part": 4,
+        "recogniser": 0,
+        "start": 68160,
+        "text": "বাম দিকে না",
+        "times": []
+      },
+      "seq": 15
+    },
+    {
+      "at": 12540,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 14400,
+        "part": 5,
+        "reason": "allFailed",
+        "start": 77906
+      },
+      "seq": 16
+    },
+    {
+      "at": 14718,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "id": 1,
+            "kind": "removed"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 2,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 2
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "বাম দিকে না"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 3,
+              "owner": "engine",
+              "place": {
+                "field": "notes",
+                "kind": "field",
+                "row": 0
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 4
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "বাম দিকে না"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 3
+      },
+      "seq": 17
+    },
+    {
+      "at": 14718,
+      "kind": "finished",
+      "phrases": 3,
+      "revision": 3,
+      "seq": 18
+    }
+  ],
+  "journal-0.1.0-seed-5.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": true,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 1200,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 5,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": true,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": false,
+        "switchLanguageByScript": true,
+        "thirdHearing": false
+      }
+    },
+    {
+      "at": 1228,
+      "focus": {
+        "field": "summary",
+        "only": false,
+        "row": 0
+      },
+      "kind": "focusSet",
+      "seq": 2
+    },
+    {
+      "at": 2847,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 453,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 9600,
+        "part": 0,
+        "recogniser": 0,
+        "start": 0,
+        "text": "no 12 not",
+        "times": []
+      },
+      "seq": 3
+    },
+    {
+      "at": 3882,
+      "focus": {
+        "field": "name",
+        "only": false,
+        "row": 1
+      },
+      "kind": "focusSet",
+      "seq": 4
+    },
+    {
+      "at": 4775,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 977,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": true,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 6400,
+        "part": 1,
+        "recogniser": 1,
+        "start": 11931,
+        "text": "12 dust",
+        "times": []
+      },
+      "seq": 5
+    },
+    {
+      "at": 4775,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 488,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 2400,
+        "part": 2,
+        "recogniser": 0,
+        "start": 25404,
+        "text": "normal",
+        "times": []
+      },
+      "seq": 6
+    },
+    {
+      "at": 5377,
+      "kind": "stopping",
+      "nextPart": 3,
+      "seq": 7
+    },
+    {
+      "at": 7191,
+      "kind": "placed",
+      "placement": {
+        "changes": [
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 0,
+              "owner": "engine",
+              "place": {
+                "kind": "notPlaced"
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 0
+                  },
+                  "words": {
+                    "end": 3,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "no 12 not"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "toConfirm",
+              "disputes": [],
+              "forms": [],
+              "id": 1,
+              "owner": "engine",
+              "place": {
+                "kind": "notPlaced"
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 1
+                  },
+                  "words": {
+                    "end": 2,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "12 dust"
+            },
+            "kind": "added"
+          },
+          {
+            "item": {
+              "certainty": "certain",
+              "disputes": [],
+              "forms": [],
+              "id": 2,
+              "owner": "engine",
+              "place": {
+                "kind": "notPlaced"
+              },
+              "spans": [
+                {
+                  "source": {
+                    "kind": "part",
+                    "part": 2
+                  },
+                  "words": {
+                    "end": 1,
+                    "start": 0
+                  }
+                }
+              ],
+              "text": "normal"
+            },
+            "kind": "added"
+          }
+        ],
+        "revision": 1
+      },
+      "seq": 8
+    },
+    {
+      "at": 7191,
+      "kind": "leftNotPlaced",
+      "seq": 9,
+      "why": "unknownField"
+    },
+    {
+      "at": 7191,
+      "kind": "finished",
+      "phrases": 3,
+      "revision": 1,
+      "seq": 10
+    }
+  ],
+  "journal-0.1.0-seed-7.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": false,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 400,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 4,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": true,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": true,
+        "switchLanguageByScript": true,
+        "thirdHearing": false
+      }
+    },
+    {
+      "at": 2578,
+      "focus": {
+        "field": "name",
+        "only": false,
+        "row": 1
+      },
+      "kind": "focusSet",
+      "seq": 2
+    },
+    {
+      "at": 6514,
+      "kind": "paused",
+      "seq": 3
+    },
+    {
+      "at": 6814,
+      "kind": "unpaused",
+      "seq": 4
+    },
+    {
+      "at": 7366,
+      "kind": "stopping",
+      "nextPart": 3,
+      "seq": 5
+    },
+    {
+      "at": 7420,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [
+          {
+            "from": 8000,
+            "to": 9600
+          },
+          {
+            "from": 11200,
+            "to": 12800
+          }
+        ],
+        "length": 16800,
+        "part": 0,
+        "reason": "allFailed",
+        "start": 0
+      },
+      "seq": 6
+    },
+    {
+      "at": 8905,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 35,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": true,
+          "unasked": false,
+          "unchecked": true
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 16000,
+        "part": 1,
+        "recogniser": 1,
+        "start": 21473,
+        "text": "next row",
+        "times": []
+      },
+      "seq": 7
+    },
+    {
+      "at": 8905,
+      "command": "nextRow",
+      "kind": "spoken",
+      "part": 1,
+      "seq": 8
+    },
+    {
+      "at": 8905,
+      "focus": {
+        "field": "name",
+        "only": false,
+        "row": 2
+      },
+      "kind": "focusSet",
+      "seq": 9
+    },
+    {
+      "at": 8905,
+      "kept": [],
+      "kind": "undone",
+      "part": 1,
+      "seq": 10
+    },
+    {
+      "at": 8905,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [
+          {
+            "from": 46783,
+            "to": 48383
+          }
+        ],
+        "length": 6400,
+        "part": 2,
+        "reason": "emptyAnswer",
+        "start": 45183
+      },
+      "seq": 11
+    },
+    {
+      "at": 9625,
+      "kind": "finished",
+      "phrases": 1,
+      "revision": 0,
+      "seq": 12
+    }
+  ],
+  "journal-0.1.0-seed-75.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": true,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 400,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 2,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 0,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": false,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": true,
+        "switchLanguageByScript": true,
+        "thirdHearing": true
+      }
+    },
+    {
+      "at": 0,
+      "code": "bn",
+      "from": 0,
+      "kind": "languageSet",
+      "seq": 2
+    },
+    {
+      "at": 220,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [
+          {
+            "from": 0,
+            "to": 3200
+          }
+        ],
+        "length": 3200,
+        "part": 0,
+        "reason": "tooManyGaps",
+        "start": 0
+      },
+      "seq": 3
+    },
+    {
+      "at": 2555,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 776,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": true,
+          "unasked": false,
+          "unchecked": true
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 19200,
+        "part": 1,
+        "recogniser": 1,
+        "start": 3474,
+        "text": "change water to dust",
+        "times": []
+      },
+      "seq": 4
+    },
+    {
+      "at": 2857,
+      "epoch": 1,
+      "kind": "rebuilt",
+      "seq": 5
+    },
+    {
+      "at": 3836,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [],
+        "length": 1600,
+        "part": 2,
+        "reason": "allFailed",
+        "start": 26646
+      },
+      "seq": 6
+    },
+    {
+      "at": 4941,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 619,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": false,
+          "unasked": false,
+          "unchecked": false
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 1600,
+        "part": 3,
+        "recogniser": 0,
+        "start": 33910,
+        "text": "seen left",
+        "times": []
+      },
+      "seq": 7
+    },
+    {
+      "at": 5773,
+      "kind": "phrase",
+      "phrase": {
+        "confidence": 863,
+        "doubt": {
+          "disputed": false,
+          "lowConfidence": false,
+          "provisional": true,
+          "unasked": false,
+          "unchecked": true
+        },
+        "gaps": [],
+        "language": "en",
+        "length": 10400,
+        "part": 4,
+        "recogniser": 1,
+        "start": 45087,
+        "text": "no right",
+        "times": []
+      },
+      "seq": 8
+    },
+    {
+      "at": 5773,
+      "command": "correctLast",
+      "kind": "spoken",
+      "part": 4,
+      "seq": 9
+    },
+    {
+      "at": 5773,
+      "kind": "corrected",
+      "seq": 10,
+      "target": {
+        "source": {
+          "kind": "part",
+          "part": 3
+        },
+        "words": {
+          "end": 2,
+          "start": 1
+        }
+      },
+      "with": {
+        "source": {
+          "kind": "part",
+          "part": 4
+        },
+        "words": {
+          "end": 2,
+          "start": 1
+        }
+      }
+    },
+    {
+      "at": 5773,
+      "kept": [],
+      "kind": "undone",
+      "part": 4,
+      "seq": 11
+    },
+    {
+      "at": 9142,
+      "kind": "stopping",
+      "nextPart": 5,
+      "seq": 12
+    },
+    {
+      "at": 29763,
+      "kind": "finished",
+      "phrases": 3,
+      "revision": 0,
+      "seq": 13
+    }
+  ],
+  "journal-0.1.0-seed-8.bin": [
+    {
+      "at": 0,
+      "kind": "started",
+      "seq": 1,
+      "settings": {
+        "fieldCount": 6,
+        "keepsSound": false,
+        "language": "en",
+        "limits": {
+          "answerCharsMax": 1000,
+          "eventsMax": 100000,
+          "itemSpansMax": 64,
+          "itemsMax": 4000,
+          "keptSoundMsMax": 60000,
+          "liveBudgetMs": 3000,
+          "liveEveryMs": 600,
+          "liveFirstMs": 400,
+          "openPartsMax": 16,
+          "parallelHearingsMax": 1,
+          "partBudgetMs": 20000,
+          "partGapsMax": 32,
+          "partMsMax": 30000,
+          "partWaitMs": 500,
+          "partWordsMax": 400,
+          "partsMax": 2000,
+          "placeBudgetMs": 12000,
+          "questionsMax": 256,
+          "repeatsMax": 4,
+          "soundBlockMs": 100,
+          "wordsExtraMax": 4,
+          "wordsPerSecondMax": 10
+        },
+        "liveWords": false,
+        "lowConfidencePermille": 0,
+        "placement": true,
+        "recognisers": [
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [],
+            "name": "cloud",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": false,
+            "languages": [
+              "en"
+            ],
+            "name": "backup",
+            "shortestMs": 0
+          },
+          {
+            "answerBudgetMs": 6000,
+            "fallback": true,
+            "languages": [],
+            "name": "local",
+            "shortestMs": 0
+          }
+        ],
+        "sampleRateHz": 16000,
+        "secondHearing": false,
+        "switchLanguageByScript": true,
+        "thirdHearing": true
+      }
+    },
+    {
+      "at": 2649,
+      "epoch": 1,
+      "kind": "rebuilt",
+      "seq": 2
+    },
+    {
+      "at": 3209,
+      "kind": "missing",
+      "missing": {
+        "from": 0,
+        "last": 0,
+        "part": 0,
+        "to": 20568
+      },
+      "seq": 3
+    },
+    {
+      "at": 4121,
+      "kind": "notHeard",
+      "notHeard": {
+        "gaps": [
+          {
+            "from": 20568,
+            "to": 22168
+          },
+          {
+            "from": 23768,
+            "to": 25368
+          }
+        ],
+        "length": 7200,
+        "part": 1,
+        "reason": "emptyAnswer",
+        "start": 20568
+      },
+      "seq": 4
+    },
+    {
+      "at": 4376,
+      "kind": "stopping",
+      "nextPart": 2,
+      "seq": 5
+    },
+    {
+      "at": 4376,
+      "kind": "finished",
+      "phrases": 0,
+      "revision": 0,
+      "seq": 6
+    }
+  ]
+}

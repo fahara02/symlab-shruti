@@ -105,6 +105,25 @@ impl VoiceCommand {
             | VoiceCommand::PreviousField => None,
         }
     }
+
+    /// True when the command moves the cursor. Such a command cannot act at the end of a
+    /// phrase: the words before it would be placed where the cursor stands after it.
+    #[must_use]
+    pub const fn moves_cursor(self) -> bool {
+        match self {
+            VoiceCommand::NextRow
+            | VoiceCommand::GoTo
+            | VoiceCommand::NextField
+            | VoiceCommand::PreviousField => true,
+            VoiceCommand::UndoLast
+            | VoiceCommand::CorrectLast
+            | VoiceCommand::Change
+            | VoiceCommand::NewLine
+            | VoiceCommand::NewParagraph
+            | VoiceCommand::FullStop
+            | VoiceCommand::StopDictation => false,
+        }
+    }
 }
 
 /// A spoken command with heard words in it, as the host writes it: the phrase starts with

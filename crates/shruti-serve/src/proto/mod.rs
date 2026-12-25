@@ -16,7 +16,9 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/shruti.v1.rs"));
 }
 
+#[doc(hidden)]
 pub mod events;
+#[doc(hidden)]
 pub mod messages;
 
 /// The encoded descriptor of `shruti.proto`, for the gRPC reflection service: `grpcurl` and

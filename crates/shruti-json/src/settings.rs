@@ -12,7 +12,7 @@ use crate::reader::{JsonProblem, Object, elements, text};
 use crate::shapes::unknown_name;
 
 /// The keys of a settings draft.
-const SETTINGS_KEYS: [&str; 11] = [
+const SETTINGS_KEYS: [&str; 13] = [
     "sampleRateHz",
     "keepsSound",
     "language",
@@ -24,6 +24,8 @@ const SETTINGS_KEYS: [&str; 11] = [
     "liveWords",
     "placement",
     "lowConfidencePermille",
+    "thirdHearing",
+    "switchLanguageByScript",
 ];
 
 /// Reads a settings draft.
@@ -62,7 +64,7 @@ pub fn read_settings(value: &Value, path: &str) -> Result<SettingsDraft, JsonPro
 }
 
 /// The keys of a language.
-const LANGUAGE_KEYS: [&str; 15] = [
+const LANGUAGE_KEYS: [&str; 18] = [
     "patterns",
     "code",
     "scripts",
@@ -77,6 +79,9 @@ const LANGUAGE_KEYS: [&str; 15] = [
     "decimalPoints",
     "commands",
     "equivalents",
+    "trailingCommands",
+    "digitZero",
+    "undoLastSentence",
     "nearHeadingPermille",
 ];
 
@@ -120,7 +125,34 @@ fn read_language(value: &Value, path: &str) -> Result<LanguageDraft, JsonProblem
             .collect::<Result<Vec<_>, _>>()
     });
     language.equivalents = groups.collect::<Result<_, _>>()?;
+    read_newer(&object, &mut language)?;
     Ok(language)
+}
+
+/// Reads the keys a language gained after 0.1.0: `trailingCommands` and `digitZero`.
+fn read_newer(object: &Object<'_>, language: &mut LanguageDraft) -> Result<(), JsonProblem> {
+    let trailing = object.array("trailingCommands")?.into_iter();
+    language.trailing_commands = trailing
+        .map(|(name, at)| command_named(&text(name, &at)?, &at))
+        .collect::<Result<_, _>>()?;
+    language.digit_zero = read_digit_zero(object)?;
+    language.undo_last_sentence = object.bool_or("undoLastSentence", false)?;
+    Ok(())
+}
+
+/// Reads `digitZero`: one letter, the zero of the digits phrases are written in; left out: none.
+fn read_digit_zero(object: &Object<'_>) -> Result<Option<char>, JsonProblem> {
+    let Some(zero) = object.optional_string("digitZero")? else {
+        return Ok(None);
+    };
+    let mut letters = zero.chars();
+    match (letters.next(), letters.next()) {
+        (Some(letter), None) => Ok(Some(letter)),
+        (Some(_), Some(_)) | (None, _) => Err(JsonProblem::new(
+            &object.path_of("digitZero"),
+            "expected one letter, the zero of a script's digits",
+        )),
+    }
 }
 
 /// Reads `{ word, value }`: a number word such as "eighteen" and its value.
@@ -176,7 +208,12 @@ const COMMAND_NAMES: [&str; 11] = [
 /// Reads the `command` of an object by its name.
 fn read_command_name(object: &Object<'_>) -> Result<VoiceCommand, JsonProblem> {
     let path = object.path_of("command");
-    Ok(match text(object.required("command")?, &path)?.as_str() {
+    command_named(&text(object.required("command")?, &path)?, &path)
+}
+
+/// A spoken command by its name.
+fn command_named(name: &str, path: &str) -> Result<VoiceCommand, JsonProblem> {
+    Ok(match name {
         "undoLast" => VoiceCommand::UndoLast,
         "correctLast" => VoiceCommand::CorrectLast,
         "change" => VoiceCommand::Change,
@@ -188,7 +225,7 @@ fn read_command_name(object: &Object<'_>) -> Result<VoiceCommand, JsonProblem> {
         "stopDictation" => VoiceCommand::StopDictation,
         "nextField" => VoiceCommand::NextField,
         "previousField" => VoiceCommand::PreviousField,
-        _ => return Err(unknown_name(&path, &COMMAND_NAMES)),
+        _ => return Err(unknown_name(path, &COMMAND_NAMES)),
     })
 }
 
@@ -628,5 +665,38 @@ mod tests {
         wrong["limits"]["partMsMax"] = json!(9_007_199_254_740_992_u64);
         let problem = read_settings(&wrong, "settings").unwrap_err();
         assert_eq!(problem.path, "settings.limits.partMsMax");
+    }
+
+    // covers: REQ-VOICE-006, REQ-DOUBT-013
+    #[test]
+    fn the_newer_language_keys_are_read_and_may_be_left_out() {
+        let mut written = written();
+        written["languages"][0]["trailingCommands"] = json!(["undoLast"]);
+        written["languages"][0]["digitZero"] = json!("\u{09E6}");
+        written["languages"][0]["undoLastSentence"] = json!(true);
+        let read = read_settings(&written, "settings").unwrap();
+        let language = &read.languages[0];
+        assert_eq!(language.trailing_commands, vec![VoiceCommand::UndoLast]);
+        assert_eq!(language.digit_zero, Some('\u{09E6}'));
+        assert!(language.undo_last_sentence);
+        let plain = read_settings(&self::written(), "settings").unwrap();
+        assert!(plain.languages[0].trailing_commands.is_empty());
+        assert_eq!(plain.languages[0].digit_zero, None);
+        written["languages"][0]["digitZero"] = json!("01");
+        let problem = read_settings(&written, "settings").unwrap_err();
+        assert_eq!(problem.path, "settings.languages[0].digitZero");
+        written["languages"][0]["digitZero"] = json!("0");
+        written["languages"][0]["trailingCommands"] = json!(["later"]);
+        let problem = read_settings(&written, "settings").unwrap_err();
+        assert_eq!(problem.path, "settings.languages[0].trailingCommands[0]");
+    }
+
+    #[test]
+    fn third_hearing_and_switching_by_script_are_read() {
+        let mut written = written();
+        written["thirdHearing"] = json!(true);
+        written["switchLanguageByScript"] = json!(true);
+        let read = read_settings(&written, "settings").unwrap();
+        assert!(read.third_hearing && read.switch_language_by_script);
     }
 }

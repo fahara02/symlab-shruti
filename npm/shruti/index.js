@@ -118,6 +118,18 @@ export class Dictation {
     return JSON.parse(this.#live().board());
   }
 
+  /**
+   * Answers a `place` wish by the rules of the `shruti-place` crate (spoken headings, the terms
+   * of each field, the cursor), from this dictation's board and the fields' description. Returns
+   * the `placed` answer, the same as the crate's for the same dictation; send it back in a
+   * `result` command. A wrong wish or description throws an Error naming every fault.
+   */
+  placeByRules(wish, description) {
+    const wishText = jsonText(wish, "wish");
+    const descriptionText = jsonText(description, "description");
+    return JSON.parse(this.#live().placeByRules(wishText, descriptionText));
+  }
+
   /** What still stands between the dictation and its signature. Changes nothing. */
   readiness() {
     return JSON.parse(this.#live().readiness());

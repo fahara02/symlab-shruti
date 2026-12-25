@@ -16,6 +16,7 @@ const step3 = dictation.sound(nowMs, part, partStart, offset, pcm); // fast path
 const sound = dictation.wishSound(wish.id);                      // Int16Array | undefined
 const board = dictation.board();                                 // items, questions, reading, focus
 const events = dictation.events(afterSeq);                       // numbered events after afterSeq
+const answer = dictation.placeByRules(placeWish, fields);        // the rule placer's answer
 dictation.free();
 ```
 
@@ -32,7 +33,8 @@ dictation.free();
 9. [Events](#events)
 10. [The board](#the-board)
 11. [A whole dictation](#a-whole-dictation)
-12. [Building and testing](#building-and-testing)
+12. [Placing by rules](#placing-by-rules)
+13. [Building and testing](#building-and-testing)
 
 ## Loading
 
@@ -73,6 +75,7 @@ Settings and commands may be given as objects or as JSON text. Every result is a
 | `dictation.wishSound(id)` | `Int16Array \| undefined` | The sound of an awaited `hear` or `readLive` wish. It is kept until the wish is answered (answer `taken` or `alreadyHad`), forgotten (a `forget` wish) or the dictation is finished; then `undefined`. |
 | `dictation.board()` | `Board` | Items, open questions, every live word in spoken order, the words left out, and the focus. |
 | `dictation.events(afterSeq = 0)` | `Event[]` | The events numbered after `afterSeq`, to send again after a lost connection. |
+| `dictation.placeByRules(wish, description)` | `RulePlacedAnswer` | Answers a `place` wish by the rules of `shruti-place`, from this dictation's board: the same answer as the crate's (see [Placing by rules](#placing-by-rules)). Changes nothing; send the answer in a `result` command. |
 | `dictation.readiness()` | `Readiness` | What still stands between the dictation and its signature (see [Ready to sign](#ready-to-sign)). Changes nothing. |
 | `dictation.history()` | `HistoryEntry[]` | The events read as a history a person can follow (see [History](#history)). |
 | `dictation.free()` | | Gives the memory back. A later call throws; a second `free()` does nothing. |
@@ -113,7 +116,8 @@ A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may b
 | `switchLanguageByScript` | boolean | false | An answer refused for its script whose letters fit another language has the part heard again in that language, once per part. |
 
 `LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, nearHeadingPermille? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, trailingCommands?,
+digitZero?, undoLastSentence?, nearHeadingPermille? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
 `"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
 out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
@@ -126,7 +130,11 @@ are commands when said on their own, several phrases per command allowed: also `
 decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
 occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
 the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
-`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`). `nearHeadingPermille` (0 to 500,
+`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`); `trailingCommands` (`["undoLast"]`)
+lets a fixed command also act at the end of a phrase, when it is a sentence of its own or stands after a pause in the
+word times ("Twelve millimetres. Scratch that."); `digitZero` (`"০"`) writes every digit of a phrase, and of the
+`number` rule, in that script.
+`nearHeadingPermille` (0 to 500,
 default 300; 0 never asks) is how far a phrase said alone may be from a field's spoken name in this language (the
 field's `names`) and still be asked about as that heading misheard: a question of kind `"nearHeading"` whose option
 1 is the name, never a silent guess. It is counted in letter edits per thousand letters of the longer of the two. A
@@ -315,10 +323,14 @@ from them, so they are what was given to `Dictation.start`.
 ## The board
 
 ```ts
-{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus }
+{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
+  spokenOrder: number[] }
 ```
 
 - `items`: every item, by id.
+- `spokenOrder`: the ids of `items` in spoken order, by the first word of each. Show the items of a field in this
+  order: words chosen in a late answer stand where they were said, and the next item stands after an item the person
+  typed on (see "Text the person typed" in the guide).
 - `questions`: the open questions, by id.
 - `reading`: every live word, phrase by phrase in spoken order, with the words chosen in answer to a question standing
   where the words they replaced stood. Each word has its source and position, so a placer answers a `place` wish with
@@ -397,6 +409,31 @@ dictation.free();
 
 The tests in `npm/shruti/test` run this dictation, the problems of settings, and the same run twice for the same
 JSON.
+
+## Placing by rules
+
+`dictation.placeByRules(wish, description)` answers a `place` wish with the rules of `shruti_place::RulePlacer`, run
+on this dictation's own board inside the WebAssembly module: for the same dictation and the same fields it returns
+the same answer as the crate, byte for byte (`crates/shruti-wasm/tests/rule_placer.rs` runs both). The rules, in
+order: a cursor set to "only here" takes every word; a sentence that is nothing but a field's title or other name is
+an `instruction` and makes that field the current one, whose field takes the sentences after it; otherwise a sentence
+goes to the field whose terms it holds most often (a tie to the field first on the page), else to the cursor's field
+to confirm, else "not placed". A field in a group takes the cursor's row (at least 1). The person's words are never
+placed; an engine's item that starts with the same word in the same place keeps its id.
+
+`wish` is the `place` wish as a step gave it (or its JSON text). `description` lists the fields in page order:
+
+```js
+{ fields: [{ id: "windows", title: "Windows", otherNames: ["the glass"], terms: ["glass", "frame"] }] }
+```
+
+`title`, `otherNames` and `terms` may be left out. Headings and terms are matched word for word in normal form
+(case and closing punctuation do not count). The answer is `{ kind: "placed", items, forms }`, each item
+`{ keep, place, certainty, spans }`; `place` may be `{ kind: "instruction" }` for a spoken heading. It throws an
+`Error` for a wish that is not a `place` wish, bad JSON or an unknown key (naming its path), and for a description
+that does not fit the layout, naming every fault at once: `description: not valid: fields[0]: not a field of the
+layout that takes words; fields[2]: the field is described twice`. A group's own id takes no words; describe its
+fields.
 
 ## Building and testing
 

@@ -300,39 +300,32 @@ fn a_second_hearing_that_is_close_too_does_not_settle_it() {
 
 // covers: REQ-HEAD-004
 #[test]
-fn a_journal_of_encoding_version_five_still_reads_with_the_limit_off() {
-    let mut run = Run::new("journal 5", |_| {});
-    run.say_all(&EXAMPLE);
-    let mut journal = run.dictation.encoded().bytes().to_vec();
-    assert_eq!(journal[0], 6, "this version writes version 6");
-    for code in ["en", "bn"] {
-        let language = run.dictation.settings().language(code).unwrap();
-        let mut whole = Encoder::new();
-        language.encode(&mut whole);
-        let mut limit = Encoder::new();
-        language.near_heading().encode(&mut limit);
-        let (whole, limit) = (&whole.bytes()[1..], &limit.bytes()[1..]);
-        let at = journal
-            .windows(whole.len())
-            .position(|window| window == whole)
-            .expect("the language is in the journal");
-        let end = at + whole.len();
-        journal.drain(end - limit.len()..end);
-    }
-    journal[0] = 5;
-    let events = decode_events(&journal).expect("a journal of version 5 reads");
+fn journals_of_0_1_0_read_with_the_limit_off_and_a_limit_of_zero_adds_no_byte() {
+    let golden = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden/journal-0.1.0-seed-0.bin");
+    let events = decode_events(&std::fs::read(golden).unwrap()).expect("a 0.1.0 journal");
     let EventKind::Started(settings) = &events[0].kind else {
         panic!("the first event starts the dictation");
     };
     let english = settings.language("en").unwrap();
     assert_eq!(english.near_heading().get(), 0, "as it ran: never asked");
-    assert_eq!(events.len(), run.dictation.events().len());
-    let mut unknown = journal.clone();
-    unknown[0] = 4;
+    let bytes = |limit: u16| {
+        let run = Run::new("bytes", |draft| {
+            draft.languages[0].near_heading_permille = limit
+        });
+        run.dictation.encoded().bytes().to_vec()
+    };
+    let (off, on) = (bytes(0), bytes(300));
     assert_eq!(
-        decode_events(&unknown),
-        Err(DecodeError::UnknownVersion { found: 4 })
+        on.len(),
+        off.len() + 2,
+        "the limit takes two bytes when set"
     );
+    let read = decode_events(&on).unwrap();
+    let EventKind::Started(settings) = &read[0].kind else {
+        panic!("the first event starts the dictation");
+    };
+    assert_eq!(settings.language("en").unwrap().near_heading().get(), 300);
 }
 
 // Deliberate break: in crates/shruti-core/src/dictation/advance.rs, never raise the question

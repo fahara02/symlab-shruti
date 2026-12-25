@@ -83,6 +83,7 @@ impl fmt::Debug for ClipSection {
 /// One `[recognisers.<name>]`, told apart by `kind`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum RecogniserSection {
     /// A `shruti-native` worker.
     Native {

@@ -8,6 +8,7 @@ pub const WORDS_MAX: usize = 2_000;
 
 /// One step of an alignment. Positions count words from 0 in the reference and the hearing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Edit {
     /// The word was heard as said.
     Same {

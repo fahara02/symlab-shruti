@@ -32,13 +32,71 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - Every question kind has the same shape: JSON questions (and `asked` history entries) carry `text`, the words to
   show (option 0), beside `options`; `Question::text()` in Rust; `QuestionBase` in `index.d.ts`. A page may ignore an
   unknown event or wish kind, never a question.
+- `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
+  `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
+  no longer writes its own placer. The description lists the fields in page order as
+  `{ fields: [{ id, title, otherNames, terms }] }`; the answer is the same `placed` answer as the crate's, byte for
+  byte, ready for a `result` command. A wrong wish or description throws an `Error` naming every fault. New types
+  `PlaceField`, `PlaceDescription`, `RulePlace`, `RulePlacedItem` and `RulePlacedAnswer` in `index.d.ts`.
+- `shruti-wasm`: `Engine::place_by_rules`, `rule_answer`, `read_description` and `read_place_wish` behind it, and a
+  dependency on `shruti-place`.
+- Commands at the end of a phrase: `LanguageDraft::trailing_commands` (JSON `trailingCommands`, default none) lets a
+  fixed command also act at the end of a longer phrase, where it is a sentence of its own or stands after a pause of
+  300 ms (`command_pause_ms`) in the word times: "Twelve millimetres. Scratch that." Anywhere else, or when a dispute
+  meets its words, it stays words. "Scratch that" there takes out its phrase. A command that moves the
+  cursor cannot be switched on (the words before it would be placed at the new cursor). New language settings are
+  written behind the `digits_are_decisive` byte only when set, so 0.1.0 journals and digests stay the same.
+- Tests that corrections never eat findings: "No crack.", "No left window.", "No." (and the same in Bangla with
+  "না") stay words; "Crack on the right side." / "No, left." corrects "right". 0.1.0 already behaved so.
+
+- `LanguageDraft::undo_last_sentence` (JSON `undoLastSentence`, default false: the whole part, as in 0.1.0):
+  "scratch that" takes back only the last sentence of a part, by its sentence ends and, where given, its word
+  times. "The pane is cracked. The frame is loose. Scratch that." keeps "The pane is cracked.". A last sentence the
+  person holds, or a question waits on, is not taken alone.
+
+- Digits of every script count as the same when two hearings are compared: "১২" and "12" raise no question
+  (all Unicode decimal digits, up to Unicode 16). `LanguageDraft::digit_zero` (JSON `digitZero`, default none: as
+  heard) writes the digits of every phrase, of the second hearing's option and of the number rule in one script.
+- Spellings that read the same raise no question: letters Unicode writes in two ways (Bengali and Devanagari),
+  joiners, and a number word against its digits ("বারো" / "১২"). A word whose compared form is that of a decisive
+  word is decisive itself (an equivalent such as "নাই" of "নেই", a number word), so dropping it still asks. A
+  tested list for Bangla is in the guide. An equivalence group may now hold two decisive words of the same number
+  ("12", "বারো").
+- Items in spoken order: `Board::items_in_spoken_order()` and, in the JSON board, `spokenOrder` (the ids of
+  `items`, which stay by id). Each item stands by its first heard word, so words chosen in a late answer stand where
+  they were said, and every later item stands after an item the person typed on. The guide says how a host reports
+  typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
 
 ### Changed
 
+- With `number_words` set, number words are decisive (they compare as digits): "twelve" / "thirteen" now raises a
+  question, as a number must.
+- Enums a host or a transport matches on are `#[non_exhaustive]`: `HearFailure`, `HttpSetupError`, `Body`, `Sent`
+  (shruti-hear); `ServerMessage`, `ClientCommand`, `Hello`, `Refusal`, `CloseReason`, `SendError`, `JournalError`,
+  `RecoveryFault`, `Ask`, `Role` (shruti-server); `Message`, `JobFailure`, `ProtocolError`, `WireError`
+  (shruti-native); `DescriptionProblem` (shruti-place); `AiFailure`, `SetupError`, `AnswerFormat` (shruti-place-ai);
+  `StartError`, `TlsError`, `GrantError`, `ConnectError`, `ClientFrame` (shruti-serve); `Outcome`, `WavProblem`,
+  `RecogniserSection`, `Edit` (shruti-bench). A `match` on them needs a `_` arm.
+- Structs that may gain fields are `#[non_exhaustive]`: `Request` and `World` (shruti-hear, built with the new
+  `Request::new` and `World::new`, then fields set), `Recovery`, `Description`, `ProfileDescription` and `Observed`
+  (shruti-server, `Observed::new` for a host testing its watcher), `WorkerCounts` (shruti-native), `Report`
+  (shruti-place-ai).
+- `shruti_hear::{contract, fakes}` and `shruti_server::contract` are behind a `contract` feature, for tests.
+- `shruti-place-ai` uses `shruti_hear::Secret` instead of a second `Secret` (its `SetupError::BadKey` is gone; a bad
+  key is `HttpSetupError::BadKey`); `Secret::reveal` is public. `shruti_place_ai::Question` is now `ModelQuestion`.
+- The worker's code (`shruti_native::worker`) and shruti-serve's plumbing modules are `#[doc(hidden)]`: not part of
+  the API.
 - Phrases are compared with marks that combine with a letter (vowel signs, hasanta, nukta) as letters, so a closing
   hasanta is no longer cut off; a closing full stop or danda (`।`, `॥`) is still punctuation (`normal_form`).
-- Encoding version 6: a language carries its near-heading limit. Journals of version 5 still read; their languages
-  read with the limit at 0, as they ran.
+- A language's near-heading limit is written behind bit 2 of its `digits_are_decisive` byte, only when not 0;
+  the encoding version stays 5, and 0.1.0 journals read (the limit at 0, as they ran) to the same bytes. The golden
+  `fixed-dictation.journal` grows by those two bytes (its language has the default limit, 300), and the golden JSON
+  of questions gains `text`.
+
+### Fixed
+
+- npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
+- JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
 
 ## [0.1.0] - 2026-12-25
 

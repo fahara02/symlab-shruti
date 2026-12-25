@@ -39,13 +39,7 @@ fn quick() -> Supervision {
 }
 
 fn request(budget_ms: u64) -> Request<'static> {
-    Request {
-        sound: &SECOND,
-        sample_rate: SampleRate(16_000),
-        language: "en",
-        words: &[],
-        budget: DurationMs(budget_ms),
-    }
+    Request::new(&SECOND, SampleRate(16_000), "en", DurationMs(budget_ms))
 }
 
 /// Hears once and says how long it took.
@@ -73,9 +67,10 @@ fn an_echoing_worker_hears_and_keeps_the_contract() {
 #[test]
 fn an_empty_clip_is_refused_before_the_worker() {
     let mut recogniser = fake("crash");
-    let empty = Request {
-        sound: &[],
-        ..request(1_000)
+    let empty = {
+        let mut changed = request(1_000);
+        changed.sound = &[];
+        changed
     };
     assert_eq!(recogniser.hear(&empty), Err(HearFailure::EmptyClip));
     assert_eq!(recogniser.counts().crashes, 0);
@@ -216,9 +211,10 @@ fn a_clip_too_long_for_the_protocol_is_refused_at_once() {
     let id = recogniser.worker_id();
     let huge = vec![1_i16; 17 * 1024 * 1024];
     let started = Instant::now();
-    let heard = recogniser.hear(&Request {
-        sound: &huge,
-        ..request(10_000)
+    let heard = recogniser.hear(&{
+        let mut changed = request(10_000);
+        changed.sound = &huge;
+        changed
     });
     assert_eq!(heard.map(|_| ()), Err(HearFailure::Refused));
     assert!(

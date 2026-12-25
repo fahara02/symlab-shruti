@@ -23,6 +23,7 @@ use crate::recognise::{HearFailure, HeardTimed, Recognise, Request};
 pub const WISHES_PER_CALL_MAX: usize = 256;
 
 /// Everything outside the dictation that the driver uses.
+#[non_exhaustive]
 pub struct World {
     /// Recognisers by the name the settings give them.
     pub recognisers: BTreeMap<String, Box<dyn Recognise + Send>>,
@@ -32,6 +33,23 @@ pub struct World {
     pub place: Option<Box<dyn Place + Send>>,
     /// The clock.
     pub clock: Box<dyn Clock + Send>,
+}
+
+impl World {
+    /// A world with these recognisers and this clock, no reader of live words and no placer;
+    /// set `live` and `place` after if the dictation has them.
+    #[must_use]
+    pub fn new(
+        recognisers: BTreeMap<String, Box<dyn Recognise + Send>>,
+        clock: Box<dyn Clock + Send>,
+    ) -> World {
+        World {
+            recognisers,
+            live: None,
+            place: None,
+            clock,
+        }
+    }
 }
 
 /// Drives one dictation.

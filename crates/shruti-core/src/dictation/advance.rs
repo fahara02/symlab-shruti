@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use crate::base::spoken::Spoken;
 use crate::base::units::{DurationMs, PartNo, RecogniserNo, SampleOffset, Samples};
 use crate::dictation::stepper::Stepper;
 use crate::dictation::work::{PartHearing, Resolution};
@@ -329,18 +330,7 @@ impl Stepper<'_> {
         let low = self.settings.low_confidence();
         let language = self.settings.language(&work.language);
         let heard = self.settle_heading(heard, language);
-        let mut found = match (&heard.second, language) {
-            (Some(second), Some(language)) => {
-                let found = disputes(heard.text.as_str(), second.as_str(), language);
-                with_recommendations(found, &heard, language)
-            }
-            (Some(_) | None, _) => Vec::new(),
-        };
-        let disputed = !found.is_empty();
-        let layout = self.settings.layout();
-        found.extend(language.and_then(|language| {
-            near_heading(heard.text.as_str(), language, layout).filter(|_| !disputed)
-        }));
+        let (found, disputed) = self.questions_of(&heard, language);
         let fallback = self.settings.recogniser(heard.recogniser);
         let silent = heard.text.as_str().is_empty();
         let doubt = Doubt {
@@ -355,7 +345,10 @@ impl Stepper<'_> {
             part,
             start: work.start,
             length: work.length,
-            text: heard.text,
+            text: match language {
+                Some(language) => Spoken::new(language.with_digits(heard.text.as_str())),
+                None => heard.text,
+            },
             language: work.language.clone(),
             recogniser: heard.recogniser,
             confidence: heard.confidence,
@@ -368,6 +361,24 @@ impl Stepper<'_> {
 }
 
 impl Stepper<'_> {
+    /// The questions a phrase raises: where its two hearings differ in a decisive word, else a
+    /// heading misheard; and whether the hearings differ.
+    fn questions_of(&self, heard: &Heard, language: Option<&Language>) -> (Vec<Dispute>, bool) {
+        let mut found = match (&heard.second, language) {
+            (Some(second), Some(language)) => {
+                let found = disputes(heard.text.as_str(), second.as_str(), language);
+                with_recommendations(found, heard, language)
+            }
+            (Some(_) | None, _) => Vec::new(),
+        };
+        let disputed = !found.is_empty();
+        let layout = self.settings.layout();
+        found.extend(language.and_then(|language| {
+            near_heading(heard.text.as_str(), language, layout).filter(|_| !disputed)
+        }));
+        (found, disputed)
+    }
+
     /// The hearing with the second hearing's answer chosen when the first is close to a field's
     /// spoken name and the second wrote that name exactly; unchanged otherwise.
     fn settle_heading(&self, heard: Heard, language: Option<&Language>) -> Heard {

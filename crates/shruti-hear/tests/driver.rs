@@ -1,4 +1,5 @@
 //! The driver does a dictation's wishes with injected recognisers, live reader, placer and clock.
+#![cfg(feature = "contract")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -40,12 +41,7 @@ fn world(clock: &FakeClock, recognisers: Vec<(&str, ScriptedRecogniser)>) -> Wor
     for (name, recogniser) in recognisers {
         by_name.insert(name.to_owned(), Box::new(recogniser));
     }
-    World {
-        recognisers: by_name,
-        live: None,
-        place: None,
-        clock: Box::new(clock.clone()),
-    }
+    World::new(by_name, Box::new(clock.clone()))
 }
 
 fn notes(words: u32) -> Proposal {

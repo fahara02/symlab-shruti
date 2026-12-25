@@ -6,7 +6,9 @@ spans of heard words, and the core checks it as a whole before anything is shown
 wishes a placement. Shruti ships two kinds:
 
 - **By rules, no model**: `shruti_place::RulePlacer` (behind `Place` as `shruti_hear::RulePlace`).
-  Spoken headings, the terms of each field and the cursor. Nothing leaves the computer.
+  Spoken headings, the terms of each field and the cursor. Nothing leaves the computer. A web page has the same
+  rules in `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` gives the crate's answer, byte for
+  byte ([JavaScript](javascript.md#placing-by-rules)).
 - **By a language model**: `shruti_place_ai::AiPlacer`, below. It asks a model where the words go,
   and turns the answer into a proposal the core checks.
 
@@ -165,6 +167,6 @@ second placer what is left after the first.
 
 ## Another provider
 
-Implement `shruti_place_ai::Model`: send the `Question` (`system()`, `user()`, `schema()`) and return
+Implement `shruti_place_ai::Model`: send the `ModelQuestion` (`system()`, `user()`, `schema()`) and return
 the model's answer text by the deadline, without logging either. The placer does the rest: the
 strict reading, building spans from the word numbers, the text check and the counting.

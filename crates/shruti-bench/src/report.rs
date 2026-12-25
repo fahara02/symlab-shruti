@@ -12,6 +12,7 @@ use crate::score::Counts;
 
 /// How one hearing ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Outcome {
     /// The recogniser answered with text.
     Heard,
@@ -197,6 +198,8 @@ fn row(group: &[&Hearing]) -> Row {
                 | HearFailure::Broken
                 | HearFailure::Error,
             ) => &mut row.failed,
+            // A failure added to shruti-hear after this crate counts as failed.
+            Outcome::Failed(_) => &mut row.failed,
         };
         *counter = counter.saturating_add(1);
     }

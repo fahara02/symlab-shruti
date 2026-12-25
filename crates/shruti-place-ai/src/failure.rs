@@ -7,6 +7,7 @@ use shruti_core::WishFailed;
 
 /// Why asking a model for a placement failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AiFailure {
     /// The provider refused the request, or the model declined to answer.
     Refused,

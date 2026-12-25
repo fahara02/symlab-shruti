@@ -362,12 +362,7 @@ mod tests {
     }
 
     fn observe(metrics: &Metrics, id: &DictationId, settings: &Settings, step: Step) {
-        let observed = Observed {
-            dictation: id,
-            settings,
-            steps: std::slice::from_ref(&step),
-            journalled: true,
-        };
+        let observed = Observed::new(id, settings, std::slice::from_ref(&step), true);
         metrics.steps(&observed);
     }
 

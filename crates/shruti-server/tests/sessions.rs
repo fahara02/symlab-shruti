@@ -1,5 +1,6 @@
 //! Several clients in one dictation: roles, the host's hook, one speaker, the same events for all,
 //! resume after any event, snapshots, slow clients and limits.
+#![cfg(feature = "contract")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -88,12 +89,10 @@ struct NoWorlds;
 
 impl Worlds for NoWorlds {
     fn make(&self, _settings: &shruti_core::Settings) -> shruti_hear::World {
-        shruti_hear::World {
-            recognisers: Default::default(),
-            live: None,
-            place: None,
-            clock: Box::new(shruti_hear::FakeClock::default()),
-        }
+        shruti_hear::World::new(
+            Default::default(),
+            Box::new(shruti_hear::FakeClock::default()),
+        )
     }
 }
 

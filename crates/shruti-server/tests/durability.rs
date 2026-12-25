@@ -1,5 +1,6 @@
 //! The journal: written before clients see anything, rebuilt after a crash, deleted on expiry, and
 //! a failing or damaged journal ends or drops its dictation. The contract suite passes in process.
+#![cfg(feature = "contract")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

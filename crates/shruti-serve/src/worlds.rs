@@ -204,12 +204,10 @@ impl ConfigWorlds {
             .profiles
             .iter()
             .find(|profile| profile.settings == *settings);
-        World {
-            recognisers,
-            live,
-            place: profile.and_then(placers::place),
-            clock: Box::new(SystemClock::new()),
-        }
+        let mut world = World::new(recognisers, Box::new(SystemClock::new()));
+        world.live = live;
+        world.place = profile.and_then(placers::place);
+        world
     }
 }
 
@@ -276,6 +274,7 @@ impl Metered {
             Err(HearFailure::Crashed) => "crashed",
             Err(HearFailure::Broken) => "broken",
             Err(HearFailure::Error) => "error",
+            Err(_) => "other",
         };
         self.metrics.heard(&self.name, outcome, began.elapsed());
     }

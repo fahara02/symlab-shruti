@@ -18,7 +18,7 @@ const THOUSAND: u64 = 1_000;
 #[must_use]
 pub fn apply(rule: Rule, words: &[&str], language: &Language) -> Option<String> {
     match rule {
-        Rule::Number => decimal(words, language),
+        Rule::Number => decimal(words, language).map(|digits| language.with_digits(&digits)),
         Rule::Unit => match words {
             [word] => language.unit(word).map(str::to_owned),
             _ => None,
@@ -201,5 +201,24 @@ mod tests {
             Some("mm".to_owned())
         );
         assert_eq!(apply(Rule::Unit, &["metres"], &language), None);
+    }
+
+    // covers: REQ-DOUBT-013
+    #[test]
+    fn the_number_rule_writes_digits_in_the_script_of_digit_zero() {
+        let mut draft = LanguageDraft::new("bn", &[Script::Bengali]);
+        draft.number_words = vec![("বারো".to_owned(), 12)];
+        draft.digit_zero = Some('\u{09E6}');
+        let language = Language::check(&draft, &mut Vec::new());
+        assert_eq!(
+            apply(Rule::Number, &["বারো"], &language).as_deref(),
+            Some("১২")
+        );
+        draft.digit_zero = None;
+        let language = Language::check(&draft, &mut Vec::new());
+        assert_eq!(
+            apply(Rule::Number, &["বারো"], &language).as_deref(),
+            Some("12")
+        );
     }
 }

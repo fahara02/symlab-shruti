@@ -163,7 +163,7 @@ fn shown(place: &str, text: &str, to_confirm: bool) -> (String, String, bool) {
     (place.to_owned(), text.to_owned(), to_confirm)
 }
 
-// covers: REQ-VOICE-006
+// covers: REQ-VOICE-009
 #[test]
 fn a_text_command_stays_with_the_sentence_before_it() {
     let mut run = Run::new(false);

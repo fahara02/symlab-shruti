@@ -44,7 +44,9 @@ spans of heard words, and the core checks it as a whole before anything is shown
 wishes a placement. Shruti ships two kinds:</p>
 <ul>
 <li><strong>By rules, no model</strong>: <code>shruti_place::RulePlacer</code> (behind <code>Place</code> as <code>shruti_hear::RulePlace</code>).
-Spoken headings, the terms of each field and the cursor. Nothing leaves the computer.</li>
+Spoken headings, the terms of each field and the cursor. Nothing leaves the computer. A web page has the same
+rules in <code>@fhr-den/symlab-shruti</code>: <code>dictation.placeByRules(wish, description)</code> gives the crate's answer, byte for
+byte (<a href="javascript.html#placing-by-rules">JavaScript</a>).</li>
 <li><strong>By a language model</strong>: <code>shruti_place_ai::AiPlacer</code>, below. It asks a model where the words go,
 and turns the answer into a proposal the core checks.</li>
 </ul>
@@ -169,7 +171,7 @@ The driver gives a placer the time the core still gives the wish (<code>left</co
 model for no longer than that or its own budget, whichever is shorter, and <code>Fallback</code> gives the
 second placer what is left after the first.</p>
 <h2 id="another-provider"><a class="anchor" href="#another-provider">Another provider</a></h2>
-<p>Implement <code>shruti_place_ai::Model</code>: send the <code>Question</code> (<code>system()</code>, <code>user()</code>, <code>schema()</code>) and return
+<p>Implement <code>shruti_place_ai::Model</code>: send the <code>ModelQuestion</code> (<code>system()</code>, <code>user()</code>, <code>schema()</code>) and return
 the model's answer text by the deadline, without logging either. The placer does the rest: the
 strict reading, building spans from the word numbers, the text check and the counting.</p>
         </article>

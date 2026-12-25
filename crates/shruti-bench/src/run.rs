@@ -57,13 +57,13 @@ fn hear(bench: &Bench, entrant: &mut Entrant, clip: &Clip, clock: &dyn Clock) ->
     let language = bench.languages.get(&clip.language)?;
     let sound = resample(&clip.sound, entrant.rate_hz);
     let words = language.words();
-    let request = Request {
-        sound: &sound.samples,
-        sample_rate: SampleRate(entrant.rate_hz),
-        language: &clip.language,
-        words: &words,
-        budget: DurationMs(entrant.budget_ms),
-    };
+    let mut request = Request::new(
+        &sound.samples,
+        SampleRate(entrant.rate_hz),
+        &clip.language,
+        DurationMs(entrant.budget_ms),
+    );
+    request.words = &words;
     let started = clock.now();
     let answer = entrant.recogniser.hear(&request);
     let took_ms = clock.now().0.saturating_sub(started.0);

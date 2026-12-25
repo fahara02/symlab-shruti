@@ -2138,6 +2138,7 @@ dependencies = [
  "serde_json",
  "shruti-core",
  "shruti-json",
+ "shruti-place",
  "wasm-bindgen",
 ]
 

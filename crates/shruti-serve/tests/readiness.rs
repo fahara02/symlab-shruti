@@ -42,12 +42,7 @@ impl Worlds for TwoHearings {
             let recogniser = ScriptedRecogniser::new(vec![Scripted::text(text)]);
             recognisers.insert(name.to_owned(), Box::new(recogniser));
         }
-        World {
-            recognisers,
-            live: None,
-            place: None,
-            clock: Box::new(FakeClock::default()),
-        }
+        World::new(recognisers, Box::new(FakeClock::default()))
     }
 }
 
