@@ -37,10 +37,10 @@ fn words(list: &str) -> Vec<String> {
 fn built(
     head: HeadDirection,
     lists: &[(WordClass, &str)],
-    endings: [&str; 2],
+    endings: [&str; 3],
     stop: &str,
 ) -> GrammarDraft {
-    let [cases, genitives] = endings;
+    let [cases, genitives, ambiguous] = endings;
     GrammarDraft {
         head,
         words: lists
@@ -49,6 +49,7 @@ fn built(
             .collect(),
         case_endings: words(cases),
         genitive_endings: words(genitives),
+        ambiguous_endings: words(ambiguous),
         stop: stop.to_owned(),
     }
 }
@@ -133,14 +134,15 @@ pub fn english() -> GrammarDraft {
             (WordClass::Answer, EN_ANSWER),
             (WordClass::NeedsHead, EN_NEEDS_HEAD),
         ],
-        ["", ""],
+        ["", "", ""],
         ".",
     )
 }
 
 /// Bangla, head-final: postpositions, and the verb and its negator at the end of the clause.
 /// The locative and objective endings written on the word are case endings; the genitive
-/// ending (-র, -এর) marks a word that modifies a head after it. Copulas and the
+/// ending (-র, -এর) marks a word that modifies a head after it. The locative -এ written as the
+/// vowel sign ে is also how verbs end, so it is ambiguous: it proves neither a case nor a verb. Copulas and the
 /// verbs of being that UD tags VERB in some treebanks (আছে, যায় as a passive) are AUX here.
 #[must_use]
 pub fn bangla() -> GrammarDraft {
@@ -158,7 +160,7 @@ pub fn bangla() -> GrammarDraft {
             (WordClass::Answer, BN_ANSWER),
             (WordClass::NeedsHead, BN_NEEDS_HEAD),
         ],
-        ["য় তে কে", "ের ার ির ীর ুর ূর োর ৌর"],
+        ["য় তে কে", "ের ার ির ীর ুর ূর োর ৌর", "ে"],
         "।",
     )
 }
@@ -180,7 +182,7 @@ pub fn spanish() -> GrammarDraft {
             (WordClass::Number, ES_NUMBER),
             (WordClass::Answer, ES_ANSWER),
         ],
-        ["", ""],
+        ["", "", ""],
         ".",
     )
 }

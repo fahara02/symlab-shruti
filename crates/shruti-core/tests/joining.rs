@@ -336,6 +336,7 @@ fn a_grammar_the_host_gives_is_kept_through_the_byte_form() {
         words: vec![(WordClass::Determiner, vec!["kein".to_owned()])],
         case_endings: Vec::new(),
         genitive_endings: Vec::new(),
+        ambiguous_endings: Vec::new(),
         stop: ".".to_owned(),
     };
     draft.languages = vec![language];

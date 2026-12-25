@@ -124,6 +124,8 @@ struct Token {
     case_marked: bool,
     /// A word with a genitive ending: it modifies a head after it.
     genitive: bool,
+    /// A word whose ending may mark a case or a verb alike.
+    maybe_case_marked: bool,
 }
 
 impl Token {
@@ -180,6 +182,7 @@ fn tokens(language: &Language, text: &str, cased: bool) -> Vec<Token> {
             unit: language.names_unit(trimmed),
             case_marked: !name && grammar.case_marked(trimmed),
             genitive: !name && grammar.genitive(trimmed),
+            maybe_case_marked: !name && grammar.maybe_case_marked(trimmed),
         });
     }
     found
@@ -306,7 +309,7 @@ struct Right {
     one_word: bool,
     /// It is words in no class only.
     open_only: bool,
-    /// Its first word is a noun governed by a case ending.
+    /// Its first word is, or may be, a noun governed by a case ending.
     case_marked_first: bool,
 }
 
@@ -396,7 +399,7 @@ fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) ->
         head_first,
         one_word: sentence.len() == 1 && first.open(),
         open_only: sentence.iter().all(Token::open) && !clause,
-        case_marked_first: first.case_marked,
+        case_marked_first: first.case_marked || first.maybe_case_marked,
     }
 }
 

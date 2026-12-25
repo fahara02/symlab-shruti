@@ -863,7 +863,7 @@ tags, and the side heads stand on. Its decision table:
 | a word that is a determiner and a pronoun | is open-class words only | one | "en la" + "ventana" |
 | a one-word phrase after DET, the negator or NUM | is one open-class word | one | "No visible" + "Crack." |
 | ADP, DET and one word: an object that may lack its head (head-initial) | starts with one open-class word before a closed-class word or the end | unsure (`OpenObject`); one with word times and no pause, two with a pause | "on the north" + "Wall is wet." reads like "on the floor" + "Window is cracked."; a new noun phrase ("The wall", "Small crack") is two |
-| a genitive and one word without a case ending (head-final) | starts with a case-marked word | unsure (`OpenGenitive`); word times decide as above | "ঘরের উত্তর" + "কোণায় ফাটল আছে" |
+| a genitive and one word without a case ending (head-final) | starts with a case-marked word, or one whose ending may mark a case or a verb | unsure (`OpenGenitive`); word times decide as above | "ঘরের উত্তর" + "কোণায় ফাটল আছে" |
 | anything that can end | starts with ADP or CCONJ and has no clause of its own, starts with AUX (head-initial) or AUX or the negator (head-final), or is a number and units alone | one | "Crack" + "of the left window"; "The crack measures" + "12 mm." |
 | anything that can end | has a small first letter, its first word can be a head, no word that opens a sentence, and no statement of its own, in a text that shows case | one | case is evidence only where the recogniser writes capitals |
 | anything else | | two | |
@@ -874,7 +874,7 @@ A capital in the middle of a text that shows case is a name, in no class ("Type 
 join rests on weak evidence (a head, a one-word phrase, a small letter) and the speaker paused at least
 `JOIN_PAUSE_MS` (700 ms), the two are kept apart and `Join::Unsure`; without word times the words decide alone.
 
-**The data.** `GrammarDraft { head, words: [(WordClass, words)], case_endings, genitive_endings, stop }`. Data for English, Bangla and
+**The data.** `GrammarDraft { head, words: [(WordClass, words)], case_endings, genitive_endings, ambiguous_endings, stop }`. Data for English, Bangla and
 Spanish ships in the core and is used when the field is empty (`GrammarDraft::shipped(code)` to start from); any
 other language works by adding its data, never code, and a language with none never joins on its words. The lists
 are the closed classes as the UD guidelines tag them, after the English EWT, Bengali BRU and Spanish AnCora
@@ -882,7 +882,8 @@ treebanks (CC BY-SA 4.0; word lists drawn from them may be used under that licen
 reading of the tags: English possessive pronouns are determiners too (they open a noun phrase); English ADP leaves
 out the verb particles that end a clause ("out", "up", "off", "down", "over", "away", "back"); Bangla copulas and the
 verbs of being are AUX; Bangla's locative and objective endings (য়, তে, কে) are case endings, and a vowel sign and র its genitive
-endings; the locative -এ written as the vowel sign ে is left out, because verbs end in it too; words that need a head
+endings; the locative -এ written as the vowel sign ে is an ambiguous ending, because verbs end in it too: it
+never proves a case, and after an open genitive it makes the joint unsure rather than two; words that need a head
 are the sides and positions said before a noun (none in Spanish, where they follow it).
 
 Known limits: a side used as a noun at a part's end ("a crack on the left" + "door is new") joins as a head; a word

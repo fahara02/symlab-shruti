@@ -114,6 +114,9 @@ pub struct GrammarDraft {
     /// Genitive endings written on the word, for head-final languages: a word in no listed
     /// class that ends in one modifies a head that follows it.
     pub genitive_endings: Vec<String>,
+    /// Endings that mark a case on a noun or a person on a verb alike (Bangla -এ), so they
+    /// prove neither: a word in no listed class that ends in one may be case-marked.
+    pub ambiguous_endings: Vec<String>,
     /// What ends a sentence in writing, such as `"."`; used between typed and spoken words.
     pub stop: String,
 }
@@ -132,6 +135,7 @@ impl GrammarDraft {
             && self.words.iter().all(|(_, words)| words.is_empty())
             && self.case_endings.is_empty()
             && self.genitive_endings.is_empty()
+            && self.ambiguous_endings.is_empty()
             && self.stop.is_empty()
     }
 }
@@ -146,6 +150,7 @@ pub struct Grammar {
     classes: BTreeMap<String, u16>,
     endings: Vec<String>,
     genitives: Vec<String>,
+    ambiguous: Vec<String>,
     stop: String,
 }
 
@@ -157,7 +162,8 @@ impl Grammar {
             .classes
             .len()
             .saturating_add(grammar.endings.len())
-            .saturating_add(grammar.genitives.len());
+            .saturating_add(grammar.genitives.len())
+            .saturating_add(grammar.ambiguous.len());
         if u64::try_from(count).unwrap_or(u64::MAX) > GRAMMAR_WORDS_MAX {
             let (what, max) = ("grammar words", GRAMMAR_WORDS_MAX);
             problems.push(SettingsProblem::TooMany { what, max });
@@ -166,6 +172,7 @@ impl Grammar {
             .case_endings
             .iter()
             .chain(&draft.genitive_endings)
+            .chain(&draft.ambiguous_endings)
             .any(|ending| key(ending).is_empty())
             || draft
                 .words
@@ -200,18 +207,14 @@ impl Grammar {
             .collect();
         endings.sort();
         endings.dedup();
-        let mut genitives: Vec<String> = draft
-            .genitive_endings
-            .iter()
-            .map(|ending| key(ending))
-            .collect();
-        genitives.sort();
-        genitives.dedup();
+        let genitives = keys(&draft.genitive_endings);
+        let ambiguous = keys(&draft.ambiguous_endings);
         Grammar {
             head: draft.head,
             classes,
             endings,
             genitives,
+            ambiguous,
             stop: draft.stop.clone(),
         }
     }
@@ -223,6 +226,7 @@ impl Grammar {
             && self.classes.is_empty()
             && self.endings.is_empty()
             && self.genitives.is_empty()
+            && self.ambiguous.is_empty()
             && self.stop.is_empty()
     }
 
@@ -260,6 +264,14 @@ impl Grammar {
         !self.classes.contains_key(&normal) && ends_in(&normal, &self.endings)
     }
 
+    /// True when the word is in no listed class and ends in an ending that may mark a case or a
+    /// verb alike.
+    #[must_use]
+    pub fn maybe_case_marked(&self, word: &str) -> bool {
+        let normal = key(word);
+        !self.classes.contains_key(&normal) && ends_in(&normal, &self.ambiguous)
+    }
+
     /// True when the word is in no listed class and ends in a genitive ending.
     #[must_use]
     pub fn genitive(&self, word: &str) -> bool {
@@ -283,6 +295,7 @@ impl Grammar {
         }
         out.list(&self.endings);
         out.list(&self.genitives);
+        out.list(&self.ambiguous);
         out.text(&self.stop);
     }
 
@@ -305,15 +318,25 @@ impl Grammar {
         }
         let endings = input.ordered_list::<String>()?;
         let genitives = input.ordered_list::<String>()?;
+        let ambiguous = input.ordered_list::<String>()?;
         let stop = input.text()?;
         Ok(Grammar {
             head,
             classes,
             endings,
             genitives,
+            ambiguous,
             stop,
         })
     }
+}
+
+/// Endings as keys, sorted, each once.
+fn keys(endings: &[String]) -> Vec<String> {
+    let mut keys: Vec<String> = endings.iter().map(|ending| key(ending)).collect();
+    keys.sort();
+    keys.dedup();
+    keys
 }
 
 /// True when a word is longer than one of the endings and ends in it.
