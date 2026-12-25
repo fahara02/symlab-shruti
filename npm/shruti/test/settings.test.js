@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Dictation, checkSettings } from "../index.js";
+import { Dictation, checkSettings } from "./subject.js";
 import { settings } from "./settings.js";
 
 test("valid settings have no problems", () => {

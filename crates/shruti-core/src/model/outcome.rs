@@ -29,6 +29,8 @@ pub enum Ignored {
     LateAnswer,
     /// The answer is of another kind than the wish asked for.
     WrongKind,
+    /// A placement was asked for, but the settings switch placement off.
+    PlacementOff,
 }
 
 /// Why a command was refused.
@@ -67,6 +69,8 @@ pub enum Refused {
     UnknownField,
     /// No phrase to undo.
     NothingToUndo,
+    /// A field to add that the layout check refuses: `Dictation::check_field` lists why.
+    BadField,
 }
 
 /// Why a recogniser's answer was refused.

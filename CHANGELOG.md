@@ -8,6 +8,35 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- `@fhr-den/symlab-shruti-node`: the dictation as a native Node.js addon (napi-rs, crate `shruti-node`), for Node,
+  Bun, Deno and Electron without WebAssembly. The same API and `index.d.ts` as `@fhr-den/symlab-shruti`, so
+  switching is one import, and the same JSON for the same commands, byte for byte (a parity test compares every
+  step). Sound is read in place from the `Int16Array`. Prebuilt for linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc,
+  darwin-x64 and darwin-arm64 as optional platform packages `@fhr-den/symlab-shruti-node-<platform>`; elsewhere the
+  import throws an `Error` naming the platform and what it tried. The release workflow builds the five and publishes
+  them after the WebAssembly package; CI builds and tests the Linux x86-64 addon.
+- `shruti-engine-json`: the JSON engine (`Engine`, `SoundFrame`, `check_settings` and the rule placer's
+  `rule_answer`, `read_description`, `read_place_wish`) moved out of `shruti-wasm` into a crate of its own,
+  shared by `shruti-wasm` and `shruti-node`. `shruti-wasm` re-exports the same names, so its API is unchanged.
+- `npm/shruti/dictation.js`: the API over a raw binding, shared by both packages; its JSON methods are one table, so
+  a new engine method is one row there. `npm/shruti`'s tests import the package under test from `test/subject.js`
+  (`SHRUTI_SUBJECT` picks another).
+- Release builds use `lto = "fat"`, `codegen-units = 1` and `opt-level = 3`; the addon is stripped of symbols.
+- `Command::PlaceAgain` (JSON `{ kind: "placeAgain" }`): the host asks for a new `place` wish although nothing new was
+  heard, for instance after the person moved an item to another field. With a placement under way the new wish
+  follows once it is answered, one however often it was asked. It is the event `placeAsked` (tag 21) and a history
+  line; with placement off it is ignored, `Ignored::PlacementOff` (`"placementOff"`).
+- `Command::AddField { field }` (JSON `{ kind: "addField", field }`): adds a field, or a group with its fields, at the
+  end of the layout for the rest of the dictation, without a new start. Checked as the settings check a layout; a
+  field the check refuses is `Refused::BadField` (`{ kind: "badField" }`) and changes nothing, and
+  `Dictation::check_field` (`dictation.checkField(field)` in JavaScript, `Engine::check_field` in `shruti-wasm`)
+  lists every problem. Items keep their places, a placement is asked for, and the event `fieldAdded` (tag 22) holds
+  the field, so a rebuild has the same layout. Fields are only added, never removed or renamed. Also
+  `Settings::with_field`, `shruti_json::{read_field, field_json}`, `Happened::{PlaceAsked, FieldAdded}`, and in the
+  proto `PlaceAsked`, `FieldAdded`, `IGNORED_KIND_PLACEMENT_OFF` and `REFUSED_KIND_BAD_FIELD`. The journal's version
+  stays: new tags only, so every journal written before still reads. The hub (`shruti-serve`) does not take the two
+  commands from clients yet.
+
 - `@fhr-den/symlab-shruti`: `dictation.placeByRules(wish, description)` answers a `place` wish with the rules of
   `shruti-place` (spoken headings, terms, the cursor), run on the dictation's own board in WebAssembly, so a web page
   no longer writes its own placer. The description lists the fields in page order as
@@ -65,6 +94,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Fixed
 
+- `shruti-wasm` builds again: the rule placer's messages no longer match `DescriptionProblem` exhaustively, which
+  the 1.0 freeze made `non_exhaustive`; a fault it does not know yet is named by its debug form.
+
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
 - JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
 - Words said after words the person typed no longer join a typed sentence silently. Typed "No crack" and said
@@ -91,6 +123,10 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - Two hearings that say one quantity in other words no longer raise a question: "twenty five" and "25", "twelve
   point five" and "12.5", "12mm" and "12 mm", "12 millimetres" and "12mm". A different quantity, number words that
   make no number, and a word heard as a number ("to" and "2") still ask (REQ-DOUBT-015).
+- The danda `।` (U+0964) and double danda `॥` (U+0965) end a sentence like `.`: a decisive word before them no longer
+  has to stay with the next word, so `ডান জানালা না। বাম জানালা ভাঙা।` may go to two items without `splitsDecisive`.
+  The rule placer (`shruti_place::sentences`) cuts sentences there too, and anchoring treats them as closing
+  punctuation. The sentence ends of trailing commands and `undo_last_sentence` already counted them.
 
 ## [0.1.0] - 2026-12-25
 

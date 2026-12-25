@@ -6,7 +6,7 @@ use crate::base::units::{ItemId, PartNo, QuestionId, SampleOffset, Samples, Wish
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::answer::WishAnswer;
-use crate::model::layout::FieldId;
+use crate::model::layout::{FieldDraft, FieldId};
 use crate::model::question::Reply;
 
 /// Sound of one part. Every frame names its part, the part's first sample on the dictation's
@@ -110,6 +110,16 @@ pub enum Command {
         wish: WishId,
         /// Its answer.
         answer: WishAnswer,
+    },
+    /// The host asks for a new placement although nothing new was heard, for instance after
+    /// the person moved an item. With a placement under way, the new wish follows its answer.
+    PlaceAgain,
+    /// Adds a field, or a group with its fields, at the end of the layout, for the rest of the
+    /// dictation. It is checked like the settings; items keep their places. Fields are only
+    /// added: none is removed or renamed.
+    AddField {
+        /// The field.
+        field: FieldDraft,
     },
 }
 

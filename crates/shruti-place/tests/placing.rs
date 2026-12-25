@@ -61,7 +61,13 @@ fn description(settings: &Settings) -> Description {
 
 /// A dictation that has heard `texts`, one part each, and the wish of its last placement.
 fn heard(texts: &[&str]) -> (Dictation, Option<WishId>) {
-    let (mut dictation, _) = Dictation::start(settings(), TimeMs(0));
+    heard_in(settings(), texts)
+}
+
+/// A dictation with these settings that has heard `texts`, one part each, and the wish of its
+/// last placement.
+fn heard_in(settings: Settings, texts: &[&str]) -> (Dictation, Option<WishId>) {
+    let (mut dictation, _) = Dictation::start(settings, TimeMs(0));
     let mut place = None;
     for (number, text) in texts.iter().enumerate() {
         let part = PartNo(number as u32);
@@ -326,6 +332,64 @@ fn a_value_that_splits_a_decisive_word_is_refused_by_the_core() {
         [Failure::PlacementRefused {
             why: PlacementFault::SplitsDecisive
         }]
+    );
+}
+
+/// Bangla settings: "না" is decisive.
+fn bangla_settings() -> Settings {
+    let mut bangla = LanguageDraft::new("bn", &[Script::Bengali]);
+    bangla.decisive = vec!["না".to_owned()];
+    let draft = SettingsDraft {
+        language: "bn".to_owned(),
+        languages: vec![bangla],
+        recognisers: vec![RecogniserDraft::new("cloud")],
+        layout: LayoutDraft {
+            fields: vec![
+                FieldDraft::plain("comments"),
+                FieldDraft::plain("conclusion"),
+            ],
+        },
+        live_words: false,
+        ..SettingsDraft::default()
+    };
+    Settings::check(&draft).unwrap()
+}
+
+// covers: REQ-SENTENCE-001
+#[test]
+fn a_danda_ends_a_sentence_and_a_decisive_word_before_it_binds_nothing() {
+    let (mut dictation, wish) = heard_in(bangla_settings(), &["ডান জানালা না। বাম জানালা ভাঙা।"]);
+    let words = free_words(dictation.board());
+    let split: Vec<Vec<&str>> = sentences(&words)
+        .iter()
+        .map(|sentence| sentence.iter().map(|word| word.normal.as_str()).collect())
+        .collect();
+    assert_eq!(split, [["ডান", "জানালা", "না"], ["বাম", "জানালা", "ভাঙা"]]);
+    let source = words[0].source;
+    let item = |field: &str, start: u32, end: u32| ProposedItem {
+        keep: None,
+        place: Place::Field {
+            field: FieldId(field.to_owned()),
+            row: 0,
+        },
+        certainty: Certainty::Certain,
+        spans: vec![Span {
+            source,
+            words: WordRange { start, end },
+        }],
+    };
+    let proposal = Proposal {
+        items: vec![item("comments", 0, 3), item("conclusion", 3, 6)],
+        forms: Vec::new(),
+    };
+    let step = propose(&mut dictation, wish.unwrap(), proposal);
+    assert!(refusals(&step).is_empty(), "{:?}", step.failures);
+    assert_eq!(
+        texts_by_field(&dictation),
+        [
+            ("comments".to_owned(), "ডান জানালা না।".to_owned()),
+            ("conclusion".to_owned(), "বাম জানালা ভাঙা।".to_owned())
+        ]
     );
 }
 
