@@ -863,8 +863,9 @@ form shows text lengths only, so a log never carries words.</p>
 <ul>
 <li><strong>The door.</strong> Every frame names its part, the part's first sample and its own offset. Frames may come in any
 order; they fill their holes. Sound that never arrived is reported at its exact samples. A client that keeps its
-sound is told the offset to send again from. Room for sound is reserved when a dictation starts and holds a part
-until it is heard; a frame allocates nothing, except the copy of sound a reading of live words takes. The copy each
+sound is told the offset to send again from. Room for sound is bounded when a dictation starts, made as sound comes
+(by doubling, never past <code>kept_sound_ms_max</code>) and holds a part until it is heard; a frame allocates nothing unless
+that room grows, except the copy of sound a reading of live words takes. The copy each
 recogniser receives is never more than the sound held, so a dictation holds at most twice its sound limit.</li>
 <li><strong>Hearing.</strong> Recognisers are asked in the order of the settings, each with a time budget of its own: a part is given
 up only after each one was asked, so a slow recogniser never uses up the next one's time. The part budget only
@@ -896,7 +897,7 @@ Linux. One run; the numbers vary with load, the maxima most.</p>
 <tr><td>One cut (a part of 2 s; the hearing wish is made)</td><td>p50 4.8 µs, p99 85 µs</td></tr>
 <tr><td>One tick</td><td>p50 0.25 µs, p99 1.3 µs</td></tr>
 <tr><td>Checking a placement</td><td>0.5 to 0.75 ms per 1000 words; 139 ms for the largest dictation (200,000 words)</td></tr>
-<tr><td>Memory of one dictation</td><td>1.98 MB, reserved at start; 3.42 MB with 60 s of sound waiting to be heard</td></tr>
+<tr><td>Memory of one dictation</td><td>Measured on 0.1.0 in the npm package (Node 24): 3.0 MB of WebAssembly memory after start, 3.8 MB at most over three dictations of 2 minutes each, reused after <code>free()</code>. Since 1.0 the room for sound is made as sound comes (never past <code>kept_sound_ms_max</code>) instead of at start, so a dictation holding little sound costs less; not re-measured yet.</td></tr>
 <tr><td>The simulator</td><td>about 1,300 whole dictations, 134,000 checked steps a second, on one CPU</td></tr>
 </tbody>
 </table></div>

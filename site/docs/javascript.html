@@ -116,6 +116,8 @@ alphabetical order.</li>
 <tr><td><code>dictation.wishSound(id)</code></td><td><code>Int16Array | undefined</code></td><td>The sound of an awaited <code>hear</code> or <code>readLive</code> wish. It is kept until the wish is answered (answer <code>taken</code> or <code>alreadyHad</code>), forgotten (a <code>forget</code> wish) or the dictation is finished; then <code>undefined</code>.</td></tr>
 <tr><td><code>dictation.checkField(field)</code></td><td><code>SettingsProblem[]</code></td><td>The problems an <code>addField</code> command would meet with this field, as <code>checkSettings</code> gives them; <code>[]</code> when it would be added. Changes nothing; throws when the value is not a field at all.</td></tr>
 <tr><td><code>dictation.board()</code></td><td><code>Board</code></td><td>Items, open questions, every live word in spoken order, the words left out, and the focus.</td></tr>
+<tr><td><code>dictation.boardChanges(sinceSeq)</code></td><td><code>BoardChanges</code></td><td>Only what changed on the board after event <code>sinceSeq</code> (see <a href="#board-changes">Board changes</a>).</td></tr>
+<tr><td><code>new BoardView()</code></td><td><code>BoardView</code></td><td>A board kept up to date from <code>boardChanges</code>: <code>view.update(dictation)</code>, then <code>view.board()</code>.</td></tr>
 <tr><td><code>dictation.events(afterSeq = 0)</code></td><td><code>Event[]</code></td><td>The events numbered after <code>afterSeq</code>, to send again after a lost connection.</td></tr>
 <tr><td><code>dictation.placeByRules(wish, description)</code></td><td><code>RulePlacedAnswer</code></td><td>Answers a <code>place</code> wish by the rules of <code>shruti-place</code>, from this dictation's board: the same answer as the crate's (see <a href="#placing-by-rules">Placing by rules</a>). Changes nothing; send the answer in a <code>result</code> command.</td></tr>
 <tr><td><code>dictation.readiness()</code></td><td><code>Readiness</code></td><td>What still stands between the dictation and its signature (see <a href="#ready-to-sign">Ready to sign</a>). Changes nothing.</td></tr>
@@ -123,7 +125,7 @@ alphabetical order.</li>
 <tr><td><code>dictation.free()</code></td><td></td><td>Gives the memory back. A later call throws; a second <code>free()</code> does nothing.</td></tr>
 </tbody>
 </table></div>
-<p><code>nowMs</code>, <code>partStart</code>, <code>offset</code> and <code>afterSeq</code> may be numbers or <code>BigInt</code>s. <code>part</code> is a number from 0 to 4294967295.</p>
+<p><code>nowMs</code>, <code>partStart</code>, <code>offset</code>, <code>afterSeq</code> and <code>sinceSeq</code> may be numbers or <code>BigInt</code>s. <code>part</code> is a number from 0 to 4294967295.</p>
 <h2 id="errors"><a class="anchor" href="#errors">Errors</a></h2>
 <p>Two kinds of trouble, kept apart:</p>
 <ul>
@@ -358,6 +360,43 @@ where they follow each other.</li>
 from the next free one: what a placement would leave out. They are not on the board until a placement is taken.</li>
 <li><code>focus</code>: the person's cursor.</li>
 </ul>
+<p><code>board()</code> writes the whole board each time: about 0.7 KB per phrase. A page that reads it at every step pays for the
+whole dictation at every step. To pay only for what changed, keep the board with <code>boardChanges</code>.</p>
+<h3 id="board-changes"><a class="anchor" href="#board-changes">Board changes</a></h3>
+<p><code>dictation.boardChanges(sinceSeq)</code> gives what changed after event <code>sinceSeq</code>:</p>
+<pre><code class="language-ts">{ kind: &quot;changes&quot;, since, seq, items: Item[], removed: number[], reading: [{ part, words: ReadingWord[] }],
+  questions: Question[], leftOut: Item[], focus: Focus }</code></pre>
+<ul>
+<li><code>items</code>: the items added or changed, as they are now. <code>removed</code>: the ids of items taken off.</li>
+<li><code>reading</code>: the reading of each phrase that changed (new words, or words withdrawn or replaced), in spoken order. Its
+<code>words</code> stand in the place of that phrase's earlier words; <code>[]</code> when none is live any more.</li>
+<li><code>questions</code>, <code>leftOut</code> and <code>focus</code> come whole, as in <code>board()</code>; they are small.</li>
+<li><code>seq</code>: the last event included. Ask from it next time.</li>
+</ul>
+<p><code>boardChanges(0)</code> is the whole board as changes. Every event of the dictation is kept, so any event from 0 to the last
+can be asked about. An event not reached yet answers <code>{ kind: &quot;readWhole&quot;, seq }</code>, never a partial list: read <code>board()</code>
+again (or start a new view) and go on from <code>seq</code>. To apply the changes yourself: put each item in by its id, take out
+the removed ids, replace each phrase's reading by <code>part</code>, and join the phrases' readings in order of <code>part</code>.
+<code>BoardView</code> does exactly that:</p>
+<pre><code class="language-js">import { BoardView } from &quot;@fhr-den/symlab-shruti&quot;;
+const view = new BoardView();
+// after each step:
+view.update(dictation);            // asks boardChanges(view.seq) and applies it
+const board = view.board();        // the same as dictation.board()</code></pre>
+<p>The changes cost as much as the change. At 300 phrases, a phrase's changes are about 1 KB; the whole board is 215 KB.</p>
+<h3 id="later-parts-while-an-earlier-one-is-still-being-heard"><a class="anchor" href="#later-parts-while-an-earlier-one-is-still-being-heard">Later parts while an earlier one is still being heard</a></h3>
+<p>The core puts parts in the order spoken (guarantee 6). A part still being heard holds back the <code>phrase</code> events of the
+parts after it, even when their answers are in. Until it is answered, fails or runs out of time, the board has no words
+of the later parts. The words are not lost. To show them with the gap marked:</p>
+<ol>
+<li><code>dictation.readiness().beingHeard</code> lists the parts being heard, and <code>awaited</code> the run of parts awaited.</li>
+<li>The page sent the <code>heard</code> answers itself, so it has the text of the later parts. Show that text after
+<code>board().reading</code>, apart from it (for example greyed out), with a gap marked for each part in <code>beingHeard</code>.</li>
+<li>When the <code>phrase</code> events for those parts arrive, the core puts their words on the board in spoken order and asks for
+a new placement. Drop the shown text then.</li>
+</ol>
+<p>An option that emits the later phrases at once, with the late part named before them, is designed in
+<a href="https://github.com/fahara02/symlab-shruti/blob/main/docs/design/later-parts.md">design/later-parts.md</a>. 1.0 does not have it.</p>
 <h2 id="ready-to-sign"><a class="anchor" href="#ready-to-sign">Ready to sign</a></h2>
 <p><code>dictation.readiness()</code>:</p>
 <pre><code class="language-ts">{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }</code></pre>

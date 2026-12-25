@@ -275,7 +275,7 @@ default is the limit.
 | Setting | Default | Range | Where you set it | Why |
 |---|---|---|---|---|
 | `sample_rate_hz` | 16,000 Hz | 8,000 Hz to 48,000 Hz | `SettingsDraft::sample_rate_hz` | Samples per second. 16 kHz is what speech recognisers expect; 8 to 48 kHz are the rates of telephones and microphones. |
-| `kept_sound_ms_max` | 60,000 ms | 1,000 ms to 600,000 ms | `limits.kept_sound_ms_max` | Sound one dictation may hold that is not yet heard. 60 s is 1.9 MB at 16 kHz, enough for several parts waiting on a slow recogniser; above it a frame is refused, not queued. The room is a bound, not a reservation: it is made as sound comes and grows only to the most sound held at once, so 600 s costs nothing until it is used. |
+| `kept_sound_ms_max` | 60,000 ms | 1,000 ms to 600,000 ms | `limits.kept_sound_ms_max` | Sound one dictation may hold that is not yet heard. 60 s is 1.9 MB at 16 kHz, enough for several parts waiting on a slow recogniser; above it a frame is refused, not queued. |
 | `part_ms_max` | 30,000 ms | 500 ms to 120,000 ms | `limits.part_ms_max` | The longest part. Recognisers take up to about 30 s; the client cuts long before. |
 | `part_budget_ms` | 20,000 ms | 500 ms to 120,000 ms | `limits.part_budget_ms` | Time for all hearings of one part, from the moment it can be heard. 20 s leaves the local fallback room after a cloud recogniser gave up. |
 | `answer_budget_ms` | 6,000 ms | 100 ms to 120,000 ms | `RecogniserDraft::answer_budget_ms` | Time one recogniser has to answer, when its settings name none. |
@@ -975,6 +975,6 @@ Linux. One run; the numbers vary with load, the maxima most.
 | One cut (a part of 2 s; the hearing wish is made) | p50 4.8 µs, p99 85 µs |
 | One tick | p50 0.25 µs, p99 1.3 µs |
 | Checking a placement | 0.5 to 0.75 ms per 1000 words; 139 ms for the largest dictation (200,000 words) |
-| Memory of one dictation | 1.98 MB, reserved at start; 3.42 MB with 60 s of sound waiting to be heard |
+| Memory of one dictation | Measured on 0.1.0 in the npm package (Node 24): 3.0 MB of WebAssembly memory after start, 3.8 MB at most over three dictations of 2 minutes each, reused after `free()`. Since 1.0 the room for sound is made as sound comes (never past `kept_sound_ms_max`) instead of at start, so a dictation holding little sound costs less; not re-measured yet. |
 | The simulator | about 1,300 whole dictations, 134,000 checked steps a second, on one CPU |
 
