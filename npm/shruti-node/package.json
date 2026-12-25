@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti-node",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "description": "The dictation state machine of Symlab Shruti as a native Node.js addon (napi-rs): the same API as @fhr-den/symlab-shruti, at native speed, for Node, Bun, Deno and Electron. Not certified.",
   "license": "MIT",
   "repository": {
@@ -49,11 +49,11 @@
     ]
   },
   "optionalDependencies": {
-    "@fhr-den/symlab-shruti-node-linux-x64-gnu": "0.1.0",
-    "@fhr-den/symlab-shruti-node-linux-arm64-gnu": "0.1.0",
-    "@fhr-den/symlab-shruti-node-win32-x64-msvc": "0.1.0",
-    "@fhr-den/symlab-shruti-node-darwin-x64": "0.1.0",
-    "@fhr-den/symlab-shruti-node-darwin-arm64": "0.1.0"
+    "@fhr-den/symlab-shruti-node-linux-x64-gnu": "1.0.0-rc.1",
+    "@fhr-den/symlab-shruti-node-linux-arm64-gnu": "1.0.0-rc.1",
+    "@fhr-den/symlab-shruti-node-win32-x64-msvc": "1.0.0-rc.1",
+    "@fhr-den/symlab-shruti-node-darwin-x64": "1.0.0-rc.1",
+    "@fhr-den/symlab-shruti-node-darwin-arm64": "1.0.0-rc.1"
   },
   "devDependencies": {
     "@napi-rs/cli": "3.13.0"

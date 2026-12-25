@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti-client",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "description": "A client of a Symlab Shruti server over WebSocket, server-sent events or long polling, with resume and reconnection handled for you. No dependencies. Not certified, not a medical device.",
   "license": "MIT",
   "repository": {

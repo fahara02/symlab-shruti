@@ -23,8 +23,8 @@ file-journal = []
 contract = ["shruti-hear/contract"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "0.1.0" }
-shruti-hear = { path = "../shruti-hear", version = "0.1.0" }
+shruti-core = { path = "../shruti-core", version = "1.0.0-rc.1" }
+shruti-hear = { path = "../shruti-hear", version = "1.0.0-rc.1" }
 # The operating system's random source, for dictation ids nobody can guess. MIT OR Apache-2.0.
 getrandom = { version = "=0.4.4", optional = true }
 

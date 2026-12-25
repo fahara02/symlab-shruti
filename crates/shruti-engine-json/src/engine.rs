@@ -222,6 +222,25 @@ impl Engine {
     }
 }
 
+/// The JSON of a joining decision after typed words.
+fn joining_json(after: &shruti_core::AfterTyped) -> serde_json::Value {
+    let join = match after.joint.join {
+        shruti_core::Join::One => "one",
+        shruti_core::Join::Two => "two",
+        shruti_core::Join::Unsure => "unsure",
+    };
+    let reason = lower_first(&format!("{:?}", after.joint.reason));
+    serde_json::json!({ "join": join, "reason": reason, "between": after.between })
+}
+
+/// The text with its first letter in lower case: `LeftCannotEnd` becomes `leftCannotEnd`.
+fn lower_first(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,23 +413,4 @@ mod tests {
         assert_eq!(refused["answer"]["why"]["kind"], "nothingToUndo");
         assert_eq!(check_settings(SETTINGS), Ok("[]".to_owned()));
     }
-}
-
-/// The JSON of a joining decision after typed words.
-fn joining_json(after: &shruti_core::AfterTyped) -> serde_json::Value {
-    let join = match after.joint.join {
-        shruti_core::Join::One => "one",
-        shruti_core::Join::Two => "two",
-        shruti_core::Join::Unsure => "unsure",
-    };
-    let reason = lower_first(&format!("{:?}", after.joint.reason));
-    serde_json::json!({ "join": join, "reason": reason, "between": after.between })
-}
-
-/// The text with its first letter in lower case: `LeftCannotEnd` becomes `leftCannotEnd`.
-fn lower_first(text: &str) -> String {
-    let mut letters = text.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_lowercase().chain(letters).collect()
-    })
 }
