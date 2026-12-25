@@ -1,0 +1,68 @@
+{
+  "name": "@fhr-den/symlab-shruti-node",
+  "version": "0.1.0",
+  "description": "The dictation state machine of Symlab Shruti as a native Node.js addon (napi-rs): the same API as @fhr-den/symlab-shruti, at native speed, for Node, Bun, Deno and Electron. Not certified, not a medical device.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti-node"
+  },
+  "homepage": "https://github.com/fahara02/symlab-shruti/blob/main/npm/shruti-node/README.md",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "binding.js",
+    "dictation.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "dictation",
+    "speech",
+    "state-machine",
+    "napi",
+    "native",
+    "addon"
+  ],
+  "napi": {
+    "binaryName": "shruti-node",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc",
+      "x86_64-apple-darwin",
+      "aarch64-apple-darwin"
+    ]
+  },
+  "optionalDependencies": {
+    "@fhr-den/symlab-shruti-node-linux-x64-gnu": "0.1.0",
+    "@fhr-den/symlab-shruti-node-linux-arm64-gnu": "0.1.0",
+    "@fhr-den/symlab-shruti-node-win32-x64-msvc": "0.1.0",
+    "@fhr-den/symlab-shruti-node-darwin-x64": "0.1.0",
+    "@fhr-den/symlab-shruti-node-darwin-arm64": "0.1.0"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "3.13.0"
+  },
+  "scripts": {
+    "build": "node scripts/copy-shared.js && napi build --platform --release --manifest-path ../../crates/shruti-node/Cargo.toml --package-json-path package.json --output-dir . --binary-only && node scripts/after-build.js",
+    "pretest": "node scripts/copy-shared.js",
+    "test": "node --test test/*.test.js && node scripts/test-shared.js",
+    "bench": "node scripts/bench.js",
+    "prepack": "node scripts/copy-shared.js"
+  }
+}
