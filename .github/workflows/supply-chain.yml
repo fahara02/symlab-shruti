@@ -68,4 +68,5 @@ jobs:
       - name: The public API against the release on crates.io
         # Published crates only (publish = false ones are skipped). A breaking change fails here
         # unless the version says so (a new major, or a new minor before 1.0).
-        run: cargo semver-checks check-release --workspace
+        # Default features: the native engines need C++ toolchains and libraries to build.
+        run: cargo semver-checks check-release --workspace --default-features
