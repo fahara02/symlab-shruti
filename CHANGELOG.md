@@ -16,10 +16,42 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `PlaceField`, `PlaceDescription`, `RulePlace`, `RulePlacedItem` and `RulePlacedAnswer` in `index.d.ts`.
 - `shruti-wasm`: `Engine::place_by_rules`, `rule_answer`, `read_description` and `read_place_wish` behind it, and a
   dependency on `shruti-place`.
+- Commands at the end of a phrase: `LanguageDraft::trailing_commands` (JSON `trailingCommands`, default none) lets a
+  fixed command also act at the end of a longer phrase, where it is a sentence of its own or stands after a pause of
+  300 ms (`command_pause_ms`) in the word times: "Twelve millimetres. Scratch that." Anywhere else, or when a dispute
+  meets its words, it stays words. "Scratch that" there takes out its phrase. A command that moves the
+  cursor cannot be switched on (the words before it would be placed at the new cursor). New language settings are
+  written behind the `digits_are_decisive` byte only when set, so 0.1.0 journals and digests stay the same.
+- Tests that corrections never eat findings: "No crack.", "No left window.", "No." (and the same in Bangla with
+  "না") stay words; "Crack on the right side." / "No, left." corrects "right". 0.1.0 already behaved so.
+
+- `LanguageDraft::undo_last_sentence` (JSON `undoLastSentence`, default false: the whole part, as in 0.1.0):
+  "scratch that" takes back only the last sentence of a part, by its sentence ends and, where given, its word
+  times. "The pane is cracked. The frame is loose. Scratch that." keeps "The pane is cracked.". A last sentence the
+  person holds, or a question waits on, is not taken alone.
+
+- Digits of every script count as the same when two hearings are compared: "১২" and "12" raise no question
+  (all Unicode decimal digits, up to Unicode 16). `LanguageDraft::digit_zero` (JSON `digitZero`, default none: as
+  heard) writes the digits of every phrase, of the second hearing's option and of the number rule in one script.
+- Spellings that read the same raise no question: letters Unicode writes in two ways (Bengali and Devanagari),
+  joiners, and a number word against its digits ("বারো" / "১২"). A word whose compared form is that of a decisive
+  word is decisive itself (an equivalent such as "নাই" of "নেই", a number word), so dropping it still asks. A
+  tested list for Bangla is in the guide. An equivalence group may now hold two decisive words of the same number
+  ("12", "বারো").
+- Items in spoken order: `Board::items_in_spoken_order()` and, in the JSON board, `spokenOrder` (the ids of
+  `items`, which stay by id). Each item stands by its first heard word, so words chosen in a late answer stand where
+  they were said, and every later item stands after an item the person typed on. The guide says how a host reports
+  typed text (`Edited`) and where the next item stands; the lab shows the items of a field in this order.
+
+### Changed
+
+- With `number_words` set, number words are decisive (they compare as digits): "twelve" / "thirteen" now raises a
+  question, as a number must.
 
 ### Fixed
 
 - npm types: `Place` includes `{ kind: "instruction" }`, the spoken heading the core already gives.
+- JSON settings: `thirdHearing` and `switchLanguageByScript` were documented but refused as unknown keys.
 
 ## [0.1.0] - 2026-12-25
 

@@ -54,6 +54,23 @@ export interface LanguageDraft {
   patterns?: { command: VoiceCommand; prefix: string; middle?: string }[];
   /** Groups of words that mean the same when two hearings are compared. Default: none. */
   equivalents?: string[][];
+  /**
+   * Fixed commands that also act at the end of a phrase, when they are a sentence of their own
+   * or stand after a pause in the word times ("Twelve millimetres. Scratch that."). Each is
+   * switched on by itself; a command that moves the cursor cannot be one. Default: none.
+   */
+  trailingCommands?: VoiceCommand[];
+  /**
+   * The zero of the digits phrases are written in, such as "০": digits a recogniser writes, and
+   * those of the "number" rule, are written in its script. Default: digits as heard.
+   */
+  digitZero?: string;
+  /**
+   * "scratch that" takes back only the last sentence of a phrase (back to a sentence end or a
+   * pause in the word times); a phrase of one sentence still goes whole. Default: false, the
+   * whole phrase.
+   */
+  undoLastSentence?: boolean;
 }
 
 /** A recogniser as the host writes it. */
@@ -532,6 +549,12 @@ export interface Board {
    */
   leftOut: Item[];
   focus: Focus;
+  /**
+   * The ids of `items` in spoken order, by the first word of each: the order to show the items
+   * of one field in. A late answer's words stand where they were said; the next item stands
+   * after an item the person typed on.
+   */
+  spokenOrder: number[];
 }
 
 /** A run of parts, first and last. */

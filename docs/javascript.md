@@ -116,7 +116,8 @@ A `SettingsDraft`. Every key but `language`, `languages` and `recognisers` may b
 | `switchLanguageByScript` | boolean | false | An answer refused for its script whose letters fit another language has the part heard again in that language, once per part. |
 
 `LanguageDraft`: `{ code, scripts, words?, decisive?, digitsAreDecisive?, foreignSharePermille?, phantoms?,
-numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
+numberWords?, numberJoiners?, units?, decimalPoints?, commands?, patterns?, equivalents?, trailingCommands?,
+digitZero? }`. `scripts` holds names from `"latin"`, `"bengali"`, `"devanagari"`, `"arabic"`, `"cyrillic"`,
 `"greek"`, `"han"`, `"other"`. `digitsAreDecisive` is `true` and `foreignSharePermille` the core's default when left
 out. `phantoms` are phrases recognisers write over silence; `numberWords` (`[{ word: "eighteen", value: 18 }]`),
 `numberJoiners` (`["and"]`) and `units` (`[{ word: "millimetres", written: "mm" }]`) serve the `number` and `unit`
@@ -127,7 +128,10 @@ are commands when said on their own; `patterns` are commands with heard words in
 decisive word), `{ command: "change", prefix: "change", middle: "to" }` ("change left to right": the last
 occurrence of the heard words in the recent phrases) and `{ command: "goTo", prefix: "go to" }` ("go to comments":
 the field of that spoken name). A phrase is a command only when all of it fits; a command that cannot act stays words;
-`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`).
+`equivalents` are groups of words that mean the same (`[["18", "eighteen"]]`); `trailingCommands` (`["undoLast"]`)
+lets a fixed command also act at the end of a phrase, when it is a sentence of its own or stands after a pause in the
+word times ("Twelve millimetres. Scratch that."); `digitZero` (`"০"`) writes every digit of a phrase, and of the
+`number` rule, in that script.
 
 `RecogniserDraft`: `{ name, languages?, answerBudgetMs?, fallback?, shortestMs? }`. `languages` empty or left out: all.
 `shortestMs` (0 to 10 000, default 0: none) is the shortest part the recogniser is sent: a shorter part goes to the
@@ -302,10 +306,14 @@ from them, so they are what was given to `Dictation.start`.
 ## The board
 
 ```ts
-{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus }
+{ items: Item[], questions: Question[], reading: [{ source, word, text }], leftOut: Item[], focus: Focus,
+  spokenOrder: number[] }
 ```
 
 - `items`: every item, by id.
+- `spokenOrder`: the ids of `items` in spoken order, by the first word of each. Show the items of a field in this
+  order: words chosen in a late answer stand where they were said, and the next item stands after an item the person
+  typed on (see "Text the person typed" in the guide).
 - `questions`: the open questions, by id.
 - `reading`: every live word, phrase by phrase in spoken order, with the words chosen in answer to a question standing
   where the words they replaced stood. Each word has its source and position, so a placer answers a `place` wish with
