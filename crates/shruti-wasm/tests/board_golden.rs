@@ -20,8 +20,9 @@ use shruti_core::fnv1a;
 
 /// The digest of every board JSON of the script, joined by newlines. Pinned first as 0.1.0
 /// gave it (the fast writer changed no byte); pinned again for 1.0.0-rc.1, whose board adds
-/// `spokenOrder` and each question's `text`, keys only added.
-const GOLDEN: u64 = 0xa004_a71a_b534_ae50;
+/// `spokenOrder` and each question's `text`, and for 1.0.0-rc.2, which adds `changedReadings`
+/// and `changesNotMade`: keys only added.
+const GOLDEN: u64 = 0x1809_8a86_5fee_a630;
 
 // covers: REQ-PERF-001
 #[test]
