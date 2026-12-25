@@ -31,9 +31,9 @@ pub struct More {
     /// "scratch that" takes back only the last sentence of a phrase.
     undo_last_sentence: bool,
     /// The grammar the host gave; empty: the one shipped for the code.
-    grammar: Grammar,
+    given_grammar: Grammar,
     /// Derived: the grammar in use, the host's or the one shipped.
-    grammar_in_use: Grammar,
+    grammar: Grammar,
     /// Derived: the compared forms of the decisive words.
     pub(super) decisive_forms: BTreeSet<String>,
     /// Derived: the number words in their folded spelling, with their values.
@@ -52,7 +52,7 @@ impl More {
             trailing: draft.trailing_commands.iter().copied().collect(),
             digit_zero: draft.digit_zero,
             undo_last_sentence: draft.undo_last_sentence,
-            grammar,
+            given_grammar: grammar,
             ..More::default()
         }
     }
@@ -84,7 +84,7 @@ impl More {
     /// Writes `digits_are_decisive`, and the newer settings when one is not its default.
     pub(super) fn encode_with(&self, digits_are_decisive: bool, out: &mut Encoder) {
         let extended = !self.is_default();
-        let grammar = !self.grammar.is_empty();
+        let grammar = !self.given_grammar.is_empty();
         let flag = if extended { EXTENDED } else { 0 } | if grammar { GRAMMAR } else { 0 };
         out.tag(u8::from(digits_are_decisive) | flag);
         if extended {
@@ -94,7 +94,7 @@ impl More {
             out.bool(self.undo_last_sentence);
         }
         if grammar {
-            self.grammar.encode(out);
+            self.given_grammar.encode(out);
         }
     }
 
@@ -113,8 +113,8 @@ impl More {
         };
         if byte & GRAMMAR != 0 {
             let grammar_at = input.position();
-            more.grammar = Grammar::decoded(input)?;
-            if more.grammar.is_empty() {
+            more.given_grammar = Grammar::decoded(input)?;
+            if more.given_grammar.is_empty() {
                 return Err(DecodeError::NotCanonical { at: grammar_at });
             }
         }
@@ -150,10 +150,10 @@ impl More {
 impl Language {
     /// Works out the derived forms, once the lists are in place.
     pub(super) fn derive(&mut self) {
-        self.more.grammar_in_use = if self.more.grammar.is_empty() {
+        self.more.grammar = if self.more.given_grammar.is_empty() {
             data::shipped(&self.code).unwrap_or_default()
         } else {
-            self.more.grammar.clone()
+            self.more.given_grammar.clone()
         };
         self.more.numbers_folded = self
             .numbers
@@ -200,7 +200,7 @@ impl Language {
     /// shipped for the language's code; empty for a code with none.
     #[must_use]
     pub fn grammar(&self) -> &Grammar {
-        &self.more.grammar_in_use
+        &self.more.grammar
     }
 
     /// True when "scratch that" takes back only the last sentence of a phrase.

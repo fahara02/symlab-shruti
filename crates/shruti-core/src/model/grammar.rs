@@ -111,6 +111,9 @@ pub struct GrammarDraft {
     /// adpositions on the word (a locative ending): a word not in any class that ends in one,
     /// and is longer than it, counts as an adposition.
     pub case_endings: Vec<String>,
+    /// Genitive endings written on the word, for head-final languages: a word in no listed
+    /// class that ends in one modifies a head that follows it.
+    pub genitive_endings: Vec<String>,
     /// What ends a sentence in writing, such as `"."`; used between typed and spoken words.
     pub stop: String,
 }
@@ -128,6 +131,7 @@ impl GrammarDraft {
         self.head == HeadDirection::Initial
             && self.words.iter().all(|(_, words)| words.is_empty())
             && self.case_endings.is_empty()
+            && self.genitive_endings.is_empty()
             && self.stop.is_empty()
     }
 }
@@ -141,6 +145,7 @@ pub struct Grammar {
     head: HeadDirection,
     classes: BTreeMap<String, u16>,
     endings: Vec<String>,
+    genitives: Vec<String>,
     stop: String,
 }
 
@@ -148,7 +153,11 @@ impl Grammar {
     /// The grammar of a draft; problems go into `problems`.
     pub(crate) fn of(draft: &GrammarDraft, problems: &mut Vec<SettingsProblem>) -> Grammar {
         let grammar = Grammar::unchecked(draft);
-        let count = grammar.classes.len().saturating_add(grammar.endings.len());
+        let count = grammar
+            .classes
+            .len()
+            .saturating_add(grammar.endings.len())
+            .saturating_add(grammar.genitives.len());
         if u64::try_from(count).unwrap_or(u64::MAX) > GRAMMAR_WORDS_MAX {
             let (what, max) = ("grammar words", GRAMMAR_WORDS_MAX);
             problems.push(SettingsProblem::TooMany { what, max });
@@ -156,6 +165,7 @@ impl Grammar {
         if draft
             .case_endings
             .iter()
+            .chain(&draft.genitive_endings)
             .any(|ending| key(ending).is_empty())
             || draft
                 .words
@@ -190,10 +200,18 @@ impl Grammar {
             .collect();
         endings.sort();
         endings.dedup();
+        let mut genitives: Vec<String> = draft
+            .genitive_endings
+            .iter()
+            .map(|ending| key(ending))
+            .collect();
+        genitives.sort();
+        genitives.dedup();
         Grammar {
             head: draft.head,
             classes,
             endings,
+            genitives,
             stop: draft.stop.clone(),
         }
     }
@@ -204,6 +222,7 @@ impl Grammar {
         self.head == HeadDirection::Initial
             && self.classes.is_empty()
             && self.endings.is_empty()
+            && self.genitives.is_empty()
             && self.stop.is_empty()
     }
 
@@ -227,15 +246,25 @@ impl Grammar {
         if let Some(bits) = self.classes.get(&normal) {
             return *bits;
         }
-        let governed = self
-            .endings
-            .iter()
-            .any(|ending| normal.len() > ending.len() && normal.ends_with(ending.as_str()));
-        if governed {
+        if ends_in(&normal, &self.endings) {
             WordClass::Adposition.bit()
         } else {
             0
         }
+    }
+
+    /// True when the word is in no listed class and ends in a case ending: a governed noun.
+    #[must_use]
+    pub fn case_marked(&self, word: &str) -> bool {
+        let normal = key(word);
+        !self.classes.contains_key(&normal) && ends_in(&normal, &self.endings)
+    }
+
+    /// True when the word is in no listed class and ends in a genitive ending.
+    #[must_use]
+    pub fn genitive(&self, word: &str) -> bool {
+        let normal = key(word);
+        !self.classes.contains_key(&normal) && ends_in(&normal, &self.genitives)
     }
 
     /// True when the word is in the class.
@@ -253,6 +282,7 @@ impl Grammar {
             out.u64(u64::from(*bits));
         }
         out.list(&self.endings);
+        out.list(&self.genitives);
         out.text(&self.stop);
     }
 
@@ -274,14 +304,23 @@ impl Grammar {
             let _none = classes.insert(word, bits);
         }
         let endings = input.ordered_list::<String>()?;
+        let genitives = input.ordered_list::<String>()?;
         let stop = input.text()?;
         Ok(Grammar {
             head,
             classes,
             endings,
+            genitives,
             stop,
         })
     }
+}
+
+/// True when a word is longer than one of the endings and ends in it.
+fn ends_in(word: &str, endings: &[String]) -> bool {
+    endings
+        .iter()
+        .any(|ending| word.len() > ending.len() && word.ends_with(ending.as_str()))
 }
 
 #[cfg(test)]

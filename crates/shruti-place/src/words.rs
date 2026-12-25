@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use shruti_core::{
-    Board, Dictation, JOIN_PAUSE_MS, Join, JoinReason, Owner, PartNo, Source, normal_form,
+    Board, Dictation, Evidence, JOIN_PAUSE_MS, Join, JoinReason, Owner, PartNo, Source, normal_form,
 };
 
 /// A word and where it was heard.
@@ -168,7 +168,7 @@ fn joint(dictation: &Dictation, left: &[Word], right: &[Word]) -> Option<(Join, 
         .chain(right_text.chars())
         .any(char::is_uppercase);
     let paused = paused(dictation, last, first);
-    let joint = language.joint(&left_text, &right_text, cased, paused);
+    let joint = language.joint(&left_text, &right_text, Evidence { cased, paused });
     Some((joint.join, joint.reason))
 }
 

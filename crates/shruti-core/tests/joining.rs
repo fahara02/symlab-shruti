@@ -12,6 +12,7 @@
     missing_docs,
     unused_results
 )]
+#![allow(clippy::field_reassign_with_default, clippy::cognitive_complexity)]
 
 use shruti_core::*;
 
@@ -41,7 +42,14 @@ fn language(code: &str) -> Language {
 /// Two parts, the second's first letter as written and in small letters where the case says so.
 fn parts(code: &str, left: &str, right: &str) -> Joint {
     let cased = left.chars().any(char::is_uppercase) || right.chars().any(char::is_uppercase);
-    language(code).joint(left, right, cased, None)
+    language(code).joint(
+        left,
+        right,
+        Evidence {
+            cased,
+            paused: None,
+        },
+    )
 }
 
 fn small_first(text: &str) -> String {
@@ -142,16 +150,37 @@ fn no_ordinary_case_is_left_undecided() {
 #[test]
 fn a_pause_only_adds_doubt_where_the_words_are_weak_evidence() {
     let en = language("en");
-    let weak = en.joint("Crack in the left", "Window.", true, Some(true));
+    let weak = en.joint(
+        "Crack in the left",
+        "Window.",
+        Evidence {
+            cased: true,
+            paused: Some(true),
+        },
+    );
     assert_eq!(weak.join, Join::Unsure);
     assert_eq!(weak.reason, JoinReason::PauseAgainstText);
-    let strong = en.joint("There is no", "Crack.", true, Some(true));
+    let strong = en.joint(
+        "There is no",
+        "Crack.",
+        Evidence {
+            cased: true,
+            paused: Some(true),
+        },
+    );
     assert_eq!(
         strong.join,
         Join::One,
         "a word that cannot end outweighs a pause"
     );
-    let two = en.joint("The door is new", "The window is clean.", true, Some(false));
+    let two = en.joint(
+        "The door is new",
+        "The window is clean.",
+        Evidence {
+            cased: true,
+            paused: Some(false),
+        },
+    );
     assert_eq!(two.join, Join::Two, "no pause never joins");
 }
 
@@ -302,6 +331,7 @@ fn a_grammar_the_host_gives_is_kept_through_the_byte_form() {
         head: HeadDirection::Initial,
         words: vec![(WordClass::Determiner, vec!["kein".to_owned()])],
         case_endings: Vec::new(),
+        genitive_endings: Vec::new(),
         stop: ".".to_owned(),
     };
     draft.languages = vec![language];
@@ -319,4 +349,47 @@ fn a_grammar_the_host_gives_is_kept_through_the_byte_form() {
     let bytes = out.bytes()[start..].to_vec();
     let read = Settings::decode(&mut Decoder::new(&bytes)).unwrap();
     assert_eq!(read, settings);
+}
+
+// covers: REQ-JOIN-002, REQ-JOIN-008
+#[test]
+fn a_noun_phrase_left_open_at_the_part_end_takes_its_head_from_the_next_part() {
+    // An adposition, a determiner and one word: its head may follow, even with a verb after.
+    assert_eq!(
+        parts("en", "Water on the north", "Wall is wet.").join,
+        Join::One
+    );
+    assert_eq!(
+        parts("en", "Water on the north", "wall is wet.").join,
+        Join::One
+    );
+    // A new noun phrase after it is no head: a determiner, or a modifier and a noun.
+    assert_eq!(
+        parts("en", "Water on the north", "The wall is wet.").join,
+        Join::Two
+    );
+    assert_eq!(
+        parts("en", "Water on the north", "Small crack in the wall.").join,
+        Join::Two
+    );
+    // A phrase not governed by an adposition is not held open by this.
+    assert_eq!(
+        parts("en", "There is a crack", "Window is loose.").join,
+        Join::Two
+    );
+    // Head-final: a genitive and one plain word wait for a case-marked head.
+    assert_eq!(parts("bn", "ঘরের উত্তর", "কোণায় ফাটল আছে।").join, Join::One);
+    assert_eq!(
+        parts("bn", "ঘরের দেয়াল পরিষ্কার", "দরজায় দাগ আছে।").join,
+        Join::Two
+    );
+    assert_eq!(parts("bn", "ঘরের উত্তর", "জানালাতে ফাটল নেই।").join, Join::One);
+    assert_eq!(parts("bn", "ঘরের দেয়াল", "দরজা ঠিক আছে।").join, Join::Two);
+    // The cases that must stay two still are.
+    for (left, right) in [
+        ("Crack in the right lower", "The left window is clean."),
+        ("Crack in the left", "Small scratch on the right door."),
+    ] {
+        assert_eq!(parts("en", left, right).join, Join::Two, "{left} | {right}");
+    }
 }

@@ -114,6 +114,10 @@ struct Token {
     number: bool,
     /// It is one of the language's units.
     unit: bool,
+    /// A noun governed by a case ending written on it.
+    case_marked: bool,
+    /// A word with a genitive ending: it modifies a head after it.
+    genitive: bool,
 }
 
 impl Token {
@@ -168,6 +172,8 @@ fn tokens(language: &Language, text: &str, cased: bool) -> Vec<Token> {
             small,
             number,
             unit: language.names_unit(trimmed),
+            case_marked: !name && grammar.case_marked(trimmed),
+            genitive: !name && grammar.genitive(trimmed),
         });
     }
     found
@@ -184,6 +190,12 @@ enum Left {
     MayNeedHead,
     /// It ends on a phrase of one word after a determiner, negator or number.
     OneWordPhrase,
+    /// It ends on a noun phrase of one word after an adposition and a determiner ("on the
+    /// north"): the adposition's object may still lack its head.
+    OpenObject,
+    /// Head-final: it ends on a genitive and one word with no case ending ("of the room,
+    /// north"), which may still wait for its case-marked head.
+    OpenGenitive,
     /// It ends with an answer.
     Answer,
     /// It can end here.
@@ -191,41 +203,69 @@ enum Left {
 }
 
 fn left_end(grammar: &Grammar, left: &[Token]) -> Left {
-    use WordClass::{
-        Adposition, Answer, Auxiliary, Coordinator, Determiner, NeedsHead, Negator, Number,
-        Pronoun, Subordinator,
-    };
     let Some(last) = left.last() else {
         return Left::Ends;
     };
     let before = left.len().checked_sub(2).and_then(|at| left.get(at));
-    if last.has(Answer) {
-        let governs = [Auxiliary, Adposition, Subordinator, Coordinator];
-        let governed = before.is_some_and(|word| !word.label && !word.stop && word.any(&governs));
-        if !governed {
-            return Left::Answer;
-        }
+    if last.has(WordClass::Answer) && !governed(before) {
+        return Left::Answer;
     }
-    let mut needs_more = vec![Determiner, Adposition, Coordinator, Subordinator];
-    if grammar.head() == HeadDirection::Initial {
-        needs_more.extend([Auxiliary, Negator]);
-    }
-    if last.any(&needs_more) {
-        if last.has(Pronoun) {
-            return if last.stop {
-                Left::Ends
-            } else {
-                Left::MayNeedHead
-            };
-        }
-        return Left::CannotEnd;
+    if needs_more(grammar, last) {
+        return match (last.has(WordClass::Pronoun), last.stop) {
+            (false, _) => Left::CannotEnd,
+            (true, false) => Left::MayNeedHead,
+            (true, true) => Left::Ends,
+        };
     }
     if last.stop {
         return Left::Ends;
     }
-    if last.has(NeedsHead) {
+    if last.has(WordClass::NeedsHead) {
         return Left::NeedsHead;
     }
+    if open_genitive(grammar, left) {
+        return Left::OpenGenitive;
+    }
+    match one_word_phrase(left) {
+        Some(true) => Left::OpenObject,
+        Some(false) => Left::OneWordPhrase,
+        None => Left::Ends,
+    }
+}
+
+/// Head-final: true when the words end on a genitive and one plain word after it.
+fn open_genitive(grammar: &Grammar, left: &[Token]) -> bool {
+    let mut last_two = left.iter().rev();
+    let (Some(last), Some(before)) = (last_two.next(), last_two.next()) else {
+        return false;
+    };
+    grammar.head() == HeadDirection::Final
+        && before.genitive
+        && !before.stop
+        && last.open()
+        && !last.genitive
+        && !last.case_marked
+}
+
+/// True when a yes or no after this word is governed by it, so it is no answer.
+fn governed(before: Option<&Token>) -> bool {
+    use WordClass::{Adposition, Auxiliary, Coordinator, Subordinator};
+    let governs = [Auxiliary, Adposition, Subordinator, Coordinator];
+    before.is_some_and(|word| !word.label && !word.stop && word.any(&governs))
+}
+
+/// True when the word needs what follows it in the language's head direction.
+fn needs_more(grammar: &Grammar, word: &Token) -> bool {
+    use WordClass::{Adposition, Auxiliary, Coordinator, Determiner, Negator, Subordinator};
+    let always = word.any(&[Determiner, Adposition, Coordinator, Subordinator]);
+    let head_initial = grammar.head() == HeadDirection::Initial;
+    always || (head_initial && word.any(&[Auxiliary, Negator]))
+}
+
+/// When the words end on one word in no class after a determiner, negator or number: whether
+/// that phrase is the object of an adposition (an adposition and a determiner before it).
+fn one_word_phrase(left: &[Token]) -> Option<bool> {
+    use WordClass::{Adposition, Determiner, Negator, Number};
     let run = left.iter().rev().take_while(|word| word.open()).count();
     let opener = left
         .len()
@@ -233,11 +273,16 @@ fn left_end(grammar: &Grammar, left: &[Token]) -> Left {
         .and_then(|at| left.get(at));
     let opened = opener
         .is_some_and(|word| !word.label && !word.stop && word.any(&[Determiner, Negator, Number]));
-    if run == 1 && opened {
-        Left::OneWordPhrase
-    } else {
-        Left::Ends
+    if run != 1 || !opened {
+        return None;
     }
+    let governor = left
+        .len()
+        .checked_sub(run.saturating_add(2))
+        .and_then(|at| left.get(at));
+    let object = opener.is_some_and(|word| word.has(Determiner))
+        && governor.is_some_and(|word| !word.stop && word.has(Adposition));
+    Some(object)
 }
 
 /// What the right side's beginning allows.
@@ -255,37 +300,37 @@ struct Right {
     one_word: bool,
     /// It is words in no class only.
     open_only: bool,
+    /// Its first word is a noun governed by a case ending.
+    case_marked_first: bool,
 }
 
-fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) -> Right {
-    use WordClass::{
-        Adposition, Answer, Auxiliary, Coordinator, Determiner, Negator, Number, Pronoun,
-        Subordinator,
-    };
-    let grammar = language.grammar();
-    let command = language.command(text).is_some()
+/// True when the words are a command: one of the language's, or a yes or no and a comma.
+fn is_command(language: &Language, text: &str, right: &[Token]) -> bool {
+    language.command(text).is_some()
         || language.pattern(text).is_some()
         || right
             .first()
-            .is_some_and(|word| word.has(Answer) && word.comma && right.len() > 1);
-    // The first sentence of the right: up to a stop that is believed.
-    let mut end = right.len();
-    for (at, word) in right.iter().enumerate() {
-        let believed = !word.any(&[Determiner, Adposition, Coordinator, Subordinator]);
-        if word.stop && believed {
-            end = at.saturating_add(1);
-            break;
-        }
-    }
-    let sentence = right.get(..end).unwrap_or(right);
-    let Some(first) = sentence.first() else {
-        return Right {
-            command,
-            ..Right::default()
-        };
-    };
+            .is_some_and(|word| word.has(WordClass::Answer) && word.comma && right.len() > 1)
+}
+
+/// The first sentence of the words: up to a stop that is believed.
+fn first_sentence(right: &[Token]) -> &[Token] {
+    use WordClass::{Adposition, Coordinator, Determiner, Subordinator};
+    let believed =
+        |word: &Token| word.stop && !word.any(&[Determiner, Adposition, Coordinator, Subordinator]);
+    let end = right
+        .iter()
+        .position(believed)
+        .map_or(right.len(), |at| at.saturating_add(1));
+    right.get(..end).unwrap_or(right)
+}
+
+/// True when the sentence holds a clause of its own: a subject and an auxiliary after it
+/// (head-initial), or a clause ending on an auxiliary or the negator after a noun (head-final).
+fn has_clause(grammar: &Grammar, sentence: &[Token]) -> bool {
+    use WordClass::{Adposition, Auxiliary, Determiner, Negator, Number, Pronoun};
     let nominal = |word: &Token| word.open() || word.any(&[Pronoun, Number]);
-    let clause = match grammar.head() {
+    match grammar.head() {
         HeadDirection::Initial => sentence.iter().enumerate().skip(1).any(|(at, word)| {
             let before = sentence.get(..at).unwrap_or_default();
             let governed = before
@@ -297,6 +342,15 @@ fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) ->
             let before = sentence.get(..sentence.len().saturating_sub(1));
             last.any(&[Auxiliary, Negator]) && before.is_some_and(|words| words.iter().any(nominal))
         }),
+    }
+}
+
+/// True when the sentence cannot begin by its words: an adposition or coordinator first without
+/// a clause of its own, a predicate first, or a number and its units alone.
+fn cannot_begin(grammar: &Grammar, sentence: &[Token], clause: bool) -> bool {
+    use WordClass::{Adposition, Answer, Auxiliary, Coordinator, Negator};
+    let Some(first) = sentence.first() else {
+        return false;
     };
     let predicate_first = match grammar.head() {
         HeadDirection::Initial => first.has(Auxiliary) && !sentence.iter().any(|w| w.label),
@@ -306,7 +360,21 @@ fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) ->
         && sentence.len() > 1
         && sentence.iter().skip(1).all(|word| word.unit || word.number);
     let joins_on = first.any(&[Adposition, Coordinator]) || predicate_first;
-    let cannot_begin = !first.has(Answer) && ((joins_on && !clause) || measure);
+    !first.has(Answer) && ((joins_on && !clause) || measure)
+}
+
+fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) -> Right {
+    use WordClass::{Adposition, Answer, Determiner, Negator, Number, Pronoun, Subordinator};
+    let grammar = language.grammar();
+    let command = is_command(language, text, right);
+    let sentence = first_sentence(right);
+    let Some(first) = sentence.first() else {
+        return Right {
+            command,
+            ..Right::default()
+        };
+    };
+    let clause = has_clause(grammar, sentence);
     let opens = first.any(&[Determiner, Negator, Pronoun, Number, Answer, Subordinator]);
     let head_first = first.open() && sentence.get(1).is_none_or(|next| !next.open());
     // A statement of its own: a clause, or a noun phrase and an adposition phrase.
@@ -315,30 +383,38 @@ fn right_start(language: &Language, text: &str, right: &[Token], cased: bool) ->
             let before = sentence.get(..at).unwrap_or_default();
             word.has(Adposition) && before.iter().any(Token::open)
         });
-    let small_goes_on = cased && first.small && head_first && !opens && !statement;
     Right {
         command,
-        cannot_begin,
-        small_goes_on,
+        cannot_begin: cannot_begin(grammar, sentence, clause),
+        small_goes_on: cased && first.small && head_first && !opens && !statement,
         head_first,
         one_word: sentence.len() == 1 && first.open(),
         open_only: sentence.iter().all(Token::open) && !clause,
+        case_marked_first: first.case_marked,
     }
 }
 
+/// What besides the words tells one sentence from two.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Evidence {
+    /// The recogniser (or the person) writes capitals, so case is evidence.
+    pub cased: bool,
+    /// Whether the speaker paused at least `JOIN_PAUSE_MS` between the two, when word times
+    /// say; `None` when unknown.
+    pub paused: Option<bool>,
+}
+
 impl Language {
-    /// Whether `right` goes on the sentence `left` ends with. `cased`: the recogniser (or the
-    /// person) writes capitals, so case is evidence. `paused`: whether the speaker paused at
-    /// least `JOIN_PAUSE_MS` between them, when the word times say; `None` when unknown.
+    /// Whether `right` goes on the sentence `left` ends with, by their words and `evidence`.
     #[must_use]
-    pub fn joint(&self, left: &str, right: &str, cased: bool, paused: Option<bool>) -> Joint {
+    pub fn joint(&self, left: &str, right: &str, evidence: Evidence) -> Joint {
         let grammar = self.grammar();
-        let left_tokens = tokens(self, left, cased);
-        let right_tokens = tokens(self, right, cased);
+        let left_tokens = tokens(self, left, evidence.cased);
+        let right_tokens = tokens(self, right, evidence.cased);
         let end = left_end(grammar, &left_tokens);
-        let start = right_start(self, right, &right_tokens, cased);
+        let start = right_start(self, right, &right_tokens, evidence.cased);
         let (join, reason, weak) = decide(end, start);
-        if join == Join::One && weak && paused == Some(true) {
+        if join == Join::One && weak && evidence.paused == Some(true) {
             return Joint {
                 join: Join::Unsure,
                 reason: JoinReason::PauseAgainstText,
@@ -352,7 +428,8 @@ impl Language {
     #[must_use]
     pub fn after_typed(&self, typed: &str, said: &str) -> AfterTyped {
         let cased = said.chars().any(char::is_uppercase);
-        let joint = self.joint(typed, said, cased, None);
+        let paused = None;
+        let joint = self.joint(typed, said, Evidence { cased, paused });
         let stop = self.grammar().stop();
         let ends = typed.trim_end().ends_with(SENTENCE_ENDS);
         let space = char::from(b' ');
@@ -388,6 +465,8 @@ fn decide(end: Left, start: Right) -> (Join, JoinReason, bool) {
         Left::NeedsHead => goes_on(start.head_first),
         Left::MayNeedHead => goes_on(start.open_only),
         Left::OneWordPhrase => goes_on(start.one_word),
+        Left::OpenObject => goes_on(start.one_word || start.head_first),
+        Left::OpenGenitive => goes_on(start.case_marked_first),
         Left::Ends => goes_on(false),
     }
 }

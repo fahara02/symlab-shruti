@@ -109,6 +109,29 @@ fn touches(stretch: WordRange, mine: WordRange) -> bool {
 /// language writes them ("millimetres" as "mm"). Two hearings that say the same quantity in
 /// other words raise no question; a quantity that differs still does.
 fn quantity(words: &[&str], language: &Language) -> Vec<String> {
+    let pieces = unglued(words);
+    let spoken = |word: &str| {
+        language.number_value(word).is_some()
+            || language.is_number_joiner(word)
+            || language.is_decimal_point(word)
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut run: Vec<&str> = Vec::new();
+    for piece in &pieces {
+        if spoken(piece) {
+            run.push(piece);
+            continue;
+        }
+        spoken_number(&mut run, &mut out, language);
+        let unit = language.unit(piece).map(normal_form);
+        out.push(unit.unwrap_or_else(|| piece.clone()));
+    }
+    spoken_number(&mut run, &mut out, language);
+    out
+}
+
+/// Words in one spelling, a number glued to its unit written apart from it ("12mm").
+fn unglued(words: &[&str]) -> Vec<String> {
     let mut pieces: Vec<String> = Vec::new();
     for word in words {
         let normal = normal_form(&folded(word));
@@ -124,34 +147,20 @@ fn quantity(words: &[&str], language: &Language) -> Vec<String> {
             pieces.push(normal);
         }
     }
-    let mut out: Vec<String> = Vec::new();
-    let mut run: Vec<&str> = Vec::new();
-    let spoken = |word: &str| {
-        language.number_value(word).is_some()
-            || language.is_number_joiner(word)
-            || language.is_decimal_point(word)
-    };
-    let flush = |run: &mut Vec<&str>, out: &mut Vec<String>| {
-        if run.is_empty() {
-            return;
-        }
-        match rules::apply(Rule::Number, run, language) {
-            Some(value) => out.push(normal_form(&folded(&value))),
-            None => out.extend(run.iter().map(|word| (*word).to_owned())),
-        }
-        run.clear();
-    };
-    for piece in &pieces {
-        if spoken(piece) {
-            run.push(piece);
-            continue;
-        }
-        flush(&mut run, &mut out);
-        let unit = language.unit(piece).map(|written| normal_form(written));
-        out.push(unit.unwrap_or_else(|| piece.clone()));
+    pieces
+}
+
+/// Moves a run of spoken number words to `out` as its value, or as they are when they make no
+/// number.
+fn spoken_number(run: &mut Vec<&str>, out: &mut Vec<String>, language: &Language) {
+    if run.is_empty() {
+        return;
     }
-    flush(&mut run, &mut out);
-    out
+    match rules::apply(Rule::Number, run, language) {
+        Some(value) => out.push(normal_form(&folded(&value))),
+        None => out.extend(run.iter().map(|word| (*word).to_owned())),
+    }
+    run.clear();
 }
 
 /// A word position as an index.
