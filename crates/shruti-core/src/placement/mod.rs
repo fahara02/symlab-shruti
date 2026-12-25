@@ -6,6 +6,7 @@ pub mod board;
 pub mod disputes;
 pub mod forms;
 pub mod items;
+pub mod joining;
 pub mod left_out;
 pub mod reading;
 pub mod rules;

@@ -24,7 +24,7 @@ pub use describe::{
 };
 pub use words::{Word, free_words, sentences};
 
-use shruti_core::{Dictation, Proposal};
+use shruti_core::{Certainty, Dictation, Place, Proposal};
 
 /// Places by rules: headings, terms and the cursor, in that order (see the `route` module).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,13 +44,19 @@ impl RulePlacer {
     pub fn propose(&self, dictation: &Dictation) -> Proposal {
         let board = dictation.board();
         let words = free_words(board);
-        let sentences = sentences(&words);
+        let cut = words::sentences_by_grammar(dictation, &words);
+        let sentences: Vec<&[Word]> = cut.iter().map(|(sentence, _)| *sentence).collect();
         let context = route::RouteContext {
             description: &self.description,
             layout: dictation.settings().layout(),
             focus: &dictation.durable().focus,
         };
-        let routed = route::route(&sentences, context);
+        let mut routed = route::route(&sentences, context);
+        for (sentence, (_, unsure)) in routed.iter_mut().zip(&cut) {
+            if *unsure && sentence.place != Place::Instruction {
+                sentence.certainty = Certainty::ToConfirm;
+            }
+        }
         assemble::assemble(&routed, board)
     }
 }

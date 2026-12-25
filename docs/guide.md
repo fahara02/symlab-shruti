@@ -834,6 +834,62 @@ the person's own word, a word inside an open question, no such field) stays as w
 correction the two hearings heard differently is not obeyed: the question is asked as usual. The command's own
 words end withdrawn, like "scratch that".
 
+## One sentence or two
+
+Two runs of words meet in two places: words the person typed and words said after them, and two parts the
+recogniser cut apart where the speaker paused mid-sentence. Written as one sentence when they are two, the second is
+carried into the first's field, or stands under the first's "no": typed "No crack", said "small chip in the left
+pane", reads as a denied chip. Written as two when they are one, a sentence breaks ("There is no." "Crack."). Two
+written as two is never wrong in what it says, so the rule joins only where the first cannot end, or the second
+cannot begin.
+
+**Typed, then said.** Show the said words after the person's item with what `language.after_typed(typed, said)`
+gives in `between`: a space (one sentence), the language's stop and a space (two; a stop of the rule, not a heard
+word), or `None`: put the said words in an item of their own, and show them "to confirm" when `joint.join` is
+`Join::Unsure`. The engine never changes the typed words (guarantee 9). **Two parts.** The rule placer
+(`shruti-place`) asks `language.joint(left, right, cased, paused)` where a part ends: a part that goes on is routed
+with the sentence before it, and two sentences in one field are two items, never one.
+
+The rule is one algorithm for every language, read from the language's grammar (`LanguageDraft::grammar`), never
+from words in code: the closed word classes by their [Universal Dependencies](https://universaldependencies.org/u/pos/)
+tags, and the side heads stand on. Its decision table:
+
+| The left ends on | The right | Decision | Why |
+|---|---|---|---|
+| anything | is a spoken command, or a yes or no and a comma ("No, right") | two | a command never joins |
+| DET, ADP, CCONJ, SCONJ; in a head-initial language AUX or the negator; in a head-final one a word with a case ending | anything else | one | these need what follows; a stop written after one is not believed ("There is no. Crack.") |
+| a yes or no (INTJ) after a label (`:`, `-`, `?`), or after a word that does not govern it | anything | two | an answer closes ("Paid? No", "Earlier repair no") |
+| a word that needs a head (a side said before its noun) | starts with one open-class word before a closed-class word or the end | one | that word is the head ("the right lower" + "pane is seen") |
+| a word that is a determiner and a pronoun | is open-class words only | one | "en la" + "ventana" |
+| a one-word phrase after DET, the negator or NUM | is one open-class word | one | "No visible" + "Crack." |
+| ADP, DET and one word: an object that may lack its head (head-initial) | starts with one open-class word before a closed-class word or the end | unsure (`OpenObject`); one with word times and no pause, two with a pause | "on the north" + "Wall is wet." reads like "on the floor" + "Window is cracked."; a new noun phrase ("The wall", "Small crack") is two |
+| a genitive and one word without a case ending (head-final) | starts with a case-marked word, or one whose ending may mark a case or a verb | unsure (`OpenGenitive`); word times decide as above | "ঘরের উত্তর" + "কোণায় ফাটল আছে" |
+| anything that can end | starts with ADP or CCONJ and has no clause of its own, starts with AUX (head-initial) or AUX or the negator (head-final), or is a number and units alone | one | "Crack" + "of the left window"; "The crack measures" + "12 mm." |
+| anything that can end | has a small first letter, its first word can be a head, no word that opens a sentence, and no statement of its own, in a text that shows case | one | case is evidence only where the recogniser writes capitals |
+| anything else | | two | |
+
+A clause of its own is a subject and an auxiliary after it (head-initial), or a clause that ends on an auxiliary or
+the negator after a noun (head-final); a statement of its own is a clause, or a noun phrase and an adposition phrase.
+A capital in the middle of a text that shows case is a name, in no class ("Type A"). Word times only add doubt: where a
+join rests on weak evidence (a head, a one-word phrase, a small letter) and the speaker paused at least
+`JOIN_PAUSE_MS` (700 ms), the two are kept apart and `Join::Unsure`; without word times the words decide alone.
+
+**The data.** `GrammarDraft { head, words: [(WordClass, words)], case_endings, genitive_endings, ambiguous_endings, stop }`. Data for English, Bangla and
+Spanish ships in the core and is used when the field is empty (`GrammarDraft::shipped(code)` to start from); any
+other language works by adding its data, never code, and a language with none never joins on its words. The lists
+are the closed classes as the UD guidelines tag them, after the English EWT, Bengali BRU and Spanish AnCora
+treebanks (CC BY-SA 4.0; word lists drawn from them may be used under that licence). Where they differ from a plain
+reading of the tags: English possessive pronouns are determiners too (they open a noun phrase); English ADP leaves
+out the verb particles that end a clause ("out", "up", "off", "down", "over", "away", "back"); Bangla copulas and the
+verbs of being are AUX; Bangla's locative and objective endings (য়, তে, কে) are case endings, and a vowel sign and র its genitive
+endings; the locative -এ written as the vowel sign ে is an ambiguous ending, because verbs end in it too: it
+never proves a case, and after an open genitive it makes the joint unsure rather than two; words that need a head
+are the sides and positions said before a noun (none in Spanish, where they follow it).
+
+Known limits: a side used as a noun at a part's end ("a crack on the left" + "door is new") joins as a head; a word
+in a head-final language that ends like a case ending but is no closed-class word (a verb in -য়) counts as one; a
+noun phrase that is the same in shape as an answer ("La puerta no" + "tiene grietas") is read as an answer.
+
 ## Words per field
 
 A field may carry words recognisers should expect while the cursor stands in it, `FieldDraft.words`: "millimetres"
