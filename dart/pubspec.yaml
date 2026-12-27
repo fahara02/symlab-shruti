@@ -9,7 +9,7 @@ repository: https://github.com/fahara02/symlab-shruti/tree/main/dart
 topics: [speech, dictation, forms, flutter]
 
 environment:
-  sdk: ^3.5.0
+  sdk: ^3.10.0
 
 dependencies:
   code_assets: ^2.2.0
