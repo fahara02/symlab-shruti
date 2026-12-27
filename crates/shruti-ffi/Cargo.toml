@@ -1,0 +1,23 @@
+[package]
+name = "shruti-ffi"
+description = "Shruti's C ABI, also exported from WebAssembly: the dictation engine for Dart, Swift, Kotlin and C hosts, giving the same JSON as the Node.js and WebAssembly packages."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+shruti-core = { path = "../shruti-core", version = "1.0.0" }
+shruti-engine-json = { path = "../shruti-engine-json", version = "1.0.0" }
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+# Made on each machine by `dart pub get`: local paths, never committed or published.
+.dart_tool/
+build/
+.packages
+*.so
+*.dll
+*.dylib
+pubspec.lock

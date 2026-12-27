@@ -1,0 +1,20 @@
+name: symlab_shruti
+description: >-
+  Dictation into a form, deterministic: sound in parts and commands in, numbered events and the
+  form's board out, as JSON. The engine is Shruti's Rust core, through dart:ffi natively and
+  WebAssembly on the web; the same JSON as the npm packages, byte for byte.
+version: 1.0.0
+homepage: https://github.com/fahara02/symlab-shruti
+repository: https://github.com/fahara02/symlab-shruti/tree/main/dart
+topics: [speech, dictation, forms, flutter]
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  code_assets: ^2.2.0
+  hooks: ^2.2.0
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^5.0.0

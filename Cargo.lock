@@ -2178,6 +2178,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shruti-ffi"
+version = "1.0.0"
+dependencies = [
+ "shruti-core",
+ "shruti-engine-json",
+]
+
+[[package]]
 name = "shruti-hear"
 version = "1.0.0"
 dependencies = [

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "crates/shruti-json", "crates/shruti-serve", "crates/shruti-bench", "crates/shruti-place-ai", "crates/shruti-engine-json", "crates/shruti-node", "xtask"]
+members = ["crates/shruti-core", "crates/shruti-place", "crates/shruti-hear", "crates/shruti-native", "crates/shruti-wasm", "crates/shruti-server", "crates/shruti-json", "crates/shruti-serve", "crates/shruti-bench", "crates/shruti-place-ai", "crates/shruti-engine-json", "crates/shruti-node", "crates/shruti-ffi", "xtask"]
 # Fuzz targets build with nightly and cargo-fuzz, in a workspace of their own.
 exclude = ["fuzz"]
 
