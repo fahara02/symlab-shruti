@@ -24,7 +24,28 @@ const _releases = 'https://github.com/fahara02/symlab-shruti/releases/download/s
 
 /// The SHA-256 of each release file of this version.
 const _sha256 = <String, String>{
-  // Filled from the release's files when this version is published.
+  // From the release shruti-ffi-v1.0.0 (its SHA256SUMS).
+  'aarch64-apple-ios-libshruti_ffi.dylib': '3e682d0529c0abf1e7b2b9864ac4620f57a988e8f0a37f2fefcd6a18283bb3be',
+  'aarch64-apple-ios-sim-libshruti_ffi.dylib':
+      '558c2daa95c6e0f144d93ca79c9d05abb91425be7889053744d9087dd76b6dd6',
+  'aarch64-linux-android-libshruti_ffi.so':
+      '6720b48d3325a4a87d9a283a5d73f7d1f7af55ae300c87e2bc2f4a2b49b2548f',
+  'aarch64-pc-windows-msvc-shruti_ffi.dll':
+      'cd754bae759cbaeb62fb44a2dab4d5e79084be832fbf4531d28672b1eff8e3bb',
+  'aarch64-unknown-linux-gnu-libshruti_ffi.so':
+      '7643871746be0ca4749451e620312971835f4796ce8f5f5b9c5c81af0940daf2',
+  'armv7-linux-androideabi-libshruti_ffi.so':
+      'cc5e1e40dbc0961c490a3904c2207b3eaa56e824d589475c8c8df77a3c1d6163',
+  'i686-linux-android-libshruti_ffi.so': 'a6fdba07a98f6582cc0bf27829081c01f531df371dfe0dc255f1e4e5817407d4',
+  'wasm32-unknown-unknown-shruti_ffi.wasm':
+      '6a94eb9d3fa8168edc13f23d36bd157b798bc96185665fb4c29d08389e288d2b',
+  'x86_64-apple-darwin-libshruti_ffi.dylib':
+      '754eb330e815f4fa8b9e07ff7a264d74d7fd5fccf0694d4563d52eb08adf5e6b',
+  'x86_64-apple-ios-libshruti_ffi.dylib': '6029f33b0b83bde94a6fe116a80b51401ddc326904165369ab3cd6274cd65610',
+  'x86_64-linux-android-libshruti_ffi.so': '6af49a1687d1399236ee031847207eed149e970e6195214daef43380d7850db0',
+  'x86_64-pc-windows-msvc-shruti_ffi.dll': '9b00751b774287f60c0ca0a09e6e348476600bfee8129805ff39ce7902273e70',
+  'x86_64-unknown-linux-gnu-libshruti_ffi.so':
+      '8c19988b7deb232fbdec4d78dd380d23a8c11ccb06a0289b69502e26c247c299',
 };
 
 void main(List<String> args) async {
