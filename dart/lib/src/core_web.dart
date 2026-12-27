@@ -12,16 +12,32 @@ import 'core.dart';
 @JS('fetch')
 external JSPromise<JSObject> _fetch(JSString url);
 
-@JS('WebAssembly.instantiateStreaming')
-external JSPromise<JSObject> _instantiateStreaming(JSPromise<JSObject> response, JSObject imports);
+@JS('WebAssembly.instantiate')
+external JSPromise<JSObject> _instantiate(JSArrayBuffer bytes, JSObject imports);
+
+extension type _Response(JSObject _) implements JSObject {
+  external JSPromise<JSArrayBuffer> arrayBuffer();
+  external bool get ok;
+  external int get status;
+}
 
 JSObject? _exports;
 
-/// Loads the module; [wasm] defaults to the package's asset path in a Flutter web build.
-Future<void> loadCore({Uri? wasm}) async {
+/// Loads the module from [bytes] you hold, or fetches it from [wasm] (default: the package's
+/// asset path in a Flutter web build). Nothing is downloaded from anywhere else. Needs only
+/// `'wasm-unsafe-eval'` in a content security policy (and the URL allowed by `connect-src`).
+Future<void> loadCore({Uri? wasm, Uint8List? bytes}) async {
   if (_exports != null) return;
-  final url = (wasm ?? Uri.parse('assets/packages/symlab_shruti/web/shruti_ffi.wasm')).toString();
-  final result = await _instantiateStreaming(_fetch(url.toJS), JSObject()).toDart;
+  JSArrayBuffer buffer;
+  if (bytes != null) {
+    buffer = bytes.buffer.toJS;
+  } else {
+    final url = (wasm ?? Uri.parse('assets/packages/symlab_shruti/web/shruti_ffi.wasm')).toString();
+    final response = _Response(await _fetch(url.toJS).toDart);
+    if (!response.ok) throw StateError('could not fetch $url (${response.status})');
+    buffer = await response.arrayBuffer().toDart;
+  }
+  final result = await _instantiate(buffer, JSObject()).toDart;
   _exports = (result['instance'] as JSObject)['exports'] as JSObject;
 }
 

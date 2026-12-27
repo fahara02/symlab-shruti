@@ -38,8 +38,9 @@ final class ShrutiDictation {
     return ShrutiDictation._(core, step);
   }
 
-  /// Loads the engine where it must be fetched (the web); does nothing elsewhere.
-  static Future<void> load({Uri? wasm}) => loadCore(wasm: wasm);
+  /// Loads the engine on the web, from [bytes] you hold or from [wasm] (your own URL; by default
+  /// the package's asset); nothing is fetched from anywhere else. Does nothing elsewhere.
+  static Future<void> load({Uri? wasm, Uint8List? bytes}) => loadCore(wasm: wasm, bytes: bytes);
 
   /// The problems of [settings], each with its path and message; empty when they are valid.
   /// Throws [ShrutiException] only for JSON of the wrong shape.
