@@ -14,6 +14,7 @@
 //! must come from [`shruti_start`] and not be freed; a text from a function here, freed once;
 //! byte and sample arrays valid for the length stated.
 
+// DEV-006: a C ABI needs unsafe code at its edge; see docs/deviations.md.
 #![allow(
     unsafe_code,
     reason = "a C ABI: every pointer is checked for null before use"
@@ -51,6 +52,7 @@ fn problem(path: &str, message: &str) -> *mut ShrutiText {
 }
 
 /// A whole count from the host: negative and NaN give 0.
+// DEV-007: counts cross the C ABI as doubles, exact below 2^53.
 #[allow(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
@@ -201,7 +203,8 @@ pub unsafe extern "C" fn shruti_sound(
     text(Ok(engine.sound(whole(at_ms), frame)))
 }
 
-/// The sound of an awaited `hear` or `readLive` wish (its id's `epoch` and `number`), copied into `out` (room for `capacity`);
+/// The sound of an awaited `hear` or `readLive` wish (its id's `epoch` and `number`), copied
+/// into `out` (room for `capacity`);
 /// returns its length (call with `capacity` 0 to learn it), or −1 when there is none.
 ///
 /// # Safety
@@ -230,6 +233,7 @@ pub unsafe extern "C" fn shruti_wish_sound(
         // SAFETY: room for `capacity`; `count` is at most that.
         unsafe { std::ptr::copy_nonoverlapping(sound.as_ptr(), out, count) };
     }
+    // DEV-007: a clip length as a double for the C ABI.
     #[allow(
         clippy::as_conversions,
         clippy::cast_precision_loss,
@@ -435,8 +439,10 @@ mod tests {
         }
     }
 
-    const SETTINGS: &str = r#"{ "language": "en", "languages": [{ "code": "en", "scripts": ["latin"] }],
-        "recognisers": [{ "name": "local" }], "layout": { "fields": [{ "id": "notes" }] }, "liveWords": false }"#;
+    const SETTINGS: &str = r#"{ "language": "en",
+        "languages": [{ "code": "en", "scripts": ["latin"] }],
+        "recognisers": [{ "name": "local" }],
+        "layout": { "fields": [{ "id": "notes" }] }, "liveWords": false }"#;
 
     #[test]
     fn a_dictation_through_the_c_functions_hears_a_cut_part() {

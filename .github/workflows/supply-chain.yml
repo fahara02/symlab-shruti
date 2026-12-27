@@ -69,4 +69,5 @@ jobs:
         # Published crates only (publish = false ones are skipped). A breaking change fails here
         # unless the version says so (a new major, or a new minor before 1.0).
         # Default features: the native engines need C++ toolchains and libraries to build.
-        run: cargo semver-checks check-release --workspace --default-features
+        # shruti-ffi is left out until its first release is on crates.io.
+        run: cargo semver-checks check-release --workspace --default-features --exclude shruti-ffi
