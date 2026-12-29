@@ -1,0 +1,204 @@
+{
+  "cases": [
+    {
+      "name": "plain", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "the cat sat on the mat", "hypothesis": "The cat sit on mat.",
+      "terms": ["cat"],
+      "normalised": ["the cat sat on the mat", "the cat sit on mat"],
+      "wer": [1, 1, 0, 6, 5], "werPermille": 333,
+      "cer": [1, 4, 0, 22, 18], "cerPermille": 227,
+      "alignment": [["=", "the"], ["=", "cat"], ["~", "sat", "sit"], ["=", "on"], ["-", "the"], ["=", "mat"]],
+      "keyterms": { "expected": 1, "found": 1, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "empty", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "", "hypothesis": "",
+      "terms": [],
+      "normalised": ["", ""],
+      "wer": [0, 0, 0, 0, 0], "werPermille": 0,
+      "cer": [0, 0, 0, 0, 0], "cerPermille": 0,
+      "alignment": [],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "nothing said", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "", "hypothesis": "hello there",
+      "terms": ["hello"],
+      "normalised": ["", "hello there"],
+      "wer": [0, 0, 2, 0, 2], "werPermille": null,
+      "cer": [0, 0, 11, 0, 11], "cerPermille": null,
+      "alignment": [["+", "hello"], ["+", "there"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 1 }
+    },
+    {
+      "name": "nothing heard", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "a b c", "hypothesis": "",
+      "terms": ["b"],
+      "normalised": ["a b c", ""],
+      "wer": [0, 3, 0, 3, 0], "werPermille": 1000,
+      "cer": [0, 5, 0, 5, 0], "cerPermille": 1000,
+      "alignment": [["-", "a"], ["-", "b"], ["-", "c"]],
+      "keyterms": { "expected": 1, "found": 0, "missed": ["b"], "falseAlarms": 0 }
+    },
+    {
+      "name": "ties", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "a b", "hypothesis": "b a",
+      "terms": [],
+      "normalised": ["a b", "b a"],
+      "wer": [2, 0, 0, 2, 2], "werPermille": 1000,
+      "cer": [2, 0, 0, 3, 3], "cerPermille": 667,
+      "alignment": [["~", "a", "b"], ["~", "b", "a"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "insert first", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "a", "hypothesis": "b c",
+      "terms": [],
+      "normalised": ["a", "b c"],
+      "wer": [1, 0, 1, 1, 2], "werPermille": 2000,
+      "cer": [1, 0, 2, 1, 3], "cerPermille": 3000,
+      "alignment": [["+", "b"], ["~", "a", "c"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "doubled", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "go", "hypothesis": "go go go",
+      "terms": ["go"],
+      "normalised": ["go", "go go go"],
+      "wer": [0, 0, 2, 1, 3], "werPermille": 2000,
+      "cer": [0, 0, 6, 2, 8], "cerPermille": 3000,
+      "alignment": [["+", "go"], ["+", "go"], ["=", "go"]],
+      "keyterms": { "expected": 1, "found": 1, "missed": [], "falseAlarms": 2 }
+    },
+    {
+      "name": "danda", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "আজ আকাশ পরিষ্কার। কাল বৃষ্টি হবে॥", "hypothesis": "আজ আকাশ পরিষ্কার কাল বৃষ্টি হবে",
+      "terms": ["বৃষ্টি"],
+      "normalised": ["আজ আকাশ পরিষ্কার কাল বৃষ্টি হবে", "আজ আকাশ পরিষ্কার কাল বৃষ্টি হবে"],
+      "wer": [0, 0, 0, 6, 6], "werPermille": 0,
+      "cer": [0, 0, 0, 31, 31], "cerPermille": 0,
+      "alignment": [["=", "আজ"], ["=", "আকাশ"], ["=", "পরিষ্কার"], ["=", "কাল"], ["=", "বৃষ্টি"], ["=", "হবে"]],
+      "keyterms": { "expected": 1, "found": 1, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "digits kept", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "ট্রেন ৫ টায় ছাড়বে", "hypothesis": "ট্রেন 5 টায় ছাড়বে",
+      "terms": ["৫ টায়"],
+      "normalised": ["ট্রেন ৫ টায় ছাড়বে", "ট্রেন 5 টায় ছাড়বে"],
+      "wer": [1, 0, 0, 4, 4], "werPermille": 250,
+      "cer": [1, 0, 0, 19, 19], "cerPermille": 53,
+      "alignment": [["=", "ট্রেন"], ["~", "৫", "5"], ["=", "টায়"], ["=", "ছাড়বে"]],
+      "keyterms": { "expected": 1, "found": 0, "missed": ["৫ টায়"], "falseAlarms": 0 }
+    },
+    {
+      "name": "digits ascii", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "ascii" },
+      "reference": "ট্রেন ৫ টায় ছাড়বে", "hypothesis": "ট্রেন 5 টায় ছাড়বে",
+      "terms": ["5 টায়"],
+      "normalised": ["ট্রেন 5 টায় ছাড়বে", "ট্রেন 5 টায় ছাড়বে"],
+      "wer": [0, 0, 0, 4, 4], "werPermille": 0,
+      "cer": [0, 0, 0, 19, 19], "cerPermille": 0,
+      "alignment": [["=", "ট্রেন"], ["=", "5"], ["=", "টায়"], ["=", "ছাড়বে"]],
+      "keyterms": { "expected": 1, "found": 1, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "digits bengali", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "bengali" },
+      "reference": "bus at 7 or ৮", "hypothesis": "bus at ৭ or 8",
+      "terms": ["at 7"],
+      "normalised": ["bus at ৭ or ৮", "bus at ৭ or ৮"],
+      "wer": [0, 0, 0, 5, 5], "werPermille": 0,
+      "cer": [0, 0, 0, 13, 13], "cerPermille": 0,
+      "alignment": [["=", "bus"], ["=", "at"], ["=", "৭"], ["=", "or"], ["=", "৮"]],
+      "keyterms": { "expected": 1, "found": 1, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "spellings", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "যায় কোথায়", "hypothesis": "যায় কোথায়",
+      "terms": [],
+      "normalised": ["যায় কোথায়", "যায় কোথায়"],
+      "wer": [0, 0, 0, 2, 2], "werPermille": 0,
+      "cer": [0, 0, 0, 11, 11], "cerPermille": 0,
+      "alignment": [["=", "যায়"], ["=", "কোথায়"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "vowel sign", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "কি", "hypothesis": "কী",
+      "terms": [],
+      "normalised": ["কি", "কী"],
+      "wer": [1, 0, 0, 1, 1], "werPermille": 1000,
+      "cer": [1, 0, 0, 2, 2], "cerPermille": 500,
+      "alignment": [["~", "কি", "কী"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "mixed", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "আমি Airport যাব", "hypothesis": "আমি airport যাবো",
+      "terms": ["airport"],
+      "normalised": ["আমি airport যাব", "আমি airport যাবো"],
+      "wer": [1, 0, 0, 3, 3], "werPermille": 333,
+      "cer": [0, 0, 1, 15, 16], "cerPermille": 67,
+      "alignment": [["=", "আমি"], ["=", "airport"], ["~", "যাব", "যাবো"]],
+      "keyterms": { "expected": 1, "found": 1, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "keyterms", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "The train to New York leaves from Grand Central.", "hypothesis": "the train to new work leaves from grand central station, grand central",
+      "terms": ["New York", "Grand Central", "york", "", "grand  central!"],
+      "normalised": ["the train to new york leaves from grand central", "the train to new work leaves from grand central station grand central"],
+      "wer": [1, 0, 3, 9, 12], "werPermille": 444,
+      "cer": [1, 0, 22, 47, 69], "cerPermille": 489,
+      "alignment": [["=", "the"], ["=", "train"], ["=", "to"], ["=", "new"], ["~", "york", "work"], ["=", "leaves"], ["=", "from"], ["+", "grand"], ["+", "central"], ["+", "station"], ["=", "grand"], ["=", "central"]],
+      "keyterms": { "expected": 3, "found": 1, "missed": ["New York", "york"], "falseAlarms": 1 }
+    },
+    {
+      "name": "whitespace", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "wind and\u0085rain today", "hypothesis": "wind\tand\nrain  to\u200bday",
+      "terms": [],
+      "normalised": ["wind and rain today", "wind and rain today"],
+      "wer": [0, 0, 0, 4, 4], "werPermille": 0,
+      "cer": [0, 0, 0, 19, 19], "cerPermille": 0,
+      "alignment": [["=", "wind"], ["=", "and"], ["=", "rain"], ["=", "today"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "exact", "normaliser": { "lowercase": false, "stripPunctuation": false, "foldWhitespace": false, "digits": "keep" },
+      "reference": " Rain, today ", "hypothesis": "rain today",
+      "terms": ["Rain,"],
+      "normalised": [" Rain, today ", "rain today"],
+      "wer": [1, 0, 0, 2, 2], "werPermille": 500,
+      "cer": [1, 3, 0, 13, 10], "cerPermille": 308,
+      "alignment": [["~", "Rain,", "rain"], ["=", "today"]],
+      "keyterms": { "expected": 1, "found": 0, "missed": ["Rain,"], "falseAlarms": 0 }
+    },
+    {
+      "name": "apostrophes", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "it’s the machine's fault", "hypothesis": "its the machines fault",
+      "terms": [],
+      "normalised": ["its the machines fault", "its the machines fault"],
+      "wer": [0, 0, 0, 4, 4], "werPermille": 0,
+      "cer": [0, 0, 0, 22, 22], "cerPermille": 0,
+      "alignment": [["=", "its"], ["=", "the"], ["=", "machines"], ["=", "fault"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "marks", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "«snow» ¿today? 50% & more…", "hypothesis": "snow today 50 more",
+      "terms": [],
+      "normalised": ["snow today 50 more", "snow today 50 more"],
+      "wer": [0, 0, 0, 4, 4], "werPermille": 0,
+      "cer": [0, 0, 0, 18, 18], "cerPermille": 0,
+      "alignment": [["=", "snow"], ["=", "today"], ["=", "50"], ["=", "more"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    },
+    {
+      "name": "cases", "normaliser": { "lowercase": true, "stripPunctuation": true, "foldWhitespace": true, "digits": "keep" },
+      "reference": "ΟΔΟΣ İstanbul", "hypothesis": "οδοσ i̇stanbul",
+      "terms": [],
+      "normalised": ["οδοσ i̇stanbul", "οδοσ i̇stanbul"],
+      "wer": [0, 0, 0, 2, 2], "werPermille": 0,
+      "cer": [0, 0, 0, 14, 14], "cerPermille": 0,
+      "alignment": [["=", "οδοσ"], ["=", "i̇stanbul"]],
+      "keyterms": { "expected": 0, "found": 0, "missed": [], "falseAlarms": 0 }
+    }
+  ]
+}

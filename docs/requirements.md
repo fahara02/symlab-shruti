@@ -476,3 +476,18 @@ language. See [bench.md](bench.md).
 | REQ-SETU-027 | A Deepgram server out of reach is `Unavailable`; after any failure the next clip is heard normally. | `a_server_out_of_reach_is_unavailable_and_the_next_clip_is_heard` |
 | REQ-SETU-028 | No key, listed word or heard text appears in the Deepgram provider's `Debug` form or its failures; its name is `deepgram` unless set otherwise. | `no_key_word_or_text_is_shown_and_the_name_can_be_set` |
 | REQ-SETU-029 | Deepgram settings that cannot be sent are refused when set: plain `http://` to another computer, an address with a query, an empty model or name, a time to connect of 0, an empty key. | `settings_that_cannot_be_sent_are_refused` |
+
+
+## Tula, the scorer (shruti-tula)
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-TULA-001 | Both texts are normalised the same way before scoring: lowercase (each character alone), punctuation stripped (apostrophes removed, every other Latin mark and the danda `।` and double danda `॥` made a space), whitespace folded, Bengali digits mapped to ASCII or ASCII to Bengali when asked; zero-width characters are always dropped and the Bengali letters with two canonical spellings always take NFC's. | `the_normaliser_folds_case_punctuation_whitespace_digits_and_bengali_spellings` |
+| REQ-TULA-002 | The word error rate is the substitutions, deletions and insertions of a Levenshtein alignment over words, over the reference's words, as a ratio of whole numbers rounded once, half up, to thousandths. Two empty texts score 0; an empty reference with words heard has no rate (none in thousandths, infinite as a float); an empty hypothesis scores 1000. | `known_word_error_rates_and_the_empty_texts` |
+| REQ-TULA-003 | The alignment is always the same: on a tie a cell prefers the diagonal, then a deletion, then an insertion, and the counts alone (kept in memory proportional to the shorter text) equal the alignment's. | `ties_prefer_the_diagonal_and_the_alignment_never_changes` |
+| REQ-TULA-004 | Bengali text scores with the danda and double danda ignored, Bengali and ASCII digits equal when mapped, and each vowel sign or other combining mark one character of the character error rate. | `bengali_text_with_danda_and_bengali_digits` |
+| REQ-TULA-005 | Mixed Bengali and English text scores word by word, case folded in the Latin words; the character error rate counts the characters of the normalised texts, spaces included. | `mixed_script_and_the_character_error_rate` |
+| REQ-TULA-006 | Key terms are counted apart: each term a word sequence after normalisation, its occurrences in the reference expected, the smaller of the two counts found, the terms heard fewer times missed, the extra occurrences false alarms; empty and repeated terms are skipped. | `key_terms_are_word_sequences_counted_apart` |
+| REQ-TULA-007 | A text of more than 20,000 words (or characters, for the character error rate) is refused with an error instead of a huge table; a pair too long to align within 16 MiB of choices is refused by the aligning scorer and counted by the counting one. | `texts_past_the_limits_are_refused` |
+| REQ-TULA-008 | A corpus sums every utterance's counts (a micro-average of word and character error rates and of key terms missed) and keeps the utterances of highest word error rate, worst first, ties to the one with more errors, then the one added first. | `a_corpus_sums_every_word_and_keeps_the_worst` |
+| REQ-TULA-009 | The expected normalised texts, counts, rates, alignments and key-term counts of a set of cases are kept in `crates/shruti-tula/tests/vectors.json`, written from the crate, so the JavaScript port (`npm/shruti-tula`) is checked against the same numbers. | `the_vectors_file_matches` |
