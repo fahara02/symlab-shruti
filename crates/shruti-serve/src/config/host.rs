@@ -12,33 +12,13 @@ pub(super) fn http_hooks(
     environment: &dyn Fn(&str) -> Option<String>,
     problems: &mut Vec<String>,
 ) -> Option<crate::hooks::HttpHooks> {
-    let url = |value: &Option<String>, name: &str, problems: &mut Vec<String>| {
-        let found = value
-            .clone()
-            .filter(|url| url.starts_with("http://") || url.starts_with("https://"));
-        if found.is_none() {
-            problems.push(format!(
-                "authorise.{name}: expected an http:// or https:// address"
-            ));
-        }
-        found
-    };
-    let identify_url = url(&section.identify_url, "identify_url", problems);
-    let authorise_url = url(&section.authorise_url, "authorise_url", problems);
-    let vocabulary_url = match &section.vocabulary_url {
-        None => None,
-        some => url(some, "vocabulary_url", problems),
-    };
-    let token = match &section.hook_token_env {
-        None => None,
-        Some(name) => {
-            let found = environment(name).filter(|token| !token.is_empty());
-            if found.is_none() {
-                problems.push(format!("authorise.hook_token_env: {name} is not set"));
-            }
-            found
-        }
-    };
+    let identify_url = hook_url(section.identify_url.as_ref(), "identify_url", problems);
+    let authorise_url = hook_url(section.authorise_url.as_ref(), "authorise_url", problems);
+    let vocabulary_url = section
+        .vocabulary_url
+        .as_ref()
+        .and_then(|_set| hook_url(section.vocabulary_url.as_ref(), "vocabulary_url", problems));
+    let token = hook_token(section, environment, problems);
     let cache_seconds = section.cache_seconds.unwrap_or(30);
     if cache_seconds > 300 {
         problems.push("authorise.cache_seconds: expected 0 to 300".to_owned());
@@ -56,6 +36,33 @@ pub(super) fn http_hooks(
         timeout: std::time::Duration::from_millis(timeout_ms.clamp(100, 30_000)),
     }))
 }
+/// A hook's address: http:// or https://, or its problem.
+fn hook_url(value: Option<&String>, name: &str, problems: &mut Vec<String>) -> Option<String> {
+    let found = value
+        .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+        .cloned();
+    if found.is_none() {
+        problems.push(format!(
+            "authorise.{name}: expected an http:// or https:// address"
+        ));
+    }
+    found
+}
+
+/// The token sent to the hooks, from `hook_token_env`, if named.
+fn hook_token(
+    section: &AuthoriseSection,
+    environment: &dyn Fn(&str) -> Option<String>,
+    problems: &mut Vec<String>,
+) -> Option<String> {
+    let name = section.hook_token_env.as_ref()?;
+    let found = environment(name).filter(|token| !token.is_empty());
+    if found.is_none() {
+        problems.push(format!("authorise.hook_token_env: {name} is not set"));
+    }
+    found
+}
+
 /// How long an unacked dictation is kept: with `[admin]`, its `commit_hold_seconds` (an hour by
 /// default, a week at most); without, not at all.
 pub(super) fn commit_hold_ms(admin: Option<&AdminSection>, problems: &mut Vec<String>) -> u64 {

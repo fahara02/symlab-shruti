@@ -56,8 +56,11 @@ pub struct HttpHooks {
     cache: Mutex<BTreeMap<String, (Instant, bool)>>,
     grants: Mutex<BTreeMap<(String, String), HostGrant>>,
     reasons: Mutex<BTreeMap<(String, String), String>>,
-    vocabularies: Mutex<BTreeMap<String, (Instant, std::sync::Arc<[String]>)>>,
+    vocabularies: Mutex<BTreeMap<String, Kept>>,
 }
+
+/// A vocabulary as kept: when it was asked, and its words.
+type Kept = (Instant, std::sync::Arc<[String]>);
 
 /// The most key terms a dictation's vocabulary gives.
 pub const VOCABULARY_WORDS_MAX: usize = 200;
@@ -276,33 +279,11 @@ impl HttpHooks {
         let Some(url) = &self.settings.vocabulary_url else {
             return std::sync::Arc::from(Vec::new());
         };
-        {
-            let kept = self
-                .vocabularies
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if let Some((at, words)) = kept.get(dictation) {
-                if at.elapsed() < self.settings.cache.max(Duration::from_secs(5)) {
-                    return std::sync::Arc::clone(words);
-                }
-            }
+        if let Some(words) = self.kept_vocabulary(dictation) {
+            return words;
         }
-        let words: Vec<String> = self
-            .post(url, &json!({ "dictationId": dictation }))
-            .filter(|(status, _value)| *status == 200)
-            .and_then(|(_status, value)| value.get("words").and_then(Value::as_array).cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|word| {
-                !word.is_empty()
-                    && word.chars().count() <= 64
-                    && !word.chars().any(char::is_control)
-            })
-            .take(VOCABULARY_WORDS_MAX)
-            .map(str::to_owned)
-            .collect();
-        let words: std::sync::Arc<[String]> = std::sync::Arc::from(words);
+        let words: std::sync::Arc<[String]> =
+            std::sync::Arc::from(self.ask_vocabulary(url, dictation));
         let mut kept = self
             .vocabularies
             .lock()
@@ -315,6 +296,32 @@ impl HttpHooks {
             (Instant::now(), std::sync::Arc::clone(&words)),
         );
         words
+    }
+
+    /// A dictation's vocabulary while it is still fresh.
+    fn kept_vocabulary(&self, dictation: &str) -> Option<std::sync::Arc<[String]>> {
+        let kept = self
+            .vocabularies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (at, words) = kept.get(dictation)?;
+        (at.elapsed() < self.settings.cache.max(Duration::from_secs(5)))
+            .then(|| std::sync::Arc::clone(words))
+    }
+
+    /// Asks the vocabulary hook; the words that fit, or none.
+    fn ask_vocabulary(&self, url: &str, dictation: &str) -> Vec<String> {
+        self.post(url, &json!({ "dictationId": dictation }))
+            .filter(|(status, _value)| *status == 200)
+            .and_then(|(_status, value)| value.get("words").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|word| !word.is_empty() && word.chars().count() <= 64)
+            .filter(|word| !word.chars().any(char::is_control))
+            .take(VOCABULARY_WORDS_MAX)
+            .map(str::to_owned)
+            .collect()
     }
 
     /// The reason the host gave for withdrawing a person's right on a dictation, once.
