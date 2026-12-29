@@ -278,6 +278,18 @@ pub fn pcm16le(pcm: &[i16]) -> String {
     STANDARD.encode(bytes)
 }
 
+/// A welcome as JSON; `lease` only for a speaker of a 1.1 hub.
+fn welcome_json(dictation: &DictationId, role: Role, latest: Seq, lease: Option<&str>) -> Value {
+    let mut welcome = json!({
+        "kind": "welcome", "dictationId": dictation.as_str(), "role": role.name(),
+        "latestSeq": latest.0,
+    });
+    if let (Some(lease), Some(object)) = (lease, welcome.as_object_mut()) {
+        let _old = object.insert("lease".to_owned(), Value::from(lease));
+    }
+    welcome
+}
+
 /// A message of the hub.
 #[must_use]
 pub fn server_json(message: &ServerMessage) -> Value {
@@ -287,16 +299,7 @@ pub fn server_json(message: &ServerMessage) -> Value {
             role,
             latest,
             lease,
-        } => {
-            let mut welcome = json!({
-                "kind": "welcome", "dictationId": dictation.as_str(), "role": role.name(),
-                "latestSeq": latest.0,
-            });
-            if let (Some(lease), Some(object)) = (lease, welcome.as_object_mut()) {
-                let _old = object.insert("lease".to_owned(), Value::from(lease.as_str()));
-            }
-            welcome
-        }
+        } => welcome_json(dictation, *role, *latest, lease.as_deref()),
         ServerMessage::Event(event) => json!({ "kind": "event", "event": event_json(event) }),
         ServerMessage::Snapshot {
             board,
