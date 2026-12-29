@@ -332,10 +332,8 @@ impl Recognise for Metered {
         self.count(&heard, began);
         if let (Some((spool, dictation, plan)), Some(part)) = (&self.tee, request.part) {
             spool.keep(
-                dictation,
-                part.0,
-                request.sound,
-                request.sample_rate.0,
+                (dictation, part.0),
+                (request.sound, request.sample_rate.0),
                 plan,
             );
         }

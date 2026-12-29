@@ -87,7 +87,7 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let metrics = Arc::new(Metrics::new());
     log_placers(&plan.profiles);
-    let worlds = plan.start_recognisers_with(Arc::clone(&metrics), spool_of(&mut plan)?);
+    let worlds = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
     let local_only = access.is_local();
@@ -235,6 +235,15 @@ async fn bind_metrics(
         settings,
         limits,
     })
+}
+
+/// The recognisers, keeping heard sound in the spool for profiles that forward it.
+fn worlds_of(
+    plan: &mut Plan,
+    metrics: &Arc<Metrics>,
+) -> Result<crate::worlds::ConfigWorlds, StartError> {
+    let spool = spool_of(plan)?;
+    Ok(plan.start_recognisers_with(Arc::clone(metrics), spool))
 }
 
 /// The spool of forwarded sound (`[admin] sound_spool`), given to the admin plan too.

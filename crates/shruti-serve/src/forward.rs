@@ -119,10 +119,8 @@ impl Spool {
     /// reported as `spoolFull`.
     pub fn keep(
         &self,
-        dictation: &DictationId,
-        part: u32,
-        samples: &[i16],
-        rate: u32,
+        (dictation, part): (&DictationId, u32),
+        (samples, rate): (&[i16], u32),
         plan: &ForwardPlan,
     ) {
         let name = format!("{}.{part}", dictation.as_str());
@@ -182,34 +180,14 @@ impl Spool {
     fn try_one(&self, meta_path: &Path, hub: &Hub, marks: &crate::marks::Marks) {
         let key = meta_path.to_string_lossy().into_owned();
         let now = now_ms();
-        let due = {
-            let retry = self.retry.lock().unwrap_or_else(PoisonError::into_inner);
-            retry.get(&key).is_none_or(|(at, _tries)| *at <= now)
-        };
-        if !due {
+        if !self.due(&key, now) {
             return;
         }
-        let Some(meta) = fs::read_to_string(meta_path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        else {
+        let Some((meta, dictation, part, kept_at)) = read_meta(meta_path) else {
             let _gone = fs::remove_file(meta_path);
             return;
         };
         let wav_path = meta_path.with_extension("wav");
-        let text = |key: &str| {
-            meta.get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
-        let dictation = text("dictationId");
-        let part = meta
-            .get("part")
-            .and_then(Value::as_u64)
-            .and_then(|p| u32::try_from(p).ok())
-            .unwrap_or(0);
-        let kept_at = meta.get("keptAtMs").and_then(Value::as_u64).unwrap_or(0);
         let hold_ms = u64::try_from(self.hold.as_millis()).unwrap_or(u64::MAX);
         if now.saturating_sub(kept_at) > hold_ms {
             self.release(meta_path, &wav_path, &key);
@@ -222,19 +200,21 @@ impl Spool {
         let owner = DictationId::parse(&dictation)
             .and_then(|id| hub.status(&id))
             .and_then(|status| status.owner);
-        let (tenant, person) = owner_tenant_person(owner.as_deref());
+        let names = owner_tenant_person(owner.as_deref());
         let start = marks.of(&dictation, part).and_then(|mark| mark.part_start);
-        match post(
-            &meta,
-            &body,
-            (&dictation, part, start),
-            (tenant.as_deref(), person.as_deref()),
-        ) {
+        let names = (names.0.as_deref(), names.1.as_deref());
+        match post(&meta, &body, (&dictation, part, start), names) {
             Some(status) if (200..300).contains(&status) || status == 410 => {
-                self.release(meta_path, &wav_path, &key)
+                self.release(meta_path, &wav_path, &key);
             }
             _ => self.later(&key, now),
         }
+    }
+
+    /// Whether a spooled part may be tried now.
+    fn due(&self, key: &str, now: u64) -> bool {
+        let retry = self.retry.lock().unwrap_or_else(PoisonError::into_inner);
+        retry.get(key).is_none_or(|(at, _tries)| *at <= now)
     }
 
     fn release(&self, meta_path: &Path, wav_path: &Path, key: &str) {
@@ -259,6 +239,15 @@ impl Spool {
         let at = now.saturating_add(half).saturating_add(jitter);
         let _old = retry.insert(key.to_owned(), (at, tries.saturating_add(1)));
     }
+}
+
+/// A spooled part's record: itself, its dictation, its part and when it was kept.
+fn read_meta(path: &Path) -> Option<(Value, String, u32, u64)> {
+    let meta: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    let dictation = meta.get("dictationId")?.as_str()?.to_owned();
+    let part = u32::try_from(meta.get("part")?.as_u64()?).ok()?;
+    let kept_at = meta.get("keptAtMs")?.as_u64()?;
+    Some((meta, dictation, part, kept_at))
 }
 
 /// The tenant and person of a dictation's owner.
