@@ -45,6 +45,12 @@ pub(crate) struct Counts {
     pub(crate) journal_failures: u64,
     pub(crate) live_updates: u64,
     pub(crate) live_flicker: u64,
+    /// Streams of the live pass opened.
+    pub(crate) live_streams_opened: u64,
+    /// Streams of the live pass that failed or could not be opened.
+    pub(crate) live_stream_failures: u64,
+    /// Sound dropped from the live pass, in milliseconds.
+    pub(crate) live_dropped_ms: u64,
     pub(crate) cut_to_phrase: Histogram,
     pub(crate) hearing: BTreeMap<String, Histogram>,
 }
@@ -106,6 +112,15 @@ impl Metrics {
     #[must_use]
     pub fn live_stopped(&self) -> bool {
         self.live_stopped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Counts what streams of the live pass did since the last report: `opened` and `failed`
+    /// streams, and `dropped_ms` of sound dropped from the live pass.
+    pub fn live_streamed(&self, (opened, failed, dropped_ms): (u64, u64, u64)) {
+        let mut counts = lock(&self.counts);
+        counts.live_streams_opened = counts.live_streams_opened.saturating_add(opened);
+        counts.live_stream_failures = counts.live_stream_failures.saturating_add(failed);
+        counts.live_dropped_ms = counts.live_dropped_ms.saturating_add(dropped_ms);
     }
 
     /// Reports the sound sent to each member of the router named `router`, from its book.

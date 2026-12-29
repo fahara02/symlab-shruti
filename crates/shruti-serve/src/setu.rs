@@ -107,6 +107,11 @@ pub fn plan(
         if matches!(plan, MakerPlan::Setu(..)) {
             return Err(format!("order: {name:?} is a router itself"));
         }
+        if matches!(plan, MakerPlan::Streamer(..)) {
+            return Err(format!(
+                "order: {name:?} is a streamer, for live words only"
+            ));
+        }
         let keyterms = section
             .keyterms_max
             .get(name)

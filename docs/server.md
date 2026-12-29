@@ -289,6 +289,16 @@ answer = { text = "text", words = "words", word_text = "text", word_type = "type
 kind = "scripted"
 texts = ["valve two is closed", "pressure reads twelve bar"]
 
+[recognisers.live]           # a streamer: live words while the speaker speaks (live pass only)
+kind = "soniox"              # or "scribe-realtime"
+key_env = "SHRUTI_STREAM_KEY"
+live = true                  # required: a streamer reads live words and hears no part for the record
+# model = "..."              # the service's own default when left out
+# address = "wss://..."      # another address (a proxy); plain ws:// only to this computer
+keyterms_max = 100           # the most key terms each stream is sent (the language's words)
+daily_seconds = 36000        # optional: seconds of sound a day it may be sent
+tenant_daily_seconds = 7200  # optional: seconds a day for one tenant
+
 [profiles.inspection.settings]   # the settings of docs/javascript.md, in TOML
 language = "en"
 languages = [{ code = "en", scripts = ["latin"] }]
@@ -315,6 +325,14 @@ fallback = "rules"               # the rule placer takes over when the model fai
   named by its key and never showing a secret. A recogniser's `shortestMs` in a profile's settings keeps parts shorter
   than that from it.
 - One recogniser may set `live = true`: it reads live words for profiles with `liveWords = true`.
+- A streamer (`kind = "scribe-realtime"` or `"soniox"`) hears each open part's sound as it arrives, over one socket
+  per part, and the hub reads its words at each reading of live words (settled and moving, as from any live
+  recogniser). It must say `live = true`; no profile and no `setu` router may name it. Its pushes never wait: when the
+  service falls behind, sound is dropped from the live pass only and counted. A cut lets the part's stream go at once
+  (the record path hears the part), and the next part opens a stream of its own. The kill switch
+  (`POST /v1/admin/live`) stops it at once, and a dictation whose sound would go over `daily_seconds` or
+  `tenant_daily_seconds` streams no more and shows no live words; its phrases still come. The key is read from
+  `key_env` and never shown.
 - Without `fields`, the placer describes every field that takes words from the layout: its id as the heading, its
   `names` as other names, its `words` as terms.
 - An AI placer is used only when a profile names one; the binary is built with the cargo feature `ai-placers` (on by
@@ -396,6 +414,7 @@ scraper on a private network.
 | `shruti_sessions_too_slow_total{role}` | clients dropped for not reading fast enough |
 | `shruti_journal_appends_total`, `shruti_journal_failures_total` | journal writes |
 | `shruti_live_updates_total`, `shruti_live_flicker_total` | live words shown, and how often words already shown changed |
+| `shruti_live_streams_opened_total`, `shruti_live_stream_failures_total`, `shruti_live_dropped_ms_total` | a streamer's live pass: streams opened, streams failed, sound dropped from it |
 | `shruti_cut_to_phrase_ms`, `shruti_hearing_ms{recogniser}` | latency histograms, 10 ms to 30 s |
 
 No series holds heard text, sound, a token or a principal. In process, `Metrics::snapshot(Some(&hub))` gives the same

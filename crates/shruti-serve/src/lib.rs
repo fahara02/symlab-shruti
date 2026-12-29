@@ -24,6 +24,9 @@
 //! - The host and origin checks of a browser's requests (`allow-local`, WebSocket) are in the
 //!   router.
 //! - [`config`] and [`app`]: the binary's config file and the server it runs.
+//! - [`streamers`] and [`live_feed`]: streaming recognisers (`kind = "scribe-realtime"`,
+//!   `"soniox"`) for the live pass, each open part heard as its sound arrives, apart from the
+//!   record path.
 //!
 //! Another server hooks in either way: in process with `shruti_server::Hub` and `Session` (or a
 //! [`Link`] in async code), or over any of the transports. See `docs/server.md`.
@@ -59,6 +62,7 @@ pub mod json;
 pub mod json_recogniser;
 pub mod link;
 pub mod listen;
+pub mod live_feed;
 #[doc(hidden)]
 pub mod log;
 pub mod marks;
@@ -79,6 +83,7 @@ pub mod served;
 mod server_limits;
 mod sessions;
 pub mod setu;
+pub mod streamers;
 pub mod ticker;
 #[doc(hidden)]
 pub mod worlds;

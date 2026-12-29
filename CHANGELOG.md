@@ -6,6 +6,16 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `shruti-hear`: `World::listen`, a live pass fed with each part's sound as it arrives (trait `Listen`,
+  `LiveSound`). The driver gives it every frame the dictation took and the cuts, and answers the core's readings of
+  live words from it; nothing of the record path waits on it.
+- `shruti-serve`: streaming recognisers for the live pass, `kind = "scribe-realtime"` and `kind = "soniox"` (key from
+  `key_env`, optional `model`, `address`, `keyterms_max`, `daily_seconds`, `tenant_daily_seconds`; `live = true`
+  required). Each open part is heard by a `shruti_setu::LiveFeed`; the kill switch and the daily budget stop it; new
+  series `shruti_live_streams_opened_total`, `shruti_live_stream_failures_total`, `shruti_live_dropped_ms_total`.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added

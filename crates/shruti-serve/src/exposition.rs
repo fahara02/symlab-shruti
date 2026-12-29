@@ -85,6 +85,7 @@ fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
     list.extend(session_families(&counts));
     list.extend(step_families(&counts));
     list.extend(other_families(&counts));
+    list.extend(stream_families(&counts));
     list.extend(recogniser_families(&counts));
     list.push(sound_sent_family(&counts));
     list.extend(placement_families(&counts));
@@ -179,6 +180,30 @@ fn other_families(counts: &Counts) -> Vec<Family> {
             "Times live words already shown changed.",
             "counter",
             counts.live_flicker,
+        ),
+    ]
+}
+
+/// The streamed live pass: streams opened and failed, sound dropped from it.
+fn stream_families(counts: &Counts) -> Vec<Family> {
+    vec![
+        one(
+            "shruti_live_streams_opened_total",
+            "Streams of the live pass opened.",
+            "counter",
+            counts.live_streams_opened,
+        ),
+        one(
+            "shruti_live_stream_failures_total",
+            "Streams of the live pass that failed or could not be opened.",
+            "counter",
+            counts.live_stream_failures,
+        ),
+        one(
+            "shruti_live_dropped_ms_total",
+            "Sound dropped from the live pass (a stream behind or not open), in milliseconds.",
+            "counter",
+            counts.live_dropped_ms,
         ),
     ]
 }

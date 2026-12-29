@@ -1,6 +1,7 @@
 //! The host's side of a dictation, done for it: the driver owns a `Dictation`, gives every command
 //! the clock's moment, does the wishes with the injected recognisers and placer, answers them,
-//! and sends a tick when a deadline falls due.
+//! and sends a tick when a deadline falls due. A world's live pass ([`Listen`]) is given the
+//! sound of each frame the dictation took and the cuts, and live words are read from it.
 //!
 //! It is synchronous and single-threaded: a wish is done inside the call that produced it, one
 //! after another, so a test with a [`crate::FakeClock`] runs the same way every time. A runner
@@ -15,6 +16,7 @@ use shruti_core::{
 };
 
 use crate::clock::Clock;
+use crate::listen::{self, Listen};
 use crate::place::Place;
 use crate::recognise::{HearFailure, HeardTimed, Recognise, Request};
 
@@ -29,6 +31,9 @@ pub struct World {
     pub recognisers: BTreeMap<String, Box<dyn Recognise + Send>>,
     /// The recogniser that reads live words; `None`: live-word wishes fail as unavailable.
     pub live: Option<Box<dyn Recognise + Send>>,
+    /// A live pass fed with sound as it arrives (a streaming recogniser); when set, live words
+    /// are read from it rather than from `live`.
+    pub listen: Option<Box<dyn Listen>>,
     /// The placer; `None`: placement wishes fail as unavailable.
     pub place: Option<Box<dyn Place + Send>>,
     /// The clock.
@@ -46,6 +51,7 @@ impl World {
         World {
             recognisers,
             live: None,
+            listen: None,
             place: None,
             clock,
         }
@@ -81,9 +87,13 @@ impl Driver {
     /// Takes one command now; returns its step and the steps of the wishes it led to.
     pub fn command(&mut self, command: &Command) -> Vec<Step> {
         let step = self.dictation.step(self.world.clock.now(), command);
+        if let Some(listener) = self.world.listen.as_deref_mut() {
+            listen::follow(listener, &self.dictation, command, &step);
+        }
         let mut steps = vec![step];
         self.take_wishes(&steps);
         self.do_wishes(&mut steps);
+        self.engine_cuts(&steps);
         steps
     }
 
@@ -99,6 +109,7 @@ impl Driver {
             self.take_wishes(&steps);
         }
         self.do_wishes(&mut steps);
+        self.engine_cuts(&steps);
         steps
     }
 
@@ -138,6 +149,13 @@ impl Driver {
         driver.take_wishes(&steps);
         driver.do_wishes(&mut steps);
         (driver, steps)
+    }
+
+    /// Tells the live pass of the parts the engine cut.
+    fn engine_cuts(&mut self, steps: &[Step]) {
+        if let Some(listener) = self.world.listen.as_deref_mut() {
+            listen::engine_cuts(listener, steps);
+        }
     }
 
     /// Notes the deadline of the last step and queues its wishes; a forget drops a queued wish.
@@ -215,8 +233,14 @@ impl Driver {
         }
     }
 
-    /// Reads live words with the live recogniser. Live wishes carry no word list.
+    /// Reads live words from the live pass, or else with the live recogniser. Live wishes carry
+    /// no word list.
     fn read_live(&mut self, wish: &LiveWish, left: DurationMs) -> WishAnswer {
+        if let Some(listener) = self.world.listen.as_mut() {
+            return listener
+                .read(wish.part)
+                .map_or_else(failed, |text| WishAnswer::Live { text });
+        }
         let Some(recogniser) = self.world.live.as_mut() else {
             return WishAnswer::Failed(WishFailed::Unavailable);
         };

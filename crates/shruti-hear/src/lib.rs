@@ -10,6 +10,8 @@
 //! - [`Driver`]: owns a `shruti_core::Dictation`, gives each command the clock's moment, does
 //!   its wishes with the recognisers named in the settings, the live reader and the placer, and
 //!   ticks when a deadline falls due.
+//! - [`Listen`]: a live pass fed with each part's sound as it arrives (a streaming recogniser),
+//!   which the driver reads live words from; nothing of the record path waits on it.
 //! - [`fakes`]: a scripted recogniser and placer for tests.
 //! - `HttpRecogniser` (cargo feature `http`): a recogniser on a server that speaks the
 //!   Whisper-style transcription interface, hosted or on the local network.
@@ -28,6 +30,7 @@ mod driver;
 pub mod fakes;
 #[cfg(feature = "http")]
 mod http;
+mod listen;
 mod place;
 mod recognise;
 
@@ -40,5 +43,6 @@ pub use http::{
     HttpSettings, HttpSetupError, PROMPT_CHARS_DEFAULT, PROMPT_CHARS_MAX, SOUND_BYTES_DEFAULT,
     SOUND_BYTES_MAX, Secret, Sent, TRANSCRIPTIONS_PATH, WORD_LIST_DEFAULT, WORD_LIST_MAX,
 };
+pub use listen::{Listen, LiveSound};
 pub use place::{Place, RulePlace};
 pub use recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};

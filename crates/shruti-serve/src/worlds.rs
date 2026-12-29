@@ -13,7 +13,7 @@ use shruti_core::{RecogniserNo, Settings, fnv1a};
 use shruti_hear::fakes::{Scripted, ScriptedRecogniser};
 use shruti_hear::{
     HearFailure, Heard, HeardTimed, HttpJsonRecogniser, HttpJsonSettings, HttpRecogniser,
-    HttpSettings, Recognise, Request, SystemClock, World,
+    HttpSettings, Listen, Recognise, Request, SystemClock, World,
 };
 use shruti_native::{NativeRecogniser, Supervision, WorkerCommand};
 use shruti_server::{DictationId, Worlds};
@@ -45,6 +45,8 @@ pub enum MakerPlan {
     Setu(Box<crate::setu::SetuPlan>, bool),
     /// One of Setu's providers (Scribe, Deepgram, OpenRouter).
     Provider(Box<crate::providers::ProviderPlan>, bool),
+    /// A streaming recogniser, for the live pass only: it always reads live words.
+    Streamer(Box<crate::streamers::StreamerPlan>),
 }
 
 impl MakerPlan {
@@ -70,6 +72,7 @@ impl MakerPlan {
             | MakerPlan::Scripted(_, live)
             | MakerPlan::Setu(_, live)
             | MakerPlan::Provider(_, live) => *live,
+            MakerPlan::Streamer(_) => true,
         }
     }
 
@@ -90,6 +93,7 @@ impl MakerPlan {
             MakerPlan::Scripted(text, _live) => Maker::Scripted(text.clone()),
             MakerPlan::Setu(plan, _live) => Maker::Setu(Box::new(crate::setu::start(plan))),
             MakerPlan::Provider(plan, _live) => Maker::Provider(plan.clone()),
+            MakerPlan::Streamer(plan) => Maker::Streamer(plan.start().map(Box::new)),
         }
     }
 }
@@ -111,6 +115,8 @@ pub enum Maker {
     Setu(Box<crate::setu::SetuMaker>),
     /// One of Setu's providers; a recogniser per dictation.
     Provider(Box<crate::providers::ProviderPlan>),
+    /// A streamer shared by every dictation's live pass; `None` when it could not be made.
+    Streamer(Option<Box<crate::live_feed::LiveStreamer>>),
 }
 
 impl Maker {
@@ -123,7 +129,11 @@ impl Maker {
                     member.natives_into(found);
                 }
             }
-            Maker::Http(_) | Maker::HttpJson(_) | Maker::Scripted(_) | Maker::Provider(_) => {}
+            Maker::Http(_)
+            | Maker::HttpJson(_)
+            | Maker::Scripted(_)
+            | Maker::Provider(_)
+            | Maker::Streamer(_) => {}
         }
     }
 
@@ -151,6 +161,8 @@ impl Maker {
                 Box::new(ScriptedRecogniser::new(script))
             }
             Maker::Provider(plan) => plan.make(),
+            // A streamer hears no clip: it is for the live pass only.
+            Maker::Streamer(_) => Box::new(Unavailable),
             Maker::Setu(router) => {
                 let each = |member: &Maker| member.make((dictation, tenant));
                 crate::setu::make(router, tenant, &each).unwrap_or_else(|| Box::new(Unavailable))
@@ -202,6 +214,9 @@ impl ConfigWorlds {
         for (name, maker) in &makers {
             if let Maker::Setu(router) = maker {
                 metrics.watch_spend(name, router.book.clone());
+            }
+            if let Maker::Streamer(Some(streamer)) = maker {
+                metrics.watch_spend(name, streamer.book().clone());
             }
         }
         ConfigWorlds {
@@ -277,25 +292,38 @@ impl ConfigWorlds {
                 let _none = recognisers.insert(recogniser.name().to_owned(), metered);
             }
         }
-        let live = self
-            .live
-            .as_ref()
-            .filter(|_name| settings.live_words())
-            .and_then(|name| self.metered(name, who))
+        let profile = self
+            .profiles
+            .iter()
+            .find(|profile| profile.settings == *settings);
+        let mut world = World::new(recognisers, Box::new(SystemClock::new()));
+        if settings.live_words() {
+            self.live_into(&mut world, who);
+        }
+        world.place = profile.and_then(placers::place);
+        world
+    }
+
+    /// The live pass of a dictation's world: a streamer's feed, or the live recogniser behind
+    /// the kill switch.
+    fn live_into(&self, world: &mut World, who: Who<'_>) {
+        let Some(name) = self.live.as_ref() else {
+            return;
+        };
+        if let Some(Maker::Streamer(streamer)) = self.makers.get(name) {
+            world.listen = streamer.as_ref().map(|streamer| -> Box<dyn Listen> {
+                Box::new(streamer.listen(Arc::clone(&self.metrics), who.1))
+            });
+            return;
+        }
+        world.live = self
+            .metered(name, who)
             .map(|inner| -> Box<dyn Recognise + Send> {
                 Box::new(LiveGate {
                     inner,
                     metrics: Arc::clone(&self.metrics),
                 })
             });
-        let profile = self
-            .profiles
-            .iter()
-            .find(|profile| profile.settings == *settings);
-        let mut world = World::new(recognisers, Box::new(SystemClock::new()));
-        world.live = live;
-        world.place = profile.and_then(placers::place);
-        world
     }
 }
 
