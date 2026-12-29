@@ -1,6 +1,13 @@
 //! The router's choices: order by language, failing over, the circuit, hedging, key-term
 //! limits and the budget.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::as_conversions,
+    missing_docs,
+    unused_results
+)]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
