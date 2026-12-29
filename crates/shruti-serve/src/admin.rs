@@ -71,7 +71,9 @@ fn sound_failures(state: &AdminState) -> Vec<Value> {
         .take_failed()
         .into_iter()
         .map(|(dictation, part, why)| {
-            json!({ "kind": "soundNotForwarded", "dictationId": dictation, "part": part, "why": why })
+            json!({
+                "kind": "soundNotForwarded", "dictationId": dictation, "part": part, "why": why,
+            })
         })
         .collect()
 }

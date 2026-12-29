@@ -136,7 +136,8 @@ impl Spool {
         }
         let meta = json!({
             "dictationId": dictation.as_str(), "part": part, "sha256": sha256_hex(&body),
-            "url": plan.url, "timeoutMs": u64::try_from(plan.timeout.as_millis()).unwrap_or(u64::MAX),
+            "url": plan.url,
+            "timeoutMs": u64::try_from(plan.timeout.as_millis()).unwrap_or(u64::MAX),
             "token": plan.token, "keptAtMs": now_ms(),
         });
         let written = write_then_rename(
