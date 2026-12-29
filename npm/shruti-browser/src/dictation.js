@@ -42,6 +42,8 @@ export class Dictation {
     this.out = 0;
     /** While a resync runs (a replay after a reconnect, a re-home), live sound waits here. */
     this.resyncing = false;
+    /** How many resyncs run (one may start inside another): held sound goes once all are done. */
+    this.resyncs = 0;
     this.held = [];
     /** Bumped by a re-home: held sound of an earlier generation is renumbered when released. */
     this.generation = 0;
@@ -205,8 +207,14 @@ export class Dictation {
       this.end("gone", "no dictation in its place");
       return;
     }
-    await this.env.journal?.flushAll(oldId);
-    const moved = (await this.env.journal?.rehome(oldId, newId)) ?? { partShift: 0, startShift: 0 };
+    // Nothing queued for the old dictation goes to the new one: it is numbered for the old.
+    this.outbox.length = 0;
+    const previous = this.session;
+    const journal = this.env.journal;
+    await journal?.flushAll(oldId);
+    // The sound not in the journal yet (the open part, held sound) moves by the same shift.
+    const floor = this.rehomeFloor();
+    const moved = journal ? await journal.rehome(oldId, newId, floor) : { partShift: floor.part, startShift: floor.start };
     this.shifts.push(moved);
     this.generation += 1;
     this.env.stats.rehomes = (this.env.stats.rehomes ?? 0) + 1;
@@ -219,13 +227,37 @@ export class Dictation {
       this.capture.partStart = Math.max(0, this.capture.partStart - moved.startShift);
       this.capture.queue = this.capture.queue.map((item) => ({ ...item, start: Math.max(0, item.start - moved.startShift) }));
     }
+    this.pending = new Set([...this.pending].map((part) => part - moved.partShift).filter((part) => part >= 0));
     this.id = newId;
     this.env.renamed?.(oldId, newId, this);
     this.session = null;
+    previous?.close().catch(() => {});
     this.rehoming = false;
     await this.ensureSession({ kind: "attach", dictationId: newId, role: this.wantedRole(), receivedSeq: 0 });
     await this.replayAll();
     this.changed();
+  }
+
+  /**
+   * The first part and sample of the sound a re-home moves that is not in the journal: the open
+   * part (and its look-back queue), or the next part, and the sound held during the resync.
+   */
+  rehomeFloor() {
+    const parts = [];
+    const starts = [];
+    if (this.capture) {
+      parts.push(this.capture.part);
+      starts.push(this.capture.partStart, ...this.capture.queue.map((item) => item.start));
+    } else {
+      parts.push(this.nextPart);
+      starts.push(this.nextStart);
+    }
+    for (const item of this.held) {
+      const { part, partStart } = this.renumbered(item);
+      parts.push(part);
+      starts.push(partStart);
+    }
+    return { part: Math.min(...parts), start: Math.min(...starts) };
   }
 
   end(reason, detail) {
@@ -241,18 +273,22 @@ export class Dictation {
 
   // ---- sending -------------------------------------------------------------------------
 
-  /** Queues a send to the hub; at most SENDS_OUT_MAX out at once, in order. */
+  /**
+   * Queues a send to the hub; at most SENDS_OUT_MAX out at once, in order. A send belongs to the
+   * dictation it was queued for: after a re-home it is never sent to the new one.
+   */
   enqueue(send) {
-    this.outbox.push(send);
+    this.outbox.push({ id: this.id, send });
     this.pump();
   }
 
   pump() {
     while (this.out < SENDS_OUT_MAX && this.outbox.length > 0 && this.session && this.link === "open") {
-      const send = this.outbox.shift();
+      const { id, send } = this.outbox.shift();
+      if (id !== this.id) continue;
       this.out += 1;
       send(this.session)
-        .then((answer) => this.answered(answer))
+        .then((answer) => this.answered(answer, id))
         .catch(() => {
           // Disconnected: the journal has it, and the replay after the reconnect sends it.
         })
@@ -264,8 +300,10 @@ export class Dictation {
     if (this.link !== "open") this.outbox.length = 0;
   }
 
-  answered(answer) {
+  answered(answer, id = this.id) {
     if (answer) this.env.stats.lastAckAtMs = this.env.now();
+    // An answer of the dictation before a re-home: its part numbers are not this one's.
+    if (id !== this.id) return;
     // A refusal is `{ kind: "refused", why: { kind: "gap", expected } }`: the hub misses sound
     // before this frame, so it is sent again from the journal.
     const why = answer?.kind === "refused" ? answer.why : null;
@@ -280,18 +318,24 @@ export class Dictation {
    * dictation or part number that no longer holds.
    */
   async resync(work) {
-    if (this.resyncing) return work();
+    // A resync may start inside another (a re-home asked for during a replay): live sound stays
+    // held until the last of them is done, so none is sent under a number that no longer holds.
+    this.resyncs += 1;
     this.resyncing = true;
     try {
       await work();
     } finally {
-      this.resyncing = false;
-      const held = this.held;
-      this.held = [];
-      for (const item of held) {
-        const { part, partStart } = this.renumbered(item);
-        if (item.kind === "sound") this.sound(part, partStart, item.offset, item.pcm);
-        else this.cut(part, partStart, item.length, item.voiced, item.mark).catch(() => {});
+      this.resyncs -= 1;
+      if (this.resyncs === 0) {
+        this.resyncing = false;
+        const held = this.held;
+        this.held = [];
+        for (const item of held) {
+          const { part, partStart } = this.renumbered(item);
+          if (item.kind === "sound") this.sound(part, partStart, item.offset, item.pcm);
+          else if (item.kind === "discard") this.discard(part, partStart).catch(() => {});
+          else this.cut(part, partStart, item.length, item.voiced, item.mark).catch(() => {});
+        }
       }
     }
   }
@@ -326,18 +370,41 @@ export class Dictation {
     this.pending.add(part);
     const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced, mark);
     this.env.stats.partsSent += 1;
+    this.sendCut(part, partStart, length, voiced, mark, kept);
+    await kept;
+  }
+
+  /**
+   * Sends a cut, live or again from the journal. A part without a voice may end quietly, with no
+   * event: once the hub took its cut, the device lets its sound go, under the dictation and part
+   * it was sent for (never the numbers of a later re-home).
+   */
+  sendCut(part, partStart, length, voiced, mark, kept = Promise.resolve()) {
+    const id = this.id;
     this.enqueue((session) =>
       session.send(cutCommand(part, partStart, length, voiced, mark)).then((answer) => {
-        // A part without a voice ends quietly, with no event: once the hub took its cut, the
-        // device lets its sound go.
         const took = answer?.kind === "taken" || answer?.kind === "alreadyHad";
-        if (!voiced && took) {
-          this.pending.delete(part);
-          kept?.then(() => this.env.journal?.finished(this.id, [part])).catch(() => {});
+        if (voiced === false && took) {
+          if (id === this.id) this.pending.delete(part);
+          Promise.resolve(kept).then(() => this.env.journal?.finished(id, [part])).catch(() => {});
         }
         return answer;
       }),
     );
+  }
+
+  /**
+   * A part too short to hold words is dropped. The journal keeps the word "discard" (not its
+   * sound) until the hub says the part is discarded, so a discard lost with the link is sent
+   * again, and the hub never waits on that part.
+   */
+  async discard(part, partStart) {
+    if (this.resyncing) {
+      this.held.push({ kind: "discard", part, partStart, generation: this.generation });
+      return;
+    }
+    const kept = this.env.journal?.discard?.(this.id, part, partStart);
+    this.enqueue((s) => s.send({ kind: "discard", part }));
     await kept;
   }
 
@@ -345,10 +412,16 @@ export class Dictation {
   async replay(part, offset) {
     const journal = this.env.journal;
     if (!journal) return;
-    await journal.flushAll?.(this.id);
-    for (const row of await journal.from(this.id, part, offset)) {
+    const id = this.id;
+    await journal.flushAll?.(id);
+    // Rows of parts the hub already finished go now; only the others are sent again.
+    await journal.heal?.(id);
+    if (id !== this.id) return;
+    for (const row of await journal.from(id, part, offset)) {
+      if (id !== this.id) return;
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
-      if (row.kind === "cut") this.enqueue((s) => s.send(cutCommand(row.part, row.partStart, row.length, row.voiced, row.mark)));
+      if (row.kind === "cut") this.sendCut(row.part, row.partStart, row.length, row.voiced, row.mark);
+      else if (row.kind === "discard") this.enqueue((s) => s.send({ kind: "discard", part: row.part }));
       else this.enqueue((s) => s.sound({ part: row.part, partStart: row.partStart, offset: row.offset, pcm: row.pcm }).then((a) => ({ ...a, part: row.part })));
     }
   }
@@ -559,10 +632,8 @@ export class Dictation {
     let kept = Promise.resolve();
     if (last && last.length < TAIL_SAMPLES_MIN) {
       // A scrap too short to hold words: dropped, so no recogniser is asked about it.
-      const part = capture.part;
-      this.enqueue((s) => s.send({ kind: "discard", part }));
       this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
-      this.env.journal?.finished(this.id, [part]).catch(() => {});
+      kept = this.discard(capture.part, last.partStart);
       capture.part += 1;
     } else if (last) {
       kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));

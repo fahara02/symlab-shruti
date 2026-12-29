@@ -70,17 +70,27 @@ export class Journal {
     this.queue = Promise.resolve();
     /** Every row's metadata (no sound), loaded once: no scan of the stored sound on a tick. */
     this.index = null;
+    /**
+     * The parts the hub said are finished, by dictation (`finished`): their rows must not stay.
+     * Only the hub's word goes in here; it is what a resync heals by (`heal`).
+     */
+    this.done = new Map();
   }
 
   /**
    * The metadata index, loaded from the store the first time. `fresh`: read again, for the rare
    * work that must see rows other workers wrote (a resend after another tab's crash, the kept
    * list, a purge); writes on every tick use the index as it is.
+   *
+   * Only ever called inside one step of the journal (`serial`, `locked`): every change to the
+   * index is made in such a step, so a read again never races a write or a release. The new
+   * index is built aside and put in place whole: no step ever sees it half-read.
    */
   async meta(fresh = false) {
     if (this.index === null || fresh) {
-      this.index = new Map();
-      for (const row of await this.store.list()) this.index.set(row.key, strip(row));
+      const index = new Map();
+      for (const row of await this.store.list()) index.set(row.key, strip(row));
+      this.index = index;
     }
     return [...this.index.values()];
   }
@@ -106,6 +116,18 @@ export class Journal {
     });
     this.queue = run.catch(() => {});
     return run;
+  }
+
+  /** A read that must not interleave with the writes (it reads the index again): one step too. */
+  locked(work) {
+    const run = this.queue.then(work);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  /** True when the hub said this part of this dictation is finished. */
+  isDone(dictationId, part) {
+    return this.done.get(dictationId)?.has(part) ?? false;
   }
 
   async cryptoKey() {
@@ -165,6 +187,8 @@ export class Journal {
       at += chunk.length;
     }
     return async () => {
+      // The hub finished this part already (it had all its sound): nothing to keep.
+      if (this.isDone(open.dictationId, open.part)) return;
       const row = { owner: this.owner, dictationId: open.dictationId, part: open.part, partStart: open.partStart, offset: open.offset, kind: "sound", atMs: this.now() };
       row.key = rowKey(row.owner, row.dictationId, row.part, row.offset, row.kind);
       await this.make_room(pcm.byteLength + 28, open.dictationId);
@@ -183,16 +207,42 @@ export class Journal {
     this.open.delete(id);
     return this.serial(async () => {
       if (sound) await sound();
+      if (this.isDone(dictationId, part)) return;
       const row = { owner: this.owner, dictationId, part, partStart, offset: length, kind: "cut", voiced, mark, atMs: this.now(), bytes: 64 };
       row.key = rowKey(row.owner, dictationId, part, length, "cut");
       await this.putRow(row);
     });
   }
 
+  /**
+   * A part dropped as too short to hold words: its sound goes now, and a row saying "discard"
+   * stays until the hub says the part is discarded, so the discard is sent again after a drop.
+   */
+  discard(dictationId, part, partStart) {
+    this.open.delete(`${dictationId}\u0000${part}`);
+    return this.serial(async () => {
+      const rows = (await this.meta()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && r.part === part);
+      await this.removeRows(rows.map((r) => r.key));
+      if (this.isDone(dictationId, part)) return;
+      const row = { owner: this.owner, dictationId, part, partStart, offset: 0, kind: "discard", atMs: this.now(), bytes: 64 };
+      row.key = rowKey(row.owner, dictationId, part, 0, "discard");
+      await this.putRow(row);
+    });
+  }
 
-  /** The hub finished these parts (phrase, notHeard, discarded, missing): their rows go. */
+  /**
+   * The hub finished these parts (phrase, notHeard, discarded, missing): their rows go, and so
+   * does any sound of theirs still waiting in memory. The hub's word is remembered, so a row of
+   * such a part that turns up later (`heal`) goes too, and none is written again.
+   */
   finished(dictationId, parts) {
     const wanted = new Set(parts);
+    let done = this.done.get(dictationId);
+    if (!done) this.done.set(dictationId, (done = new Set()));
+    for (const part of wanted) {
+      done.add(part);
+      this.open.delete(`${dictationId}\u0000${part}`);
+    }
     return this.serial(async () => {
       const rows = (await this.meta()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && wanted.has(r.part));
       await this.removeRows(rows.map((r) => r.key));
@@ -200,27 +250,46 @@ export class Journal {
   }
 
   /**
+   * A resync's check (after a reconnect, a re-home, a start): the rows of this dictation, read
+   * again from the store, whose part the hub said is finished, go. Rows of a part the hub has
+   * not finished stay, however old. Resolves with how many went.
+   */
+  heal(dictationId) {
+    return this.serial(async () => {
+      const done = this.done.get(dictationId);
+      if (!done || done.size === 0) return 0;
+      const rows = (await this.meta(true)).filter((r) => r.owner === this.owner && r.dictationId === dictationId && done.has(r.part));
+      await this.removeRows(rows.map((r) => r.key));
+      return rows.length;
+    });
+  }
+
+  /**
    * What to send again from `part`, `offset` on: in order, `{ kind: "sound", part, partStart,
-   * offset, pcm }` and `{ kind: "cut", part, partStart, length, voiced }`.
+   * offset, pcm }`, `{ kind: "cut", part, partStart, length, voiced }` and `{ kind: "discard",
+   * part, partStart }`. Parts the hub finished are left out.
    */
   async from(dictationId, part, offset) {
-    await this.queue;
-    const rows = (await this.meta(true))
-      .filter((r) => r.owner === this.owner && r.dictationId === dictationId && (r.part > part || (r.part === part && (r.kind === "cut" || r.offset >= offset))))
+    const rows = (await this.locked(() => this.meta(true)))
+      .filter((r) => r.owner === this.owner && r.dictationId === dictationId && !this.isDone(dictationId, r.part) && (r.part > part || (r.part === part && (r.kind !== "sound" || r.offset >= offset))))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const out = [];
     for (const row of rows) {
       if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced, mark: row.mark ?? {} });
-      else out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: await this.unseal(await this.store.get(row.key)) });
+      else if (row.kind === "discard") out.push({ kind: "discard", part: row.part, partStart: row.partStart });
+      else {
+        // Released meanwhile (the hub finished its part): nothing to send again.
+        const stored = await this.store.get(row.key);
+        if (stored) out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: await this.unseal(stored) });
+      }
     }
     return out;
   }
 
   /** Dictations with kept rows, for an owner (default this one). */
   async kept(owner = this.owner) {
-    await this.queue;
     const by = new Map();
-    for (const row of await this.meta(true)) {
+    for (const row of await this.locked(() => this.meta(true))) {
       if (row.owner !== owner) continue;
       const k = by.get(row.dictationId) ?? { dictationId: row.dictationId, parts: new Set(), bytes: 0, oldestAtMs: row.atMs };
       k.parts.add(row.part);
@@ -272,13 +341,22 @@ export class Journal {
   /**
    * A dictation ended (`gone`) before the hub had all its sound: its rows move to the dictation the
    * host made in its place, sealed again (the seal binds the dictation), with the same parts.
+   * `floor`: `{ part, start }` of sound not kept yet (the open part, held sound), which moves by
+   * the same shift, so the first part and sample of all of it become 0. Rows of a part the hub
+   * finished do not move: they go.
    */
-  rehome(fromId, toId) {
+  rehome(fromId, toId, floor = null) {
     return this.serial(async () => {
-      const rows = (await this.meta(true)).filter((r) => r.owner === this.owner && r.dictationId === fromId);
+      const all = (await this.meta(true)).filter((r) => r.owner === this.owner && r.dictationId === fromId);
+      const finished = all.filter((r) => this.isDone(fromId, r.part));
+      const rows = all.filter((r) => !this.isDone(fromId, r.part));
       // The new dictation starts at part 0 and sample 0: the kept parts are numbered from there.
-      const firstPart = Math.min(...rows.map((r) => r.part));
-      const firstStart = Math.min(...rows.map((r) => r.partStart));
+      const parts = rows.map((r) => r.part);
+      const starts = rows.map((r) => r.partStart);
+      if (Number.isSafeInteger(floor?.part)) parts.push(floor.part);
+      if (Number.isSafeInteger(floor?.start)) starts.push(floor.start);
+      const firstPart = parts.length === 0 ? 0 : Math.min(...parts);
+      const firstStart = starts.length === 0 ? 0 : Math.min(...starts);
       for (const meta of rows) {
         const stored = await this.store.get(meta.key);
         const moved = { ...meta, dictationId: toId, part: meta.part - firstPart, partStart: meta.partStart - firstStart };
@@ -286,8 +364,10 @@ export class Journal {
         if (meta.kind === "sound") await this.putRow(await this.seal(moved, await this.unseal(stored)));
         else await this.putRow({ ...stored, dictationId: toId, part: moved.part, partStart: moved.partStart, key: moved.key });
       }
-      await this.removeRows(rows.map((r) => r.key));
-      return rows.length === 0 ? { rows: 0, partShift: 0, startShift: 0 } : { rows: rows.length, partShift: firstPart, startShift: firstStart };
+      await this.removeRows([...rows, ...finished].map((r) => r.key));
+      // The old dictation's emptied entries in memory go too (its waiting sound was written first).
+      for (const [id, open] of this.open) if (open.dictationId === fromId && open.length === 0) this.open.delete(id);
+      return { rows: rows.length, partShift: firstPart, startShift: firstStart };
     });
   }
 
