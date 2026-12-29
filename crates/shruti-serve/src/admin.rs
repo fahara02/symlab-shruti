@@ -30,6 +30,8 @@ pub struct AdminPlan {
     pub allowed_from: Vec<IpAddr>,
     /// The token every request carries.
     pub token: String,
+    /// The host's HTTP hooks, for grants (set when the server starts).
+    pub hooks: Option<Arc<HttpHooks>>,
 }
 
 impl std::fmt::Debug for AdminPlan {
@@ -60,10 +62,10 @@ const WAIT_MS_MAX: u64 = 60_000;
 const PULL_MAX: usize = 1_000;
 
 /// The admin routes on their state.
-pub fn router(served: Arc<Served>, hooks: Option<Arc<HttpHooks>>, plan: AdminPlan) -> Router {
+pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
     let state = Arc::new(AdminState {
         served,
-        hooks,
+        hooks: plan.hooks.clone(),
         plan,
         labels: Mutex::new(BTreeMap::new()),
         lost: Mutex::new(Vec::new()),

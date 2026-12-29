@@ -88,7 +88,9 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let worlds = plan.start_recognisers(Arc::clone(&metrics));
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
-    let hooks = access.hooks().cloned();
+    if let Some(admin) = plan.admin.as_mut() {
+        admin.hooks = access.hooks().cloned();
+    }
     let local_only = access.is_local();
     let clock: SharedClock = Arc::new(WallClock::new());
     let settings = std::mem::take(&mut plan.hub);
@@ -116,17 +118,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
         },
     });
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
-    let mut addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
-    if let Some(admin) = plan.admin.clone() {
-        let listening = bind_admin(admin, &served, hooks, &plan).await?;
-        addresses.push(
-            listening
-                .listener
-                .local_addr()
-                .unwrap_or(plan_admin_address(&plan)),
-        );
-        tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
-    }
+    let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
     Ok(Started {
         addresses,
         stop,
@@ -149,6 +141,12 @@ async fn listen_all(
     }
     if let Some(address) = plan.metrics_address {
         let listening = bind_metrics(address, served, plan.listen, plan.connection).await?;
+        addresses.push(listening.listener.local_addr().unwrap_or(address));
+        tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
+    }
+    if let Some(admin) = plan.admin.clone() {
+        let address = admin.listen;
+        let listening = bind_admin(admin, served, plan).await?;
         addresses.push(listening.listener.local_addr().unwrap_or(address));
         tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
     }
@@ -237,18 +235,10 @@ async fn bind_metrics(
     })
 }
 
-/// The admin listener's address as planned (for the address list when it cannot say).
-fn plan_admin_address(plan: &Plan) -> SocketAddr {
-    plan.admin
-        .as_ref()
-        .map_or(SocketAddr::from(([127, 0, 0, 1], 0)), |admin| admin.listen)
-}
-
 /// Binds the host's admin listener (`[admin]`).
 async fn bind_admin(
     admin: crate::admin::AdminPlan,
     served: &Arc<Served>,
-    hooks: Option<Arc<crate::hooks::HttpHooks>>,
     plan: &Plan,
 ) -> Result<Listening, StartError> {
     let address = admin.listen;
@@ -258,7 +248,7 @@ async fn bind_admin(
     Ok(Listening {
         listener,
         tls: None,
-        router: crate::admin::router(Arc::clone(served), hooks, admin),
+        router: crate::admin::router(Arc::clone(served), admin),
         settings: plan.listen,
         limits: plan.connection,
     })

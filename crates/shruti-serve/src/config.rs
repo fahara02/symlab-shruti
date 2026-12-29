@@ -624,6 +624,7 @@ fn admin_plan(
         listen: listen.ok()?,
         allowed_from,
         token: token?,
+        hooks: None,
     })
 }
 
