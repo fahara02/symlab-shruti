@@ -159,7 +159,10 @@ fn the_vectors_file_matches() {
                 ": [{}], \"cuts\": [{}] }}{comma}\n",
             ),
             stretches.join(", "),
-            cuts.join(", ")
+            cuts.join(", "),
+            name = name,
+            seed = seed,
+            comma = comma,
         ));
     }
     text.push_str("  ]\n}\n");
