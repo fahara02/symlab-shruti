@@ -86,6 +86,7 @@ fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
     list.extend(step_families(&counts));
     list.extend(other_families(&counts));
     list.extend(recogniser_families(&counts));
+    list.push(sound_sent_family(&counts));
     list.extend(placement_families(&counts));
     list.extend(latency_families(&counts));
     list
@@ -208,23 +209,7 @@ fn recogniser_families(counts: &Counts) -> Vec<Family> {
                 *value,
             )
         });
-    let sent = counts.spend_books.iter().flat_map(|(router, book)| {
-        book.sent_ms().into_iter().map(move |(member, ms)| {
-            let labels = format!(
-                "router=\"{}\",member=\"{}\"",
-                escape(router),
-                escape(&member)
-            );
-            (series_name("shruti_sound_sent_ms_total", &labels), ms)
-        })
-    });
     vec![
-        Family {
-            name: "shruti_sound_sent_ms_total",
-            help: "Milliseconds of sound sent to each member of a Setu router, hedges included.",
-            kind: "counter",
-            samples: sent.collect(),
-        },
         Family {
             name: "shruti_hearings_total",
             help: "Hearings by recogniser and outcome (answered or the failure).",
@@ -371,4 +356,24 @@ fn escape(value: &str) -> String {
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('\n', "\\n")
+}
+
+/// Sound sent to each member of each Setu router, from their spend books.
+fn sound_sent_family(counts: &Counts) -> Family {
+    let sent = counts.spend_books.iter().flat_map(|(router, book)| {
+        book.sent_ms().into_iter().map(move |(member, ms)| {
+            let labels = format!(
+                "router=\"{}\",member=\"{}\"",
+                escape(router),
+                escape(&member)
+            );
+            (series_name("shruti_sound_sent_ms_total", &labels), ms)
+        })
+    });
+    Family {
+        name: "shruti_sound_sent_ms_total",
+        help: "Milliseconds of sound sent to each member of a Setu router, hedges included.",
+        kind: "counter",
+        samples: sent.collect(),
+    }
 }

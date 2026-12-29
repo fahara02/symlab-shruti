@@ -132,6 +132,19 @@ pub fn plan(
             .unwrap_or(KEYTERMS_DEFAULT);
         members.push((name.clone(), keyterms, plan.clone()));
     }
+    let limits = limits_of(section, &members)?;
+    Ok(SetuPlan {
+        members,
+        settings,
+        limits,
+    })
+}
+
+/// The spend limits of a section; every metered name must be a member.
+fn limits_of(
+    section: &SetuSection,
+    members: &[(String, usize, MakerPlan)],
+) -> Result<SpendLimits, String> {
     let mut limits = SpendLimits::default();
     for (name, seconds) in &section.daily_seconds {
         if !members.iter().any(|(known, _, _)| known == name) {
@@ -142,11 +155,7 @@ pub fn plan(
     if let Some(seconds) = section.tenant_daily_seconds {
         limits = limits.per_tenant(seconds);
     }
-    Ok(SetuPlan {
-        members,
-        settings,
-        limits,
-    })
+    Ok(limits)
 }
 
 /// A router for one dictation over its members' recognisers, spending for `tenant`.
