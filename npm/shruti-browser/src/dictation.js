@@ -91,13 +91,17 @@ export class Dictation {
   /** Connects with this hello as this role. */
   connectAs(opening, role) {
     const { env } = this;
+    // Only the newest connection speaks for this dictation: a message from one it replaced (a
+    // late event of the dictation before a re-home, say) is ignored, never applied to the new.
+    this.linkGen = (this.linkGen ?? 0) + 1;
+    const gen = this.linkGen;
     return env.connect({
       url: env.url,
       transport: env.transport,
       hello: { ...opening, role },
       token: () => env.token(this.id ?? undefined),
-      onMessage: (message) => this.fromHub(message),
-      onState: (state) => this.linkState(state),
+      onMessage: (message) => gen === this.linkGen && this.fromHub(message),
+      onState: (state) => gen === this.linkGen && this.linkState(state),
     });
   }
 
@@ -211,6 +215,9 @@ export class Dictation {
     if (this.capture) {
       this.capture.part = Math.max(0, this.capture.part - moved.partShift);
       this.capture.cutter.partStart = Math.max(0, this.capture.cutter.partStart - moved.startShift);
+      // The look-back queue and the open part's start are on the same clock: they move too.
+      this.capture.partStart = Math.max(0, this.capture.partStart - moved.startShift);
+      this.capture.queue = this.capture.queue.map((item) => ({ ...item, start: Math.max(0, item.start - moved.startShift) }));
     }
     this.id = newId;
     this.env.renamed?.(oldId, newId, this);
@@ -417,7 +424,8 @@ export class Dictation {
     // stopped taking its sound; only then, or after a backstop, is the port closed.
     capture.close = consume((event) => {
       if (this.capture === capture) this.fromCapture(event);
-      else if (event.type === "end" || event.type === "error") capture.closeNow?.();
+      // Closed on the next turn, after Ison's reader has answered "drained" for this end.
+      else if (event.type === "end" || event.type === "error") setTimeout(() => capture.closeNow?.(), 0);
     });
     this.changed();
   }
@@ -553,6 +561,7 @@ export class Dictation {
       // A scrap too short to hold words: dropped, so no recogniser is asked about it.
       const part = capture.part;
       this.enqueue((s) => s.send({ kind: "discard", part }));
+      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
       this.env.journal?.finished(this.id, [part]).catch(() => {});
       capture.part += 1;
     } else if (last) {

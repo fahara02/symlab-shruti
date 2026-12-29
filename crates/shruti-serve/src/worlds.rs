@@ -317,16 +317,28 @@ struct Metered {
     vocabulary: Option<(Arc<crate::hooks::HttpHooks>, DictationId)>,
 }
 
-/// The mean sample size under which a clip is near-silent (the cutter's least voice level).
-const QUIET_LEVEL: u64 = 300;
+/// A 20 ms frame at 16 kHz.
+const FRAME_SAMPLES: usize = 320;
+/// The mean sample size from which a frame counts as speech-like (quiet speech with the
+/// browser's gain off is still well above it in its voiced frames).
+const FRAME_VOICE_LEVEL: u64 = 200;
 
-/// Whether a clip is near-silent: the mean of its samples' sizes under [`QUIET_LEVEL`].
+/// Whether a clip is near-silent: fewer than one frame in twenty speech-like. Judged by frames,
+/// not by the clip's mean, so quiet real speech is not taken for silence.
 fn quiet(sound: &[i16]) -> bool {
-    let sum = sound.iter().fold(0_u64, |sum, sample| {
-        sum.saturating_add(u64::from(sample.unsigned_abs()))
-    });
-    let count = u64::try_from(sound.len()).unwrap_or(u64::MAX).max(1);
-    sum.checked_div(count).unwrap_or(0) < QUIET_LEVEL
+    let mut frames = 0_usize;
+    let mut voiced = 0_usize;
+    for frame in sound.chunks(FRAME_SAMPLES) {
+        frames = frames.saturating_add(1);
+        let sum = frame.iter().fold(0_u64, |sum, sample| {
+            sum.saturating_add(u64::from(sample.unsigned_abs()))
+        });
+        let count = u64::try_from(frame.len()).unwrap_or(u64::MAX).max(1);
+        if sum.checked_div(count).unwrap_or(0) >= FRAME_VOICE_LEVEL {
+            voiced = voiced.saturating_add(1);
+        }
+    }
+    voiced.saturating_mul(20) < frames
 }
 
 impl Metered {

@@ -25,6 +25,11 @@ function fakeHub() {
       async send(command) {
         if (!session.up) throw new Error("disconnected");
         record.commands.push(command);
+        // As the hub: a voiced part, once cut, is heard and its phrase comes as an event.
+        if (command.kind === "cut" && command.voiced !== false && hub.hears) {
+          const phrase = { part: command.part, start: command.partStart, length: command.length, text: "heard" };
+          setTimeout(() => options.onMessage({ kind: "event", event: { seq: 0, kind: "phrase", phrase } }), 1);
+        }
         return { kind: "taken" };
       },
       async sound({ part, offset, pcm }) {
@@ -135,6 +140,7 @@ test("one speaker per dictation: a second tab is refused, then takes over cleanl
   assert.equal(stateOf("a", "v1").kind, "replaced");
   assert.equal(stateOf("b", "v1").kind, "speaking");
   portA.onEvent?.({ type: "end", samples: 0 });
+  await tick();
   assert.ok(portA.closed, "the old capture is told to stop");
   assert.ok(tabs.a.some((m) => m.t === "stopCapture" && m.why === "replaced"));
 });
@@ -226,6 +232,7 @@ test("a revoke ends every tab with the host's reason and drops the device's rows
   await until(() => dropped.length > 0);
   assert.deepEqual(dropped.map((d) => [d.dictationId, d.reason]), [["v1", "revoked"]]);
   port.onEvent?.({ type: "end", samples: 0 });
+  await tick();
   assert.ok(port.closed);
 });
 
@@ -241,6 +248,7 @@ test("a speaker whose sound stops (a frozen page that keeps its lock) is treated
   await until(() => stateOf("b", "v1")?.kind === "speakerGone");
   assert.equal(stateOf("b", "v1").kind, "speakerGone");
   port.onEvent?.({ type: "end", samples: 0 });
+  await tick();
   assert.ok(port.closed, "its capture is stopped");
   await call("b", { t: "speak", dictationId: "v1", port: {} });
   assert.equal(stateOf("b", "v1").kind, "speaking");
@@ -307,6 +315,7 @@ test("a speaker lock taken by another worker stops this capture as replaced", as
   await until(() => stateOf("a", "v1")?.kind === "replaced");
   assert.equal(stateOf("a", "v1").kind, "replaced");
   port.onEvent?.({ type: "end", samples: 0 });
+  await tick();
   assert.ok(port.closed);
 });
 
@@ -392,6 +401,7 @@ test("speaking again from the same tab replaces the capture; a scrap of a tail i
   const second = {};
   await call("a", { t: "speak", dictationId: "v1", port: second });
   first.onEvent?.({ type: "end", samples: 0 });
+  await tick();
   assert.ok(first.closed, "the old capture is stopped");
   assert.equal(stateOf("a", "v1").kind, "speaking");
   await until(() => hub.dictations.get("v1").commands.some((c) => c.kind === "discard"));
@@ -444,4 +454,35 @@ test("with a look-back, a hard cut moves back to a quiet moment and every part s
   assert.ok(cuts[0].length < 128_000, `the hard cut moved back (${cuts[0].length})`);
   assert.equal(cuts[1].partStart, cuts[0].length, "the next part begins where it was cut");
   for (const cut of cuts) assert.equal(hub.covered("v1", cut.part), cut.length, `part ${cut.part} whole`);
+});
+
+test("a re-home while speaking with a look-back loses nothing and leaves no row", async () => {
+  const { call, hub, coordinator, tabs } = await setup({ cutting: { ...POLICY, lookBackMs: 300 } });
+  hub.hears = true;
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 9_000); // part 0 cut at the hard limit, part 1 open
+  await coordinator.env.journal.queue;
+  const d = coordinator.dictations.get("v1");
+  const seen = tabs.a.length;
+  d.fromHub({ kind: "refusal", refusal: { kind: "gone" } });
+  // Speech goes on while the re-home runs.
+  speakFor(port, 500);
+  await until(() => tabs.a.slice(seen).some((m) => m.t === "goneWanted"));
+  const ask = tabs.a.slice(seen).find((m) => m.t === "goneWanted");
+  await coordinator.fromTab("a", { t: "gone", ask: ask.ask, dictationId: "v2" });
+  speakFor(port, 700);
+  await until(() => coordinator.dictations.has("v2") && !d.resyncing);
+  speakFor(port, 800);
+  await call("a", { t: "stopSpeaking", dictationId: "v2" });
+  await until(() => hub.dictations.get("v2")?.commands.filter((c) => c.kind === "cut").length >= 2, 5_000);
+  const cuts = hub.dictations.get("v2").commands.filter((c) => c.kind === "cut");
+  // Parts heard in the old dictation before the re-home stay there; the rest moved to the new.
+  const heardBefore = hub.dictations.get("v1").commands.filter((c) => c.kind === "cut" && c.voiced !== false);
+  const total = [...heardBefore, ...cuts].reduce((sum, c) => sum + c.length, 0);
+  assert.equal(total, 11_000 * 16, "every sample of 11 s, before, during and after the re-home");
+  for (const cut of cuts) assert.equal(hub.covered("v2", cut.part), cut.length, `part ${cut.part} whole`);
+  await until(async () => (await coordinator.env.journal.kept()).length === 0);
+  assert.deepEqual(await coordinator.env.journal.kept(), [], "no orphan rows once heard");
 });

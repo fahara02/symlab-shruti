@@ -142,21 +142,8 @@ export class Journal {
   }
 
   flush(id) {
-    const open = this.open.get(id);
-    if (!open || open.length === 0) return Promise.resolve();
-    this.open.set(id, { ...open, offset: open.offset + open.length, chunks: [], length: 0 });
-    const pcm = new Int16Array(open.length);
-    let at = 0;
-    for (const chunk of open.chunks) {
-      pcm.set(chunk, at);
-      at += chunk.length;
-    }
-    return this.serial(async () => {
-      const row = { owner: this.owner, dictationId: open.dictationId, part: open.part, partStart: open.partStart, offset: open.offset, kind: "sound", atMs: this.now() };
-      row.key = rowKey(row.owner, row.dictationId, row.part, row.offset, row.kind);
-      await this.make_room(pcm.byteLength + 28, open.dictationId);
-      await this.putRow(await this.seal(row, pcm));
-    });
+    const write = this.take(id);
+    return write ? this.serial(write) : Promise.resolve();
   }
 
   /** Writes every waiting chunk of a dictation now (before a replay). */
@@ -166,17 +153,42 @@ export class Journal {
     await this.queue;
   }
 
-  /** The part is complete: its last sound and its cut are written. Resolves once both are kept. */
-  async cut(dictationId, part, partStart, length, voiced, mark = {}) {
+  /** Takes a part's waiting sound out of memory; the write that keeps it, or none. */
+  take(id) {
+    const open = this.open.get(id);
+    if (!open || open.length === 0) return null;
+    this.open.set(id, { ...open, offset: open.offset + open.length, chunks: [], length: 0 });
+    const pcm = new Int16Array(open.length);
+    let at = 0;
+    for (const chunk of open.chunks) {
+      pcm.set(chunk, at);
+      at += chunk.length;
+    }
+    return async () => {
+      const row = { owner: this.owner, dictationId: open.dictationId, part: open.part, partStart: open.partStart, offset: open.offset, kind: "sound", atMs: this.now() };
+      row.key = rowKey(row.owner, row.dictationId, row.part, row.offset, row.kind);
+      await this.make_room(pcm.byteLength + 28, open.dictationId);
+      await this.putRow(await this.seal(row, pcm));
+    };
+  }
+
+  /**
+   * The part is complete: its last sound and its cut are written in ONE step of the journal, so
+   * nothing (the hub saying the part is finished, say) can come between them and leave the cut
+   * behind. Resolves once both are kept.
+   */
+  cut(dictationId, part, partStart, length, voiced, mark = {}) {
     const id = `${dictationId}\u0000${part}`;
-    await this.flush(id);
+    const sound = this.take(id);
     this.open.delete(id);
     return this.serial(async () => {
+      if (sound) await sound();
       const row = { owner: this.owner, dictationId, part, partStart, offset: length, kind: "cut", voiced, mark, atMs: this.now(), bytes: 64 };
       row.key = rowKey(row.owner, dictationId, part, length, "cut");
       await this.putRow(row);
     });
   }
+
 
   /** The hub finished these parts (phrase, notHeard, discarded, missing): their rows go. */
   finished(dictationId, parts) {
