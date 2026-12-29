@@ -1,0 +1,234 @@
+// Types of @fhr-den/symlab-shruti-browser: one Shruti session per dictation for every tab of a
+// browser profile, with the microphone owned by exactly one tab, sound kept on the device until
+// the hub has it, and the cut made by a fixed policy (or by the hub). DRAFT for review.
+//
+// The page never touches sound: the speaking tab hands Ison's `sink` port to the shared worker,
+// which cuts, keeps and sends. Messages to and from the hub are those of
+// @fhr-den/symlab-shruti-client (docs/protocol.md).
+
+import type { Command, Hello, Role, ServerMessage, Transport } from "@fhr-den/symlab-shruti-client";
+
+export type { Command, Role, ServerMessage, Transport };
+
+/** A token and how long it lives. The package asks again at half its life. */
+export interface IssuedToken {
+  token: string;
+  /** Milliseconds from now until the token stops working. */
+  expiresInMs: number;
+}
+
+/**
+ * Where sound is cut into parts. "engine": the hub cuts with its own speech detector (a profile
+ * with `cut = "engine"`) and the worker only streams frames with their offsets. A policy: the
+ * worker cuts, with the same detector as the hub, so a part is cut the same either way.
+ */
+export type Cutting = "engine" | CutPolicy;
+
+/** A client-side cut policy. Every value in milliseconds; each has a bound, checked at start. */
+export interface CutPolicy {
+  /** No part ends before this, whatever the pauses (except at stop). */
+  minPartMs: number;
+  /** A pause this long ends a part once it is past `softMaxMs`. */
+  breathMs: number;
+  /** A pause this long ends a part once it is past `minPartMs`. */
+  longPauseMs: number;
+  /** Past this, the next breath ends the part. */
+  softMaxMs: number;
+  /** A part is cut here even mid-word; the profile's longest part bounds it. */
+  hardMaxMs: number;
+}
+
+/** How much sound the device may keep while the hub does not have it yet. */
+export interface JournalLimits {
+  /** The signed-in person the rows belong to. Another owner can never read, send or purge them. */
+  owner: string;
+  /** The key the rows are sealed under (AES-GCM), the host's to keep per person. */
+  key: () => Promise<CryptoKey>;
+  /** Bytes of kept sound over all dictations; past it, the oldest dictation's rows go first. */
+  bytesMax: number;
+  /** Rows older than this are dropped, with a report. */
+  ageMaxMs: number;
+  /** The IndexedDB database name; one per app. */
+  name?: string;
+}
+
+export interface BrowserOptions {
+  /** The hub. */
+  url: string;
+  transport?: Transport;
+  /**
+   * A token for one dictation (or, with no id, for `open`). Called at attach, at half each token's
+   * life, and after a refusal that a new token may pass. Tokens may be scoped to a tenant: one
+   * person in two practices gets two.
+   */
+  getToken?: (dictationId?: string) => Promise<IssuedToken>;
+  /** Where the app serves the package's worker file (default: beside the package). */
+  workerUrl?: string | URL;
+  /** `false`: keep nothing on the device (a profile with `keepsSound` refuses this). */
+  journal?: JournalLimits | false;
+  cutting: Cutting;
+  /** Rows dropped from the device journal: never silent. */
+  onDropped?: (dropped: Dropped) => void;
+  /** No sound shed while Ison's buffers climb: past this many out, live previews stop first. */
+  shedPreviewsAtBuffers?: number;
+}
+
+/** Why the device journal dropped a dictation's kept sound. */
+export interface Dropped {
+  dictationId: string;
+  reason: "gone" | "refused" | "revoked" | "age" | "room" | "purged" | "ownerPurged";
+  parts: number;
+  bytes: number;
+}
+
+/** A dictation with sound on this device the hub has not acknowledged. */
+export interface KeptDictation {
+  dictationId: string;
+  parts: number;
+  bytes: number;
+  oldestAtMs: number;
+}
+
+/**
+ * What this tab is in a dictation. A tab that cannot speak always says why; none is ever left
+ * silently doing nothing.
+ */
+export type TabState =
+  | { kind: "connecting"; attempt: number }
+  /** `heardAtMs`: the last voiced frame (performance.now() of the worker), for "we can hear you". */
+  | { kind: "speaking"; part: number; offset: number; heardAtMs: number | null }
+  /** Paused by any of the person's tabs; the microphone is stopped at this sample. */
+  | { kind: "paused"; part: number; offset: number }
+  | { kind: "editing" }
+  | { kind: "viewing" }
+  /** Another tab or window holds this dictation's speaker. */
+  | { kind: "speakerElsewhere" }
+  /** The device's one microphone is with another dictation (in this tab or another). */
+  | { kind: "micElsewhere"; dictationId: string }
+  /** The microphone cannot be used here, as the app reported (`handle.micFailed`); every tab shows it. */
+  | { kind: "micFailed"; code: string }
+  /** The speaking tab closed or crashed: the dictation paused at this sample; any tab may take over. */
+  | { kind: "speakerGone"; part: number; offset: number }
+  /** This tab spoke, and another took over ("Use it here" there). */
+  | { kind: "replaced" }
+  /** Offline: sound is kept on the device and sent when the hub is back. */
+  | { kind: "offline"; keptParts: number }
+  /** The session ended for good. `revoked` and `gone` also drop the device's rows. */
+  | {
+      kind: "ended";
+      reason: "left" | "revoked" | "gone" | "refused" | "journalFailed" | "soundStopped";
+      /** The host's own reason for a revoke (for example consent withdrawn), or the refusal. */
+      detail?: string;
+      /** For `soundStopped` (capture could not go on without dropping sound): where the sound ends. */
+      part?: number;
+      offset?: number;
+    };
+
+/** One dictation as this tab sees it. */
+export interface DictationHandle {
+  readonly dictationId: string;
+  readonly role: Role;
+  state(): TabState;
+  onState(listener: (state: TabState) => void): () => void;
+  /** Every hub message for the dictation: events, snapshots, live words, readiness, notes. */
+  onMessage(listener: (message: ServerMessage) => void): () => void;
+  /**
+   * Start speaking here with Ison's sink port (`startCapture({ sink })`). Resolves once this tab
+   * holds the microphone lock; when another tab holds it, rejects with `speakerElsewhere` and
+   * changes nothing (call `takeOver` for "Use it here").
+   */
+  speak(sink: MessagePort): Promise<void>;
+  /**
+   * "Use it here": the speaker moves to this tab, and the device's microphone to this dictation.
+   * The old speaker is closed as `replaced`; a dictation that held the microphone pauses at its
+   * exact sample.
+   */
+  takeOver(sink: MessagePort): Promise<void>;
+  /** Resolves once the open part is cut AND kept in the device journal; `synced` is separate. */
+  stopSpeaking(): Promise<void>;
+  /**
+   * Pause or go on from any tab of the person: the speaking tab's capture stops at once (the
+   * worker stops taking frames and tells it), then the hub is told. An editor may do it when the
+   * profile allows (`editorMayPause`).
+   */
+  pause(): Promise<void>;
+  unpause(): Promise<void>;
+  /** The level (0 to 1) and voice of the sound, about ten times a second, while speaking. */
+  onLevel(listener: (level: number, voiced: boolean) => void): () => void;
+  /** The app could not get the microphone here: every tab of the dictation shows it. */
+  micFailed(code: string): void;
+  /**
+   * A recording sent like live sound: cut, kept and sent the same way, resumed after a reload.
+   * Decode it on the page first (`decodeToPcm16`, since workers cannot decode m4a or mp4); the
+   * samples are handed to the worker without a copy. Needs the speaker.
+   */
+  feed(pcm: Int16Array, options?: { language?: string }): Promise<void>;
+  /** A person's command (language, focus, undo, answer, edited); resolves with the answer. */
+  send(command: Command): Promise<ServerMessage>;
+  /** Resolves when every command and part sent so far is acknowledged (the hub's sync). */
+  synced(): Promise<void>;
+  /** This tab leaves; the dictation goes on for the other tabs. */
+  leave(): Promise<void>;
+}
+
+/** This tab's door to the shared worker. */
+export interface ShrutiBrowser {
+  /** A new dictation from a profile; this tab asks for `role`. */
+  open(profile: string, role: Role, options?: { onBehalfOf?: string }): Promise<DictationHandle>;
+  /** A dictation already there, by its id (shared by the app between its own tabs). */
+  attach(dictationId: string, role: Role, options?: { onBehalfOf?: string }): Promise<DictationHandle>;
+  /** Dictations with sound kept on this device, for this owner (default: the signed-in one). */
+  kept(options?: { owner?: string }): Promise<KeptDictation[]>;
+  /** Drop one dictation's kept sound now (consent withdrawn by the app's own decision). */
+  purge(dictationId: string): Promise<Dropped>;
+  /** Drop every row of an owner (sign-out). */
+  purgeOwner(owner: string): Promise<Dropped[]>;
+  /** The dictations the worker holds, with each one's state for this tab ("Listening" chips). */
+  dictations(): Promise<Array<{ dictationId: string; role: Role; state: TabState }>>;
+  onDictations(listener: (list: Array<{ dictationId: string; role: Role; state: TabState }>) => void): () => void;
+  /** Counters, never content: for support panels and logs. */
+  stats(): Promise<BrowserStats>;
+  close(): Promise<void>;
+}
+
+/** Counters without sound or text. */
+export interface BrowserStats {
+  partsSent: number;
+  partsKept: number;
+  partsResent: number;
+  partsDropped: number;
+  bytesKept: number;
+  lastAckAtMs: number | null;
+  reconnects: number;
+  previewsShed: number;
+}
+
+/** What the browser lets this page do with a microphone, before anyone speaks. */
+export declare function micReadiness(): Promise<"granted" | "prompt" | "denied" | "unavailable">;
+
+/** Decodes a recording (m4a, mp4, ogg, wav …) to mono 16 kHz samples, on the page. */
+export declare function decodeToPcm16(file: Blob): Promise<Int16Array>;
+
+/** Why a call was refused. */
+export type BrowserErrorCode =
+  | "INVALID_OPTIONS"
+  | "NO_WORKER" // neither SharedWorker nor Worker with Web Locks
+  | "NO_LOCKS" // Web Locks missing: one speaker per profile cannot be promised
+  | "speakerElsewhere"
+  | "micElsewhere"
+  | "wrongOwner"
+  | "notSpeaker"
+  | "ended"
+  | "journalFailed";
+
+export declare class ShrutiBrowserError extends Error {
+  readonly code: BrowserErrorCode;
+}
+
+export declare function openShrutiBrowser(options: BrowserOptions): Promise<ShrutiBrowser>;
+
+/** The same detector and cut policy the worker and the hub use, for tests and tools. */
+export declare function checkCutPolicy(policy: CutPolicy): string[];
+
+/** Unused import guard for type-only re-exports. */
+export type _Hello = Hello;

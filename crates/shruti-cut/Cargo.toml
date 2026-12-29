@@ -1,0 +1,16 @@
+[package]
+name = "shruti-cut"
+description = "Where to cut live sound into parts: a deterministic speech detector on 20 ms frames and a cut policy (shortest part, breath, long pause, soft and hard longest). The same rules run in a hub and, ported and checked against shared vectors, in a browser worker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[lints]
+workspace = true
