@@ -1,13 +1,15 @@
 //! The cutter's rules, and the vectors the JavaScript port is checked against.
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::type_complexity,
     clippy::cognitive_complexity,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    missing_docs,
+    unused_results
 )]
 
-use super::*;
+use shruti_cut::{Cut, CutPolicy, CutWhy, Cutter, DetectorSettings};
 
 const RATE: u32 = 16_000;
 
@@ -125,9 +127,12 @@ fn parts_follow_the_policy() {
 // covers: REQ-CUT-003
 #[test]
 fn the_vectors_file_matches() {
-    let mut text = String::from(
-        "{\n  \"rate\": 16000,\n  \"policy\": { \"minPartMs\": 4000, \"breathMs\": 650, \"longPauseMs\": 1000, \"softMaxMs\": 6500, \"hardMaxMs\": 8000 },\n  \"detector\": { \"ratioPercent\": 300, \"levelMin\": 300 },\n  \"cases\": [\n",
-    );
+    let mut text = String::from(concat!(
+        "{\n  \"rate\": 16000,\n  \"policy\": { \"minPartMs\": 4000, ",
+        "\"breathMs\": 650, \"longPauseMs\": 1000, \"softMaxMs\": 650",
+        "0, \"hardMaxMs\": 8000 },\n  \"detector\": { \"ratioPercent",
+        "\": 300, \"levelMin\": 300 },\n  \"cases\": [\n",
+    ));
     let all = cases();
     for (index, (name, stretches, seed)) in all.iter().enumerate() {
         let cuts = cuts_of(&sound(stretches, *seed), 320);
@@ -149,7 +154,10 @@ fn the_vectors_file_matches() {
             .collect();
         let comma = if index + 1 == all.len() { "" } else { "," };
         text.push_str(&format!(
-            "    {{ \"name\": \"{name}\", \"seed\": {seed}, \"stretches\": [{}], \"cuts\": [{}] }}{comma}\n",
+            concat!(
+                "    {{ \"name\": \"{name}\", \"seed\": {seed}, \"stretches\"",
+                ": [{}], \"cuts\": [{}] }}{comma}\n",
+            ),
             stretches.join(", "),
             cuts.join(", ")
         ));
