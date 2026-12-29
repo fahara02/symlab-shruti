@@ -40,6 +40,9 @@ is at the edges, and most of it only behind a cargo feature you turn on.
 | | build: `protoc-bin-vendored =3.3.0` | Apache-2.0 (protoc: BSD-3-Clause) | So a build needs no system `protoc`. | |
 | `shruti-place-ai` | `serde_json =1.0.157` | MIT OR Apache-2.0 | The question's schema and the model's answer. | |
 | | `ureq =3.6.0`, `rustls =0.23.49` | as above | Calling the model's API. | `anthropic` or `openai` |
+| `shruti-setu` | `tungstenite =0.29.0` (no TLS feature) | MIT OR Apache-2.0 | A blocking WebSocket client for streaming recognisers. | |
+| | `rustls =0.23.49` (ring), `rustls-platform-verifier =0.7.1` | Apache-2.0 OR ISC OR MIT (verifier: MIT OR Apache-2.0) | TLS under the socket, with the system's trusted roots. | |
+| | `serde_json =1.0.157`, `data-encoding =2.11.1` | MIT OR Apache-2.0 / MIT | Streaming services' JSON messages; sound as base64. | |
 | `shruti-bench` | `serde =1.0.230`, `toml =1.2.3`, `serde_json =1.0.157` | MIT OR Apache-2.0 | The manifest and the report. | |
 
 Crates these pull in are under the same family of licences (MIT, Apache-2.0, ISC, BSD, Unicode-3.0, Zlib); `ring`

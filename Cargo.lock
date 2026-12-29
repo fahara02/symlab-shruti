@@ -2307,10 +2307,13 @@ name = "shruti-setu"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "data-encoding",
  "rustls",
+ "rustls-platform-verifier",
  "serde_json",
  "shruti-core",
  "shruti-hear",
+ "tungstenite 0.29.0",
  "ureq 3.6.0",
 ]
 

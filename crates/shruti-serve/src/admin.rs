@@ -538,5 +538,6 @@ async fn live(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: S
 /// Whether the live pass is on.
 async fn live_state(State(state): State<Arc<AdminState>>, _admitted: Admitted) -> Response {
     let on = !state.served.metrics.live_stopped();
-    axum::Json(serde_json::json!({ "on": on })).into_response()
+    let body = serde_json::json!({ "on": on }).to_string();
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response()
 }
