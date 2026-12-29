@@ -2305,8 +2305,13 @@ dependencies = [
 name = "shruti-setu"
 version = "1.0.0"
 dependencies = [
+ "data-encoding",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde_json",
  "shruti-core",
  "shruti-hear",
+ "tungstenite 0.29.0",
 ]
 
 [[package]]
