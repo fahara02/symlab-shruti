@@ -141,7 +141,7 @@ impl Room {
         {
             let mut queue = outbox::lock(&outbox);
             let lease = (role == Role::Speaker).then(|| self.lease_for(&joining));
-            for message in self.catch_up(role, received, context.settings, lease) {
+            for message in self.catch_up((role, lease), received, context.settings) {
                 let _queued = queue.push(message);
             }
         }
@@ -331,10 +331,9 @@ impl Room {
     /// The first messages of a new session.
     fn catch_up(
         &self,
-        role: Role,
+        (role, lease): (Role, Option<String>),
         received: Seq,
         settings: &HubSettings,
-        lease: Option<String>,
     ) -> Vec<ServerMessage> {
         let dictation = self.driver.dictation();
         let latest = dictation.events().last().map_or(Seq(0), |event| event.seq);
