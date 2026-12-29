@@ -86,10 +86,10 @@ impl Kept {
             let _gone = self.by_order.remove(&order);
             mark
         });
-        if self.marks.len() >= MARKS_MAX {
-            if let Some((_order, oldest)) = self.by_order.pop_first() {
-                let _gone = self.marks.remove(&oldest);
-            }
+        if self.marks.len() >= MARKS_MAX
+            && let Some((_order, oldest)) = self.by_order.pop_first()
+        {
+            let _gone = self.marks.remove(&oldest);
         }
         let order = self.next;
         self.next = self.next.saturating_add(1);
@@ -316,6 +316,14 @@ mod tests {
             !object.contains_key("rehomedFrom"),
             "the engine never sees it"
         );
+        let mut none = json!({ "kind": "cut", "part": 1, "rehomedFrom": null });
+        let mark = take(none.as_object_mut().unwrap()).unwrap().unwrap();
+        assert_eq!(mark.rehomed_from, None);
+    }
+
+    // covers: REQ-SERVE-051
+    #[test]
+    fn a_bad_rehomed_from_is_refused_by_name() {
         let refused = [
             (json!("d-old"), "rehomedFrom"),
             (
@@ -349,9 +357,6 @@ mod tests {
             let object = bad.as_object_mut().unwrap();
             assert_eq!(take(object).err().map(|(at, _)| at), Some(path), "{from}");
         }
-        let mut none = json!({ "kind": "cut", "part": 1, "rehomedFrom": null });
-        let mark = take(none.as_object_mut().unwrap()).unwrap().unwrap();
-        assert_eq!(mark.rehomed_from, None);
     }
 
     // covers: REQ-SERVE-050
