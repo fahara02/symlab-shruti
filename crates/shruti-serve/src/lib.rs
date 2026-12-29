@@ -77,6 +77,7 @@ pub mod router;
 pub mod served;
 mod server_limits;
 mod sessions;
+pub mod setu;
 pub mod ticker;
 #[doc(hidden)]
 pub mod worlds;

@@ -1,0 +1,116 @@
+//! A `kind = "setu"` recogniser: Setu's router in front of other recognisers of the same file,
+//! named by language in the order they are asked.
+//!
+//! ```toml
+//! [recognisers.best]
+//! kind = "setu"
+//! order = { bn = ["scribe", "deepgram"], "*" = ["deepgram", "scribe"] }
+//! hedge_ms = 2500
+//! keyterms_max = { scribe = 100, deepgram = 100 }
+//! ```
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use shruti_hear::Recognise;
+use shruti_setu::{Named, Provider, Router, RouterSettings};
+
+use crate::worlds::{Maker, MakerPlan};
+
+/// Key terms a member takes when its limit is not given.
+const KEYTERMS_DEFAULT: usize = 100;
+
+/// One `[recognisers.<name>]` of kind `setu`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetuSection {
+    /// Member names by language code; `*` for any other language.
+    order: BTreeMap<String, Vec<String>>,
+    /// Ask the next member as well when the first has not answered after this long.
+    hedge_ms: Option<u64>,
+    /// Failures in a row that set a member aside.
+    open_after: Option<u32>,
+    /// How long a member stays aside.
+    cool_down_seconds: Option<u64>,
+    /// The most key terms each member takes.
+    #[serde(default)]
+    keyterms_max: BTreeMap<String, usize>,
+    /// Whether it reads live words.
+    #[serde(default)]
+    pub live: bool,
+}
+
+/// The router and its members, not started.
+#[derive(Clone, Debug)]
+pub struct SetuPlan {
+    /// The members, by name, with their key-term limits.
+    pub members: Vec<(String, usize, MakerPlan)>,
+    /// How the router chooses.
+    pub settings: RouterSettings,
+}
+
+/// The plan of a `setu` section, its members taken from `plans` (recognisers of other kinds).
+///
+/// # Errors
+///
+/// A member that is not a recogniser of the file, or is itself a router; no `*` order.
+pub fn plan(
+    section: &SetuSection,
+    plans: &BTreeMap<String, MakerPlan>,
+) -> Result<SetuPlan, String> {
+    let mut settings = RouterSettings::in_order(&[]);
+    settings.order.clear();
+    for (language, names) in &section.order {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        settings = settings.for_language(language, &names);
+    }
+    if !settings.order.contains_key("*") {
+        return Err("order: needs \"*\", the members for any other language".to_owned());
+    }
+    if let Some(ms) = section.hedge_ms {
+        settings = settings.hedging_after(ms);
+    }
+    let failures = section.open_after.unwrap_or(settings.open_after);
+    let cool_down = section
+        .cool_down_seconds
+        .map_or(settings.cool_down_ms, |seconds| {
+            seconds.saturating_mul(1_000)
+        });
+    settings = settings.opening_after(failures, cool_down);
+    let mut members: Vec<(String, usize, MakerPlan)> = Vec::new();
+    for name in settings.order.values().flatten() {
+        if members.iter().any(|(known, _, _)| known == name) {
+            continue;
+        }
+        let plan = plans
+            .get(name)
+            .ok_or_else(|| format!("order: {name:?} is not a recogniser"))?;
+        if matches!(plan, MakerPlan::Setu(..)) {
+            return Err(format!("order: {name:?} is a router itself"));
+        }
+        let keyterms = section
+            .keyterms_max
+            .get(name)
+            .copied()
+            .unwrap_or(KEYTERMS_DEFAULT);
+        members.push((name.clone(), keyterms, plan.clone()));
+    }
+    Ok(SetuPlan { members, settings })
+}
+
+/// A router for one dictation over its members' recognisers.
+pub fn make(
+    members: &[(String, usize, Maker)],
+    settings: &RouterSettings,
+    make: &dyn Fn(&Maker) -> Box<dyn Recognise + Send>,
+) -> Option<Box<dyn Recognise + Send>> {
+    let providers: Vec<Box<dyn Provider>> = members
+        .iter()
+        .map(|(name, keyterms, maker)| -> Box<dyn Provider> {
+            Box::new(Named::new(name, *keyterms, make(maker)))
+        })
+        .collect();
+    let clock = Box::new(shruti_hear::SystemClock::new());
+    let router = Router::new(providers, settings.clone(), clock).ok()?;
+    Some(Box::new(router))
+}

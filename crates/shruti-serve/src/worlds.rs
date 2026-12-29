@@ -41,6 +41,8 @@ pub enum MakerPlan {
     HttpJson(Box<HttpJsonSettings>, bool),
     /// These words, part after part, then the last again.
     Scripted(Vec<String>, bool),
+    /// Setu's router over other recognisers.
+    Setu(Box<crate::setu::SetuPlan>, bool),
 }
 
 impl MakerPlan {
@@ -63,7 +65,8 @@ impl MakerPlan {
             MakerPlan::Native(_, _, live)
             | MakerPlan::Http(_, live)
             | MakerPlan::HttpJson(_, live)
-            | MakerPlan::Scripted(_, live) => *live,
+            | MakerPlan::Scripted(_, live)
+            | MakerPlan::Setu(_, live) => *live,
         }
     }
 
@@ -82,6 +85,14 @@ impl MakerPlan {
             MakerPlan::Http(settings, _live) => Maker::Http(settings.clone()),
             MakerPlan::HttpJson(settings, _live) => Maker::HttpJson(settings.clone()),
             MakerPlan::Scripted(text, _live) => Maker::Scripted(text.clone()),
+            MakerPlan::Setu(plan, _live) => {
+                let members = plan
+                    .members
+                    .iter()
+                    .map(|(name, keyterms, member)| (name.clone(), *keyterms, member.start()))
+                    .collect();
+                Maker::Setu(members, plan.settings.clone())
+            }
         }
     }
 }
@@ -96,9 +107,24 @@ pub enum Maker {
     HttpJson(Box<HttpJsonSettings>),
     /// Fixed words, part after part.
     Scripted(Vec<String>),
+    /// Setu's router: its members, started, and how it chooses.
+    Setu(Vec<(String, usize, Maker)>, shruti_setu::RouterSettings),
 }
 
 impl Maker {
+    /// Its native workers, a router's members' included, added to `found`.
+    fn natives_into(&self, found: &mut Vec<Arc<Mutex<NativeRecogniser>>>) {
+        match self {
+            Maker::Native(shared) => found.push(Arc::clone(shared)),
+            Maker::Setu(members, _settings) => {
+                for (_name, _keyterms, member) in members {
+                    member.natives_into(found);
+                }
+            }
+            Maker::Http(_) | Maker::HttpJson(_) | Maker::Scripted(_) => {}
+        }
+    }
+
     /// A recogniser for one dictation; an HTTP recogniser sends a hash of the dictation's id
     /// ([`idempotency_name`]) as the start of its `Idempotency-Key`.
     fn make(&self, dictation: Option<&DictationId>) -> Box<dyn Recognise + Send> {
@@ -121,6 +147,10 @@ impl Maker {
             Maker::Scripted(lines) => {
                 let script = lines.iter().map(|line| Scripted::text(line)).collect();
                 Box::new(ScriptedRecogniser::new(script))
+            }
+            Maker::Setu(members, settings) => {
+                let each = |member: &Maker| member.make(dictation);
+                crate::setu::make(members, settings, &each).unwrap_or_else(|| Box::new(Unavailable))
             }
         }
     }
@@ -262,13 +292,11 @@ impl ConfigWorlds {
     /// The native workers, to wait until their models are loaded.
     #[must_use]
     pub fn natives(&self) -> Vec<Arc<Mutex<NativeRecogniser>>> {
-        self.makers
-            .values()
-            .filter_map(|maker| match maker {
-                Maker::Native(shared) => Some(Arc::clone(shared)),
-                Maker::Http(_) | Maker::HttpJson(_) | Maker::Scripted(_) => None,
-            })
-            .collect()
+        let mut found = Vec::new();
+        for maker in self.makers.values() {
+            maker.natives_into(&mut found);
+        }
+        found
     }
 }
 

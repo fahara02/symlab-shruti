@@ -30,6 +30,7 @@ shruti-core = { path = "../shruti-core", version = "1.0.0" }
 shruti-json = { path = "../shruti-json", version = "1.0.0" }
 shruti-server = { path = "../shruti-server", version = "1.0.0", features = ["file-journal"] }
 shruti-hear = { path = "../shruti-hear", version = "1.0.0", features = ["http", "contract"] }
+shruti-setu = { path = "../shruti-setu", version = "1.0.0" }
 shruti-native = { path = "../shruti-native", version = "1.0.0" }
 shruti-place = { path = "../shruti-place", version = "1.0.0" }
 shruti-place-ai = { path = "../shruti-place-ai", version = "1.0.0", features = ["anthropic", "openai"], optional = true }

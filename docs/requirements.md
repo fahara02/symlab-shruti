@@ -376,6 +376,7 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-SERVE-037 | A snapshot sent over server-sent events carries its `latestSeq` as the event's `id`, so a client that resumes after it uses `Last-Event-ID` as with any event. |
 | REQ-SERVE-040 | The JavaScript client counts a connection as up only once the server answered it (a welcome, or the stream's first `200`); the pause between attempts grows until a welcome arrives, so a session that cannot come back is never retried in a tight loop. |
 | REQ-SERVE-041 | When the server no longer knows the client's HTTP session (404 on its stream, poll or a command), the JavaScript client opens a fresh session that attaches after the last event it has, once, and carries `onBehalfOf` over; a refusal that may pass (`speakerPresent`, `overLimit`, `noId`, `journalFailed`) is tried again after the pause, any other ends the session. |
+| REQ-SERVE-042 | A recogniser of `kind = "setu"` routes between other recognisers of the file, named by language in `order` (with `*` for any other language), with optional `hedge_ms`, `open_after`, `cool_down_seconds` and `keyterms_max` per member; an order naming an unknown recogniser or a router, or lacking `*`, is a named problem. | `a_setu_recogniser_routes_between_the_recognisers_of_the_file` |
 
 # Requirements of shruti-native
 

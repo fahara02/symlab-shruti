@@ -2279,6 +2279,7 @@ dependencies = [
  "shruti-place",
  "shruti-place-ai",
  "shruti-server",
+ "shruti-setu",
  "tokio",
  "tokio-rustls",
  "tokio-stream",

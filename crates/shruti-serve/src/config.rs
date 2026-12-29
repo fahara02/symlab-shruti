@@ -162,6 +162,8 @@ enum RecogniserSection {
     /// Any server that takes a WAV file and answers JSON (`json_recogniser`).
     #[serde(rename = "http-json")]
     HttpJson(Box<crate::json_recogniser::HttpJsonSection>),
+    /// Setu's router over other recognisers of the file (`setu`).
+    Setu(Box<crate::setu::SetuSection>),
     Scripted {
         text: Option<String>,
         #[serde(default)]
@@ -440,10 +442,23 @@ fn recognisers(
     problems: &mut Vec<String>,
 ) -> BTreeMap<String, MakerPlan> {
     let mut plans = BTreeMap::new();
-    for (name, section) in sections {
+    let (routers, others): (Vec<_>, Vec<_>) = sections
+        .iter()
+        .partition(|(_name, section)| matches!(section, RecogniserSection::Setu(_)));
+    for (name, section) in others {
         match recogniser(section, environment) {
             Ok(plan) => drop(plans.insert(name.clone(), plan)),
             Err(problem) => problems.push(format!("recognisers.{name}: {problem}")),
+        }
+    }
+    for (name, section) in routers {
+        if let RecogniserSection::Setu(setu) = section {
+            match crate::setu::plan(setu, &plans) {
+                Ok(plan) => {
+                    drop(plans.insert(name.clone(), MakerPlan::Setu(Box::new(plan), setu.live)))
+                }
+                Err(problem) => problems.push(format!("recognisers.{name}: {problem}")),
+            }
         }
     }
     let live = plans.values().filter(|plan| plan.live()).count();
@@ -475,6 +490,7 @@ fn recogniser(
         }
         RecogniserSection::Http { .. } => http_recogniser(section, environment),
         RecogniserSection::HttpJson(json) => crate::json_recogniser::plan(json, environment),
+        RecogniserSection::Setu(_) => Err("a router is made after the others".to_owned()),
         RecogniserSection::Scripted { text, texts, live } => {
             let lines: Vec<String> = text.iter().chain(texts).cloned().collect();
             if lines.is_empty() {
@@ -595,5 +611,34 @@ layout = { fields = [{ id = "notes" }] }
             missing,
             vec!["authorise.tokens[0].token_env: DESK_TOKEN is not set"]
         );
+    }
+
+    // covers: REQ-SERVE-042
+    #[test]
+    fn a_setu_recogniser_routes_between_the_recognisers_of_the_file() {
+        let routed = GOOD.replace(
+            "[recognisers.stand-in]",
+            "[recognisers.best]\nkind = \"setu\"\norder = { bn = [\"other\", \"stand-in\"], \"*\" = [\"stand-in\"] }\nhedge_ms = 2500\nkeyterms_max = { other = 20 }\n\n[recognisers.other]\nkind = \"scripted\"\ntext = \"one\"\n\n[recognisers.stand-in]",
+        );
+        let plan = check(&routed, &environment).unwrap();
+        let Some(MakerPlan::Setu(setu, false)) = plan.recognisers.get("best") else {
+            panic!("no router");
+        };
+        let names: Vec<(&str, usize)> = setu
+            .members
+            .iter()
+            .map(|(name, keyterms, _)| (name.as_str(), *keyterms))
+            .collect();
+        assert_eq!(names, vec![("stand-in", 100), ("other", 20)]);
+        assert_eq!(setu.settings.hedge_after_ms, Some(2_500));
+        let unknown = routed.replace("\"*\" = [\"stand-in\"]", "\"*\" = [\"ghost\"]");
+        let all = check(&unknown, &environment).err().unwrap().join("\n");
+        assert!(
+            all.contains("recognisers.best") && all.contains("ghost"),
+            "{all}"
+        );
+        let no_star = routed.replace(", \"*\" = [\"stand-in\"]", "");
+        let all = check(&no_star, &environment).err().unwrap().join("\n");
+        assert!(all.contains("\"*\""), "{all}");
     }
 }
