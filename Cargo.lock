@@ -2302,6 +2302,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "shruti-setu"
+version = "1.0.0"
+dependencies = [
+ "rustls",
+ "serde_json",
+ "shruti-core",
+ "shruti-hear",
+ "ureq 3.6.0",
+]
+
+[[package]]
 name = "shruti-wasm"
 version = "1.0.0"
 dependencies = [

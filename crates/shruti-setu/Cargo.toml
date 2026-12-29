@@ -1,0 +1,27 @@
+[package]
+name = "shruti-setu"
+description = "Setu, the recogniser router: several recognition services behind one recogniser, routed by language, scored by health, hedged within a budget, with key-term limits per service and recorded answers to replay. Batch and streaming providers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[dependencies]
+shruti-core = { path = "../shruti-core", version = "1.0.0" }
+shruti-hear = { path = "../shruti-hear", version = "1.0.0" }
+# HTTP for the batch providers, the same client and pins as shruti-hear. MIT OR Apache-2.0.
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "=1.0.157"
+
+[dev-dependencies]
+shruti-hear = { path = "../shruti-hear", features = ["contract"] }
+
+[lints]
+workspace = true
