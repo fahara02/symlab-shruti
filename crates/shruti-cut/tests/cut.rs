@@ -132,7 +132,8 @@ fn the_vectors_file_matches() {
     let mut text = String::from(concat!(
         "{\n  \"rate\": 16000,\n  \"policy\": { \"minPartMs\": 4000, ",
         "\"breathMs\": 650, \"longPauseMs\": 1000, \"softMaxMs\": 650",
-        "0, \"hardMaxMs\": 8000, \"gapMs\": 200, \"lookBackMs\": 300 },\n  \"detector\": { \"ratioPercent",
+        "0, \"hardMaxMs\": 8000, \"gapMs\": 200, \"lookBa",
+        "ckMs\": 300 },\n  \"detector\": { \"ratioPercent",
         "\": 300, \"levelMin\": 300 },\n  \"cases\": [\n",
     ));
     let all = cases();
