@@ -119,6 +119,7 @@ struct AuthoriseSection {
     tokens: Vec<TokenSection>,
     identify_url: Option<String>,
     authorise_url: Option<String>,
+    vocabulary_url: Option<String>,
     hook_token_env: Option<String>,
     cache_seconds: Option<u64>,
     timeout_ms: Option<u64>,
@@ -242,7 +243,9 @@ impl Plan {
             .iter()
             .map(|(name, plan)| (name.clone(), (plan.start(), plan.live())))
             .collect();
-        ConfigWorlds::new(makers, self.profiles.clone(), metrics).with_spool(spool)
+        ConfigWorlds::new(makers, self.profiles.clone(), metrics)
+            .with_spool(spool)
+            .with_hooks(self.access.hooks().cloned())
     }
 }
 

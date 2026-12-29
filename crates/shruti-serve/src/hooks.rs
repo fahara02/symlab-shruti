@@ -30,6 +30,8 @@ pub struct HookSettings {
     pub identify_url: String,
     /// Where authorise is.
     pub authorise_url: String,
+    /// Where vocabulary is (a dictation's key terms for the recognisers), if the host has one.
+    pub vocabulary_url: Option<String>,
     /// The token sent to both, if any.
     pub token: Option<String>,
     /// How long an authorise answer is kept.
@@ -54,7 +56,11 @@ pub struct HttpHooks {
     cache: Mutex<BTreeMap<String, (Instant, bool)>>,
     grants: Mutex<BTreeMap<(String, String), HostGrant>>,
     reasons: Mutex<BTreeMap<(String, String), String>>,
+    vocabularies: Mutex<BTreeMap<String, (Instant, std::sync::Arc<[String]>)>>,
 }
+
+/// The most key terms a dictation's vocabulary gives.
+pub const VOCABULARY_WORDS_MAX: usize = 200;
 
 /// A name a host may give: 1 to 128 characters, no control character.
 fn fits(name: &str) -> bool {
@@ -112,6 +118,7 @@ impl HttpHooks {
             cache: Mutex::new(BTreeMap::new()),
             grants: Mutex::new(BTreeMap::new()),
             reasons: Mutex::new(BTreeMap::new()),
+            vocabularies: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -259,6 +266,55 @@ impl HttpHooks {
             reasons.clear();
         }
         let _old = reasons.insert((dictation.to_owned(), person.to_owned()), reason.to_owned());
+    }
+
+    /// A dictation's key terms from the host's vocabulary hook (`{ dictationId }` → `{ words }`),
+    /// kept for the cache time; empty when the host has no hook or it failed. At most
+    /// [`VOCABULARY_WORDS_MAX`], each 1 to 64 characters.
+    #[must_use]
+    pub fn vocabulary(&self, dictation: &str) -> std::sync::Arc<[String]> {
+        let Some(url) = &self.settings.vocabulary_url else {
+            return std::sync::Arc::from(Vec::new());
+        };
+        {
+            let kept = self
+                .vocabularies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some((at, words)) = kept.get(dictation) {
+                if at.elapsed() < self.settings.cache.max(Duration::from_secs(5)) {
+                    return std::sync::Arc::clone(words);
+                }
+            }
+        }
+        let words: Vec<String> = self
+            .post(url, &json!({ "dictationId": dictation }))
+            .filter(|(status, _value)| *status == 200)
+            .and_then(|(_status, value)| value.get("words").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|word| {
+                !word.is_empty()
+                    && word.chars().count() <= 64
+                    && !word.chars().any(char::is_control)
+            })
+            .take(VOCABULARY_WORDS_MAX)
+            .map(str::to_owned)
+            .collect();
+        let words: std::sync::Arc<[String]> = std::sync::Arc::from(words);
+        let mut kept = self
+            .vocabularies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if kept.len() >= CACHE_ENTRIES_MAX {
+            kept.clear();
+        }
+        let _old = kept.insert(
+            dictation.to_owned(),
+            (Instant::now(), std::sync::Arc::clone(&words)),
+        );
+        words
     }
 
     /// The reason the host gave for withdrawing a person's right on a dictation, once.

@@ -25,6 +25,10 @@ pub(super) fn http_hooks(
     };
     let identify_url = url(&section.identify_url, "identify_url", problems);
     let authorise_url = url(&section.authorise_url, "authorise_url", problems);
+    let vocabulary_url = match &section.vocabulary_url {
+        None => None,
+        some => url(some, "vocabulary_url", problems),
+    };
     let token = match &section.hook_token_env {
         None => None,
         Some(name) => {
@@ -46,6 +50,7 @@ pub(super) fn http_hooks(
     Some(crate::hooks::HttpHooks::new(crate::hooks::HookSettings {
         identify_url: identify_url?,
         authorise_url: authorise_url?,
+        vocabulary_url,
         token,
         cache: std::time::Duration::from_secs(cache_seconds.min(300)),
         timeout: std::time::Duration::from_millis(timeout_ms.clamp(100, 30_000)),

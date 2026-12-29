@@ -147,6 +147,7 @@ pub struct ConfigWorlds {
     profiles: Vec<ProfilePlan>,
     metrics: Arc<Metrics>,
     spool: Option<Arc<crate::forward::Spool>>,
+    hooks: Option<Arc<crate::hooks::HttpHooks>>,
 }
 
 impl ConfigWorlds {
@@ -171,7 +172,16 @@ impl ConfigWorlds {
             profiles,
             metrics,
             spool: None,
+            hooks: None,
         }
+    }
+
+    /// Adds each dictation's key terms from the host's vocabulary hook to the recognisers' word
+    /// lists.
+    #[must_use]
+    pub fn with_hooks(mut self, hooks: Option<Arc<crate::hooks::HttpHooks>>) -> ConfigWorlds {
+        self.hooks = hooks;
+        self
     }
 
     /// Forwards heard sound to the host for profiles that ask (`forward_sound`).
@@ -205,11 +215,16 @@ impl ConfigWorlds {
             }
             _ => None,
         };
+        let vocabulary = match (&self.hooks, dictation) {
+            (Some(hooks), Some(dictation)) => Some((Arc::clone(hooks), dictation.clone())),
+            _ => None,
+        };
         Some(Box::new(Metered {
             name: name.to_owned(),
             inner: maker.make(dictation),
             metrics: Arc::clone(&self.metrics),
             tee,
+            vocabulary,
         }))
     }
 
@@ -298,6 +313,8 @@ struct Metered {
         DictationId,
         crate::forward::ForwardPlan,
     )>,
+    /// The host's vocabulary hook and the dictation, for its key terms.
+    vocabulary: Option<(Arc<crate::hooks::HttpHooks>, DictationId)>,
 }
 
 impl Metered {
@@ -318,6 +335,27 @@ impl Metered {
     }
 }
 
+impl Metered {
+    /// The request's word list with the dictation's key terms from the host added (empty when
+    /// there are none to add).
+    fn with_terms(&self, request: &Request<'_>) -> Vec<String> {
+        let Some((hooks, dictation)) = &self.vocabulary else {
+            return Vec::new();
+        };
+        let extra = hooks.vocabulary(dictation.as_str());
+        if extra.is_empty() {
+            return Vec::new();
+        }
+        request
+            .words
+            .iter()
+            .chain(extra.iter().filter(|word| !request.words.contains(word)))
+            .take(crate::hooks::VOCABULARY_WORDS_MAX)
+            .cloned()
+            .collect()
+    }
+}
+
 impl Recognise for Metered {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
         let began = Instant::now();
@@ -328,7 +366,12 @@ impl Recognise for Metered {
 
     fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
         let began = Instant::now();
-        let heard = self.inner.hear_keyed(request, key);
+        let merged = self.with_terms(request);
+        let mut with_terms = *request;
+        if !merged.is_empty() {
+            with_terms.words = &merged;
+        }
+        let heard = self.inner.hear_keyed(&with_terms, key);
         self.count(&heard, began);
         if let (Some((spool, dictation, plan)), Some(part)) = (&self.tee, request.part) {
             spool.keep(

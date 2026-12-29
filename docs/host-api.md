@@ -62,6 +62,20 @@ POST authorise_url
 When an answer turns from allow to deny, the session is closed at its next message as
 `{ "kind": "closed", "reason": "revoked", "detail": "<reason>" }`.
 
+### Vocabulary (optional)
+
+With `vocabulary_url` set in `[authorise]`, the hub asks the host for a dictation's key terms (names, products, places)
+and adds them to every recogniser's word list for that dictation. Answers are kept for `cache_seconds` (at least 5 s).
+
+```
+POST vocabulary_url
+{ "dictationId": "…" }
+
+200 { "words": ["turbine-7", "Motijheel"] }      # at most 200, each 1 to 64 characters
+```
+
+A failure or any other status gives no extra words; hearing never waits beyond `timeout_ms`.
+
 ## Admin (the host calls the hub)
 
 Every request carries `Authorization: Bearer <admin token>` and comes from an `allowed_from` address. Bodies are JSON;
