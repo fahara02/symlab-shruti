@@ -88,9 +88,6 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let worlds = plan.start_recognisers(Arc::clone(&metrics));
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
-    if let Some(admin) = plan.admin.as_mut() {
-        admin.hooks = access.hooks().cloned();
-    }
     let local_only = access.is_local();
     let clock: SharedClock = Arc::new(WallClock::new());
     let settings = std::mem::take(&mut plan.hub);

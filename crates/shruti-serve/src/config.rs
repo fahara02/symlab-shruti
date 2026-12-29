@@ -257,6 +257,10 @@ pub fn check(
     let journal = journal(&file.journal, &mut problems);
     let allowed_origins = crate::server_limits::origins(&file.server, &mut problems);
     let access = access(&file.authorise, environment, &mut problems);
+    let admin = admin_plan(file.admin.as_ref(), environment, &mut problems).map(|mut admin| {
+        admin.hooks = access.hooks().cloned();
+        admin
+    });
     let recognisers = recognisers(&file.recognisers, environment, &mut problems);
     check_names(&file, &hub, &mut problems);
     if !problems.is_empty() {
@@ -277,7 +281,7 @@ pub fn check(
             .unwrap_or(BLOCKING_THREADS_DEFAULT)
             .max(1),
         metrics_address,
-        admin: admin_plan(file.admin.as_ref(), environment, &mut problems),
+        admin,
         console: file
             .server
             .console
