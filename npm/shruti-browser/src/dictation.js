@@ -535,6 +535,14 @@ export class Dictation {
     const tab = this.tabs.get(this.capture.tabId);
     if (tab) tab.replaced = true;
     this.stopCapture("replaced").catch(() => {});
+    // When the speaker that took over goes (its tab closes or crashes), its lock comes free:
+    // this tab then sees speakerGone and may take over again.
+    this.env.watchSpeaker?.(this.id).then(() => {
+      if (this.ended || this.capture) return;
+      for (const each of this.tabs.values()) each.replaced = false;
+      this.speakerGone = { part: this.nextPart, offset: 0 };
+      this.changed();
+    });
   }
 
   /** The speaking tab closed or crashed: pause at the exact sample; any tab may take over. */

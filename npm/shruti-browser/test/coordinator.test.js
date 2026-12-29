@@ -392,3 +392,21 @@ test("speaking again from the same tab replaces the capture; a scrap of a tail i
   const tail = hub.dictations.get("v1").commands.find((c) => c.kind === "cut");
   assert.equal(tail.voiced, false, "100 ms is too short to hold words");
 });
+
+test("a tab whose speaker lock another tab took sees speakerGone once that tab's lock is free", async () => {
+  const { call, stateOf, coordinator } = await setup();
+  let lost = null;
+  let free = null;
+  coordinator.env.speakerLock = async (id, steal, onLost) => {
+    lost = onLost;
+    return () => {};
+  };
+  coordinator.env.watchSpeaker = () => new Promise((resolve) => (free = resolve));
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("a", { t: "speak", dictationId: "v1", port: {} });
+  lost();
+  await until(() => stateOf("a", "v1")?.kind === "replaced");
+  free();
+  await until(() => stateOf("a", "v1")?.kind === "speakerGone");
+  assert.equal(stateOf("a", "v1").kind, "speakerGone");
+});

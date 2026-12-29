@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti-browser",
-  "version": "1.1.0-rc.1",
+  "version": "1.1.0-rc.3",
   "description": "One Symlab Shruti dictation shared by every tab of a browser: exactly one speaker per dictation and one microphone per device, a clean takeover, a crashed tab paused at its exact sample, sound kept sealed on the device until the hub has it, and the cut made by a fixed policy. Not certified, not a medical device.",
   "license": "MIT",
   "repository": {
@@ -13,19 +13,39 @@
   "main": "./index.js",
   "types": "./index.d.ts",
   "exports": {
-    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
     "./worker.js": "./src/worker.js"
   },
-  "files": ["index.js", "index.d.ts", "src", "README.md", "LICENSE"],
-  "sideEffects": ["./src/worker.js"],
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": [
+    "./src/worker.js"
+  ],
   "dependencies": {
     "@fhr-den/symlab-shruti-client": "1.1.0-rc.1"
   },
   "peerDependencies": {
     "@fhr-den/symlab-ison": ">=1.3.0"
   },
-  "engines": { "node": ">=22" },
-  "keywords": ["dictation", "speech", "sharedworker", "web-locks", "indexeddb", "microphone"],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "dictation",
+    "speech",
+    "sharedworker",
+    "web-locks",
+    "indexeddb",
+    "microphone"
+  ],
   "scripts": {
     "test": "node --test test/*.test.js"
   }

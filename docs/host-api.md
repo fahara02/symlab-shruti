@@ -139,7 +139,7 @@ POST /v1/admin/commits/ack
 - `ack` is idempotent; an ack below the current one changes nothing.
 - A phrase event already carries its `language` and `confidence` (permille), as in `docs/javascript.md`.
 
-## Sound to the host (opt-in per profile; from 1.1.0-rc.3)
+## Sound to the host (opt-in per profile)
 
 The hub keeps no recording. A host that must keep each part's sound, with the person's consent, asks for it per
 profile:
@@ -147,7 +147,14 @@ profile:
 ```toml
 [profiles.notes]
 forward_sound = { url = "http://127.0.0.1:3000/hooks/sound", timeout_ms = 5000, token_env = "SHRUTI_HOOK_TOKEN" }
+
+[admin]
+sound_spool = "/var/lib/shruti/sound"   # on its own volume, out of backups; required for forward_sound
+sound_spool_bytes_max = 2000000000
 ```
+
+Each heard part is written to the spool (a WAV, then renamed into place) before it is posted, so a hub restart loses
+none. A part that does not fit in the spool is reported as `soundNotForwarded` with `why: "spoolFull"`.
 
 Once a part is heard (its phrase, or its `notHeard`, is committed), the hub posts the part's sound before releasing it:
 
@@ -176,12 +183,18 @@ The post never holds the dictation up, and the sound is kept until the host has 
 - Sound waiting to be forwarded counts against the dictation's own sound room (`keptSoundMsMax`). When it is full, new
   sound is refused typed (`overLimit`, limit `kept_sound_ms_max`), never dropped silently.
 
-## Coming next (1.1.0-rc.3)
+## A part's label and when it was said
 
-- **A label on a part:** an optional `label` (up to 32 letters, digits, `-` or `_`) on `cut`, kept in the journal and
-  echoed in the part's phrase event. The host defines what a label means.
-- **When a part was said:** an optional `saidAtMs` on `cut`, the wall time of the part's first sample as the client
-  measured it (shruti-browser sends it from Ison's `firstSampleAtMs`), kept and echoed in the phrase event.
-- **Speaker turns from the recogniser:** with `diarize = true` on a recogniser that tells speakers apart, the phrase
-  event carries `turns: [{ fromWord, toWord, label, confidence? }]` as the recogniser gave them. Shruti does not
-  diarise itself.
+A client may put two things on a `cut`: `label` (up to 32 letters, digits, `-` or `_`; the host defines what it means,
+who spoke, say) and `saidAtMs` (the wall time of the part's first sample, as the client measured it). The hub keeps
+them and adds them to that part's phrase event, for every session and in the committer's pull. shruti-browser sends
+`saidAtMs` on every cut, and `label()` cuts the open part and labels the parts after it.
+
+Failures of forwarded sound reach the committer as `{ "kind": "soundNotForwarded", "dictationId", "part", "why" }`, `why`
+one of `holdExpired`, `spoolFull`, `spoolFailed`.
+
+## Coming next
+
+- **Speaker turns from the recogniser** (`turns: [{ fromWord, toWord, label, confidence? }]`), through the recogniser
+  router, as the recogniser gave them.
+- After a hub restart, a rebuilt dictation's list entry has no profile, tenant or label yet.
