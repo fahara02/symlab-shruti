@@ -36,6 +36,8 @@ pub enum StartError {
     Bind(SocketAddr),
     /// The TLS files of a listener could not be used.
     Tls(SocketAddr, TlsError),
+    /// The folder of forwarded sound (`[admin] sound_spool`) could not be made.
+    Spool,
 }
 
 /// A running server.
@@ -85,7 +87,8 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let metrics = Arc::new(Metrics::new());
     log_placers(&plan.profiles);
-    let worlds = plan.start_recognisers(Arc::clone(&metrics));
+    let spool = spool_of(&mut plan)?;
+    let worlds = plan.start_recognisers_with(Arc::clone(&metrics), spool.clone());
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
     let local_only = access.is_local();
@@ -115,6 +118,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
         },
     });
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
+    tasks.extend(spool.map(|spool| tokio::spawn(crate::forward::run(spool, Arc::clone(&served)))));
     let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
     Ok(Started {
         addresses,
@@ -230,6 +234,22 @@ async fn bind_metrics(
         settings,
         limits,
     })
+}
+
+/// The spool of forwarded sound (`[admin] sound_spool`), given to the admin plan too.
+fn spool_of(plan: &mut Plan) -> Result<Option<Arc<crate::forward::Spool>>, StartError> {
+    let hold = std::time::Duration::from_millis(plan.hub.commit_hold_ms.max(60_000));
+    let Some(admin) = plan.admin.as_mut() else {
+        return Ok(None);
+    };
+    let Some(folder) = admin.sound_spool.clone() else {
+        return Ok(None);
+    };
+    let spool = crate::forward::Spool::new(folder, admin.sound_spool_bytes_max, hold)
+        .map_err(|_cannot| StartError::Spool)?;
+    let spool = Arc::new(spool);
+    admin.spool = Some(Arc::clone(&spool));
+    Ok(Some(spool))
 }
 
 /// Binds the host's admin listener (`[admin]`).

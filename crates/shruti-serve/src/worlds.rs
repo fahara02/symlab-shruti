@@ -146,6 +146,7 @@ pub struct ConfigWorlds {
     live: Option<String>,
     profiles: Vec<ProfilePlan>,
     metrics: Arc<Metrics>,
+    spool: Option<Arc<crate::forward::Spool>>,
 }
 
 impl ConfigWorlds {
@@ -169,7 +170,15 @@ impl ConfigWorlds {
             live,
             profiles,
             metrics,
+            spool: None,
         }
+    }
+
+    /// Forwards heard sound to the host for profiles that ask (`forward_sound`).
+    #[must_use]
+    pub fn with_spool(mut self, spool: Option<Arc<crate::forward::Spool>>) -> ConfigWorlds {
+        self.spool = spool;
+        self
     }
 
     /// A recogniser of this name for one dictation, its hearings counted.
@@ -178,11 +187,29 @@ impl ConfigWorlds {
         name: &str,
         dictation: Option<&DictationId>,
     ) -> Option<Box<dyn Recognise + Send>> {
+        self.metered_for(name, dictation, None)
+    }
+
+    /// As [`ConfigWorlds::metered`], keeping each heard part's sound for the host when its
+    /// profile forwards sound.
+    fn metered_for(
+        &self,
+        name: &str,
+        dictation: Option<&DictationId>,
+        forward: Option<&crate::forward::ForwardPlan>,
+    ) -> Option<Box<dyn Recognise + Send>> {
         let maker = self.makers.get(name)?;
+        let tee = match (&self.spool, dictation, forward) {
+            (Some(spool), Some(dictation), Some(plan)) => {
+                Some((Arc::clone(spool), dictation.clone(), plan.clone()))
+            }
+            _ => None,
+        };
         Some(Box::new(Metered {
             name: name.to_owned(),
             inner: maker.make(dictation),
             metrics: Arc::clone(&self.metrics),
+            tee,
         }))
     }
 
@@ -190,8 +217,13 @@ impl ConfigWorlds {
     fn world(&self, dictation: Option<&DictationId>, settings: &Settings) -> World {
         let mut recognisers: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
         let named = (0..=u16::MAX).map_while(|number| settings.recogniser(RecogniserNo(number)));
+        let forward = self
+            .profiles
+            .iter()
+            .find(|profile| profile.settings == *settings)
+            .and_then(|profile| profile.forward.as_ref());
         for recogniser in named {
-            if let Some(metered) = self.metered(recogniser.name(), dictation) {
+            if let Some(metered) = self.metered_for(recogniser.name(), dictation, forward) {
                 let _none = recognisers.insert(recogniser.name().to_owned(), metered);
             }
         }
@@ -260,6 +292,12 @@ struct Metered {
     name: String,
     inner: Box<dyn Recognise + Send>,
     metrics: Arc<Metrics>,
+    /// The spool, dictation and sink that keep each heard part's sound for the host.
+    tee: Option<(
+        Arc<crate::forward::Spool>,
+        DictationId,
+        crate::forward::ForwardPlan,
+    )>,
 }
 
 impl Metered {
@@ -292,6 +330,15 @@ impl Recognise for Metered {
         let began = Instant::now();
         let heard = self.inner.hear_keyed(request, key);
         self.count(&heard, began);
+        if let (Some((spool, dictation, plan)), Some(part)) = (&self.tee, request.part) {
+            spool.keep(
+                dictation,
+                part.0,
+                request.sound,
+                request.sample_rate.0,
+                plan,
+            );
+        }
         heard
     }
 }

@@ -17,6 +17,16 @@ pub(crate) struct ProfileSection {
     settings: toml::Table,
     placer: Option<PlacerSection>,
     fields: Option<Vec<FieldSection>>,
+    forward_sound: Option<ForwardSection>,
+}
+
+/// `forward_sound = { url, timeout_ms, token_env }`: each heard part's sound to the host.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForwardSection {
+    url: String,
+    timeout_ms: Option<u64>,
+    token_env: Option<String>,
 }
 
 /// `placer = "rules"` or `placer = { ai = …, … }`.
@@ -99,6 +109,8 @@ pub struct ProfilePlan {
     pub description: Description,
     /// Its placer; `None` when its settings ask for no placement.
     pub placer: Option<PlacerPlan>,
+    /// Where its parts' sound goes, when the host asked for it.
+    pub forward: Option<crate::forward::ForwardPlan>,
 }
 
 /// Checks every profile; the hub's profiles and the plans of their placers.
@@ -149,13 +161,45 @@ fn profile(
         .map_err(|found| vec![format!("fields: {found:?}")])?;
     let placer = placer(section.placer.as_ref(), settings.placement(), environment)
         .map_err(|problem| vec![format!("placer: {problem}")])?;
+    let forward = section
+        .forward_sound
+        .as_ref()
+        .map(|forward| forward_plan(forward, environment))
+        .transpose()
+        .map_err(|problem| vec![format!("forward_sound: {problem}")])?;
     let plan = ProfilePlan {
         name: name.to_owned(),
         settings,
         description,
         placer,
+        forward,
     };
     Ok((checked, plan))
+}
+
+/// Where a profile's sound goes.
+fn forward_plan(
+    section: &ForwardSection,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<crate::forward::ForwardPlan, String> {
+    if !(section.url.starts_with("http://") || section.url.starts_with("https://")) {
+        return Err("url: expected an http:// or https:// address".to_owned());
+    }
+    let timeout_ms = section.timeout_ms.unwrap_or(5_000);
+    if !(100..=60_000).contains(&timeout_ms) {
+        return Err("timeout_ms: expected 100 to 60000".to_owned());
+    }
+    let token = match &section.token_env {
+        None => None,
+        Some(name) => {
+            Some(environment(name).ok_or_else(|| format!("token_env: {name} is not set"))?)
+        }
+    };
+    Ok(crate::forward::ForwardPlan {
+        url: section.url.clone(),
+        timeout: std::time::Duration::from_millis(timeout_ms),
+        token,
+    })
 }
 
 /// The settings table, read as the JSON settings.

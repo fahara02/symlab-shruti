@@ -276,6 +276,7 @@ fn request_for<'s>(input: &'s ContractInput, sound: &'s [i16], budget: DurationM
         language: &input.language,
         words: &input.words,
         budget,
+        part: None,
     }
 }
 

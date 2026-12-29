@@ -50,6 +50,8 @@ struct AdminSection {
     allowed_from: Vec<String>,
     token_env: String,
     commit_hold_seconds: Option<u64>,
+    sound_spool: Option<PathBuf>,
+    sound_spool_bytes_max: Option<u64>,
 }
 
 /// `[server]`.
@@ -225,12 +227,22 @@ impl Plan {
     /// the dictations.
     #[must_use]
     pub fn start_recognisers(&self, metrics: Arc<Metrics>) -> ConfigWorlds {
+        self.start_recognisers_with(metrics, None)
+    }
+
+    /// As [`Plan::start_recognisers`], with the spool that forwards heard sound to the host.
+    #[must_use]
+    pub fn start_recognisers_with(
+        &self,
+        metrics: Arc<Metrics>,
+        spool: Option<Arc<crate::forward::Spool>>,
+    ) -> ConfigWorlds {
         let makers: BTreeMap<String, (Maker, bool)> = self
             .recognisers
             .iter()
             .map(|(name, plan)| (name.clone(), (plan.start(), plan.live())))
             .collect();
-        ConfigWorlds::new(makers, self.profiles.clone(), metrics)
+        ConfigWorlds::new(makers, self.profiles.clone(), metrics).with_spool(spool)
     }
 }
 

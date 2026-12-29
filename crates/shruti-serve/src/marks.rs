@@ -25,6 +25,8 @@ pub struct PartMark {
     pub label: Option<String>,
     /// When its first sample was said, in milliseconds since the epoch.
     pub said_at_ms: Option<u64>,
+    /// Its first sample on the dictation's clock, as its cut said (for forwarded sound).
+    pub part_start: Option<u64>,
 }
 
 /// The marks of every dictation.
@@ -87,9 +89,6 @@ pub fn take(
     }
     let label = command.remove("label");
     let said = command.remove("saidAtMs");
-    if label.is_none() && said.is_none() {
-        return Ok(None);
-    }
     let label = match label {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) if fits(&text) => Some(text),
@@ -107,10 +106,12 @@ pub fn take(
         .get("part")
         .and_then(Value::as_u64)
         .and_then(|part| u32::try_from(part).ok());
+    let part_start = command.get("partStart").and_then(Value::as_u64);
     Ok(part.map(|part| PartMark {
         part,
         label,
         said_at_ms,
+        part_start,
     }))
 }
 
@@ -161,6 +162,7 @@ mod tests {
                 part: 3,
                 label: Some("guest-1".to_owned()),
                 said_at_ms: Some(1_798_000),
+                part_start: Some(0),
             };
             assert_eq!(take(object), Ok(Some(expected)));
             assert!(!object.contains_key("label") && !object.contains_key("saidAtMs"));

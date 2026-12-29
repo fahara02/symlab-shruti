@@ -43,6 +43,7 @@ pub mod demo;
 #[doc(hidden)]
 pub mod duplex;
 pub mod exposition;
+pub mod forward;
 #[doc(hidden)]
 pub mod grpc;
 #[doc(hidden)]

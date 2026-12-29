@@ -207,6 +207,7 @@ impl Driver {
             language: &wish.language,
             words: &wish.words,
             budget: left,
+            part: Some(wish.part),
         };
         match recogniser.hear_keyed(&request, wish.request_key) {
             Ok(timed) => heard_answer(timed, clip_ms(wish)),
@@ -225,6 +226,7 @@ impl Driver {
             language: &wish.language,
             words: &[],
             budget: left,
+            part: None,
         };
         recogniser
             .hear(&request)

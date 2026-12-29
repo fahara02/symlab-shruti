@@ -97,6 +97,9 @@ pub(super) fn admin_plan(
         allowed_from,
         token: token?,
         hooks: access.hooks().cloned(),
+        sound_spool: section.sound_spool.clone(),
+        sound_spool_bytes_max: section.sound_spool_bytes_max.unwrap_or(2_000_000_000),
+        spool: None,
     })
 }
 /// `takeover = "never" | "explicit" | "sameCaller"`; left out, the default.

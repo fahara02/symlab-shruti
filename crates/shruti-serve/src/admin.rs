@@ -32,6 +32,12 @@ pub struct AdminPlan {
     pub token: String,
     /// The host's HTTP hooks, for grants (set when the server starts).
     pub hooks: Option<Arc<HttpHooks>>,
+    /// Where heard sound waits for its host (`forward_sound`), if anywhere.
+    pub sound_spool: Option<std::path::PathBuf>,
+    /// The spool's bound in bytes.
+    pub sound_spool_bytes_max: u64,
+    /// The spool, once the server made it.
+    pub spool: Option<Arc<crate::forward::Spool>>,
 }
 
 impl std::fmt::Debug for AdminPlan {
@@ -54,6 +60,20 @@ pub struct AdminState {
     labels: Mutex<BTreeMap<String, (String, Option<String>)>>,
     /// Lost reports not yet pulled (each pull takes those of its tenant).
     lost: Mutex<Vec<shruti_server::Lost>>,
+}
+
+/// The sound that could not be forwarded, for the committer.
+fn sound_failures(state: &AdminState) -> Vec<Value> {
+    let Some(spool) = &state.plan.spool else {
+        return Vec::new();
+    };
+    spool
+        .take_failed()
+        .into_iter()
+        .map(|(dictation, part, why)| {
+            json!({ "kind": "soundNotForwarded", "dictationId": dictation, "part": part, "why": why })
+        })
+        .collect()
 }
 
 /// The longest a pull waits for news.
@@ -399,6 +419,7 @@ fn lost_for(state: &AdminState, tenant: Option<&str>) -> Vec<Value> {
 fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
     let hub = &state.served.hub;
     let mut found = lost_for(state, tenant);
+    found.extend(sound_failures(state));
     for id in hub.dictation_ids() {
         if found.len() >= max {
             break;

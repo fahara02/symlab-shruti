@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use shruti_core::{DurationMs, Permille, SampleRate, Spoken, WishFailed, WordTime};
+use shruti_core::{DurationMs, PartNo, Permille, SampleRate, Spoken, WishFailed, WordTime};
 
 /// One clip to hear. Its `Debug` shows lengths only, so no sound or word reaches a log.
 #[derive(Clone, Copy)]
@@ -22,6 +22,9 @@ pub struct Request<'a> {
     /// Time the recogniser has, from the moment `hear` is called. After it the recogniser has
     /// answered, with [`HearFailure::TimedOut`] if nothing better.
     pub budget: DurationMs,
+    /// The dictation's part the clip is, when a dictation's driver asks (`None` for live words
+    /// and for a clip heard on its own). A recogniser may ignore it.
+    pub part: Option<PartNo>,
 }
 
 impl<'a> Request<'a> {
@@ -40,6 +43,7 @@ impl<'a> Request<'a> {
             language,
             words: &[],
             budget,
+            part: None,
         }
     }
 }
@@ -210,6 +214,7 @@ mod tests {
             language: "en",
             words: &words,
             budget: DurationMs(10),
+            part: None,
         };
         let shown = format!("{request:?}");
         assert!(!shown.contains("engine"));
