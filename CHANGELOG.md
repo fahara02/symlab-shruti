@@ -15,6 +15,17 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `key_env`, optional `model`, `address`, `keyterms_max`, `daily_seconds`, `tenant_daily_seconds`; `live = true`
   required). Each open part is heard by a `shruti_setu::LiveFeed`; the kill switch and the daily budget stop it; new
   series `shruti_live_streams_opened_total`, `shruti_live_stream_failures_total`, `shruti_live_dropped_ms_total`.
+- `shruti-serve`: a phrase's sound identity (`docs/host-api.md`). Every phrase event of a heard part carries
+  `soundSha256`, the lowercase hex SHA-256 of the part's samples as heard (16-bit little-endian, no header), the same
+  for the same samples in any dictation; a cut may say `rehomedFrom: { dictationId, part }`, validated and refused by
+  name, which comes back in the part's phrase. Both are in the committer's pull too. Forwarded sound gains the header
+  `Shruti-Sound-Sha256` with the same digest; `Shruti-Sha256` (of the WAV body) is unchanged. New API:
+  `marks::sound_sha256`, `marks::RehomedFrom`, `Marks::heard`, `ConfigWorlds::with_marks` and
+  `Served::with_marks` (the marks made before the hub, shared with the worlds); `PartMark` gains `rehomed_from` and
+  `sound_sha256`; `Marks::keep` keeps a digest the hub already has.
+- `shruti-browser`: when it re-homes, the cut of every moved part says `rehomedFrom`, where that part was first cut;
+  it is kept on the journal's cut row (`mark.rehomedFrom`), so it survives a reload, and a second re-home keeps the
+  first origin. Types `PhraseMarks` and `RehomedFrom`.
 
 ## [1.0.0] - 2026-12-26
 

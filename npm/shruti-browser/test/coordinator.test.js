@@ -486,3 +486,35 @@ test("a re-home while speaking with a look-back loses nothing and leaves no row"
   await until(async () => (await coordinator.env.journal.kept()).length === 0);
   assert.deepEqual(await coordinator.env.journal.kept(), [], "no orphan rows once heard");
 });
+
+/** Ends dictation `id` as gone and answers the host's question with `newId`. */
+async function goneTo(coordinator, tabs, id, newId) {
+  const d = coordinator.dictations.get(id);
+  const seen = tabs.a.length;
+  d.fromHub({ kind: "refusal", refusal: { kind: "gone" } });
+  await until(() => tabs.a.slice(seen).some((m) => m.t === "goneWanted"));
+  const ask = tabs.a.slice(seen).find((m) => m.t === "goneWanted");
+  await coordinator.fromTab("a", { t: "gone", ask: ask.ask, dictationId: newId });
+  await until(() => coordinator.dictations.has(newId) && !coordinator.dictations.get(newId).resyncing);
+}
+
+// covers: REQ-SERVE-053
+test("a moved part's cut says where it was first cut, after a second re-home too; a part cut anew never does", async () => {
+  const { call, hub, coordinator, tabs } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 9_000); // part 0 cut at the hard limit, part 1 open; the hub hears nothing yet
+  await coordinator.env.journal.queue;
+  await goneTo(coordinator, tabs, "v1", "v2");
+  speakFor(port, 1_000);
+  await call("a", { t: "stopSpeaking", dictationId: "v2" }); // part 1 is cut in v2
+  await until(() => hub.dictations.get("v2")?.commands.filter((c) => c.kind === "cut").length >= 2);
+  await coordinator.env.journal.queue;
+  await goneTo(coordinator, tabs, "v2", "v3");
+  await until(() => hub.dictations.get("v3")?.commands.filter((c) => c.kind === "cut").length >= 2);
+  const cuts = (id) => hub.dictations.get(id).commands.filter((c) => c.kind === "cut").map((c) => [c.part, c.rehomedFrom ?? null]);
+  assert.deepEqual(cuts("v1"), [[0, null]], "a part cut where it is sent says nothing");
+  assert.deepEqual(cuts("v2"), [[0, { dictationId: "v1", part: 0 }], [1, null]]);
+  assert.deepEqual(cuts("v3"), [[0, { dictationId: "v1", part: 0 }], [1, { dictationId: "v2", part: 1 }]], "the first origin is kept");
+});

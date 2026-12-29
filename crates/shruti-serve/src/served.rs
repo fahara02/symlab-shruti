@@ -79,14 +79,23 @@ pub struct Served {
     pub options: ServeOptions,
     /// The sessions of the HTTP transport.
     pub(crate) sessions: HttpSessions,
-    /// What clients said about parts (`label`, `saidAtMs`), added to their phrases.
+    /// What is known of parts (`label`, `saidAtMs`, `rehomedFrom`, `soundSha256`), added to
+    /// their phrases.
     pub marks: Arc<crate::marks::Marks>,
 }
 
 impl Served {
-    /// The shared state of a server.
+    /// The shared state of a server, with marks of its own.
     #[must_use]
     pub fn new(parts: ServedParts) -> Arc<Served> {
+        Served::with_marks(parts, Arc::default())
+    }
+
+    /// The shared state of a server whose phrases carry these marks: the same the worlds keep
+    /// each heard part's digest in ([`crate::worlds::ConfigWorlds::with_marks`]), made before
+    /// the hub.
+    #[must_use]
+    pub fn with_marks(parts: ServedParts, marks: Arc<crate::marks::Marks>) -> Arc<Served> {
         let sessions = HttpSessions::new(parts.limits.http_sessions_max, parts.limits.http_idle);
         Arc::new(Served {
             hub: parts.hub,
@@ -95,7 +104,7 @@ impl Served {
             shutdown: parts.shutdown,
             ticker: parts.ticker,
             metrics: parts.metrics,
-            marks: Arc::new(crate::marks::Marks::default()),
+            marks,
             options: parts.options,
             sessions,
         })

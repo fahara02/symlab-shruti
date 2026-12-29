@@ -34,7 +34,7 @@ function seeded(seed) {
 
 /** A hub as the real one: in-order commits, a missing part reported after a short wait. */
 function realisticHub(rand) {
-  const hub = { dictations: new Map(), sessions: [], voicelessTaken: new Map(), sends: 0, runaway: false };
+  const hub = { dictations: new Map(), sessions: [], voicelessTaken: new Map(), sends: 0, runaway: false, wrongOrigins: [] };
   /** Counts a message the client sent; past the bound the hub stops taking any. */
   const count = () => {
     hub.sends += 1;
@@ -137,6 +137,10 @@ function realisticHub(rand) {
         count();
         if (!session.up || r.gone) throw new Error("disconnected");
         if (command.kind === "cut") {
+          // A moved part names an earlier dictation; the first dictation's parts were never moved.
+          const from = command.rehomedFrom;
+          const order = (name) => (name === "first" ? 0 : Number(name.slice(4)));
+          if (from && (id === "first" || order(from.dictationId) >= order(id))) hub.wrongOrigins.push(`${id}/${command.part} from ${from.dictationId}`);
           if (r.cuts.has(command.part) || r.ended.has(command.part)) return session.answer({ kind: "alreadyHad" });
           r.cuts.set(command.part, { partStart: command.partStart, length: command.length, voiced: command.voiced });
           hearLater(id, r, command.part);
@@ -345,6 +349,7 @@ async function scenario(seed) {
 async function check(seed) {
   const { t, d, totalSamples, hub } = await scenario(seed);
   assert.ok(!hub.runaway, `seed ${seed}: runaway, more than ${SENDS_MAX} messages sent`);
+  assert.deepEqual(hub.wrongOrigins, [], `seed ${seed}: a cut named a dictation that is not earlier`);
   const rows = await t.store.list();
   const left = rows.map((r) => `${r.dictationId}/${r.part}@${r.offset}:${r.kind}`);
   assert.deepEqual(left, [], `seed ${seed}: rows left in the journal: ${left.join(", ")}`);

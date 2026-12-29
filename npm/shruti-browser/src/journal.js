@@ -344,6 +344,11 @@ export class Journal {
    * `floor`: `{ part, start }` of sound not kept yet (the open part, held sound), which moves by
    * the same shift, so the first part and sample of all of it become 0. Rows of a part the hub
    * finished do not move: they go.
+   *
+   * A moved cut row remembers where its part was first cut, in `mark.rehomedFrom`
+   * (`{ dictationId, part }`), so its cut, sent again to the new dictation, says so and the host
+   * can tell it from a part said anew. A second re-home keeps the first origin: every copy of a
+   * part, in every dictation it went through, names the same place.
    */
   rehome(fromId, toId, floor = null) {
     return this.serial(async () => {
@@ -362,7 +367,12 @@ export class Journal {
         const moved = { ...meta, dictationId: toId, part: meta.part - firstPart, partStart: meta.partStart - firstStart };
         moved.key = rowKey(moved.owner, toId, moved.part, moved.offset, moved.kind);
         if (meta.kind === "sound") await this.putRow(await this.seal(moved, await this.unseal(stored)));
-        else await this.putRow({ ...stored, dictationId: toId, part: moved.part, partStart: moved.partStart, key: moved.key });
+        else {
+          const mark = meta.kind === "cut" ? { ...(stored.mark ?? {}), rehomedFrom: stored.mark?.rehomedFrom ?? { dictationId: fromId, part: meta.part } } : stored.mark;
+          const row = { ...stored, dictationId: toId, part: moved.part, partStart: moved.partStart, key: moved.key };
+          if (mark !== undefined) row.mark = mark;
+          await this.putRow(row);
+        }
       }
       await this.removeRows([...rows, ...finished].map((r) => r.key));
       // The old dictation's emptied entries in memory go too (its waiting sound was written first).

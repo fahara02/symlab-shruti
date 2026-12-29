@@ -748,10 +748,15 @@ export function coded(code, message) {
   return error;
 }
 
-/** A cut command, with its mark's keys only when they are known. */
+/**
+ * A cut command, with its mark's keys only when they are known. `rehomedFrom`: where a part a
+ * re-home moved was first cut (the journal keeps it on the part's cut row).
+ */
 function cutCommand(part, partStart, length, voiced, mark = {}) {
   const command = { kind: "cut", part, partStart, length, voiced };
   if (typeof mark.label === "string") command.label = mark.label;
   if (Number.isSafeInteger(mark.saidAtMs)) command.saidAtMs = mark.saidAtMs;
+  const from = mark.rehomedFrom;
+  if (typeof from?.dictationId === "string" && Number.isSafeInteger(from.part) && from.part >= 0) command.rehomedFrom = { dictationId: from.dictationId, part: from.part };
   return command;
 }

@@ -135,7 +135,9 @@ GET /v1/admin/commits?tenant=tenant-3&max=200&waitMs=20000          # tenant opt
 200 { "commits": [
   { "dictationId": "…", "tenant": "tenant-3", "onBehalfOf": "person-4711", "seq": 39,
     "event": { "seq": 39, "at": 1798…, "kind": "phrase", "phrase": { "part": 4, "start": …, "length": …, "text": "…",
-               "language": "en", "recogniser": "…", "confidence": 912, "doubt": {…}, "gaps": [], "times": [] } } },
+               "language": "en", "recogniser": "…", "confidence": 912, "doubt": {…}, "gaps": [], "times": [],
+               "soundSha256": "9f2c…", "saidAtMs": 1798…,
+               "rehomedFrom": { "dictationId": "…", "part": 6 } } } },
   { "dictationId": "…", "tenant": "tenant-3", "onBehalfOf": "person-4711", "seq": 40,
     "event": { "seq": 40, "kind": "placed", "placement": { "revision": 7, "changes": [ … ] } } }
 ] }
@@ -152,6 +154,8 @@ POST /v1/admin/commits/ack
   host that does not ack gets the same events again. This is the back-pressure, and the hold above bounds it.
 - `ack` is idempotent; an ack below the current one changes nothing.
 - A phrase event already carries its `language` and `confidence` (permille), as in `docs/javascript.md`.
+- A phrase event in a pull carries the same marks as in a session: `label`, `saidAtMs`, `rehomedFrom` and
+  `soundSha256`, each when known (see [A phrase's sound identity](#a-phrases-sound-identity)).
 
 ## Sound to the host (opt-in per profile)
 
@@ -178,7 +182,8 @@ Content-Type: audio/wav                       # PCM16 mono at the profile's rate
 Shruti-Dictation: …
 Shruti-Part: 4
 Shruti-Part-Start: 412800                     # samples from the dictation's start
-Shruti-Sha256: <hex of the WAV body>
+Shruti-Sha256: <hex of the WAV body>         # SHA-256 of the whole body, header included
+Shruti-Sound-Sha256: <hex of the samples>     # SHA-256 of the samples alone: the phrase's soundSha256
 Shruti-Tenant: tenant-3                       # when the dictation's caller named one
 Shruti-OnBehalfOf: person-4711
 Authorization: Bearer <token_env>
@@ -202,7 +207,35 @@ The post never holds the dictation up, and the sound is kept until the host has 
 A client may put two things on a `cut`: `label` (up to 32 letters, digits, `-` or `_`; the host defines what it means,
 who spoke, say) and `saidAtMs` (the wall time of the part's first sample, as the client measured it). The hub keeps
 them and adds them to that part's phrase event, for every session and in the committer's pull. shruti-browser sends
-`saidAtMs` on every cut, and `label()` cuts the open part and labels the parts after it.
+`saidAtMs` on every cut, and `label()` cuts the open part and labels the parts after it. A cut may also say
+`rehomedFrom` (next section).
+
+## A phrase's sound identity
+
+Every phrase event of a part the hub heard carries two more fields, for every session and in the committer's pull,
+so a host can keep each phrase exactly once when a part reaches it through more than one dictation:
+
+- `soundSha256`: the SHA-256, in lowercase hexadecimal (64 characters), of the part's samples exactly as the hub heard
+  them: each sample a 16-bit signed integer written as two bytes, little-endian, in order, mono, with nothing before
+  or after (no WAV header, no rate). The same samples give the same digest in any dictation. A host that has the
+  part's forwarded sound recomputes it from the WAV body after its 44-byte header, and the post also says it as
+  `Shruti-Sound-Sha256`; `Shruti-Sha256` stays the digest of the whole WAV body, as before.
+- `rehomedFrom: { "dictationId", "part" }`: the part was moved by a re-home, and this is where it was first cut. A
+  client that re-homes (shruti-browser, when its dictation ended during an outage) sends its held parts to the host's
+  new dictation, numbered from part 0, and says on each moved part's `cut` where that part came from. After two
+  re-homes it still names the first dictation, so every copy of a part names the same place.
+
+A part the old dictation had heard, whose phrase was lost when it ended, is heard again in the new one. A host that
+stores phrases by `rehomedFrom` when there is one, and by `(dictationId, part)` when there is none, stores it once;
+when the stored phrase is there under the origin with the same `soundSha256`, the new phrase is the same sound heard
+again. `rehomedFrom` alone does not say the old dictation heard the part (the cut may never have reached it), only
+where it began. On a `cut`, `rehomedFrom` must be an object of exactly those two keys, with a dictation id (1 to 64
+letters, digits, `-` or `_`) and a part number (0 to 4294967295); anything else is refused by name
+(`message.command.rehomedFrom`, `.dictationId` or `.part`), as a bad `label` is.
+
+The hub keeps these marks in memory, bounded. After a hub restart a part heard before it is not heard again, so its
+phrase, sent again from the journal, has no `soundSha256`; a client that sends its cuts again brings its own marks
+back.
 
 Failures of forwarded sound reach the committer as `{ "kind": "soundNotForwarded", "dictationId", "part", "why" }`, `why`
 one of `holdExpired`, `spoolFull`, `spoolFailed`.

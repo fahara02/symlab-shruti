@@ -179,3 +179,29 @@ test("a re-home moves the open part's numbers with the kept rows, and leaves fin
   assert.deepEqual(await j.rehome("old", "new", { part: 6, start: 9_000 }), { rows: 0, partShift: 6, startShift: 9_000 });
   assert.deepEqual(await store.list(), []);
 });
+
+// covers: REQ-SERVE-053
+test("a moved cut row remembers where its part was first cut, through a reload and a second re-home", async () => {
+  const store = new MemoryStore();
+  const key = await keyFor();
+  const { j } = journal(store, "ann", key);
+  await j.sound("old", 3, 9_000, 0, pcm(800, 1));
+  await j.cut("old", 3, 9_000, 800, true, { label: "guest-1" });
+  await j.sound("old", 4, 9_800, 0, pcm(400, 2));
+  await j.cut("old", 4, 9_800, 400, true);
+  await j.sound("old", 5, 10_200, 0, pcm(300, 3)); // open: no cut yet
+  await j.finished("old", [3]);
+  await j.rehome("old", "mid");
+  // The page reloads: a new journal over the same store sends the cut with its origin.
+  const reloaded = journal(store, "ann", key).j;
+  const cuts = (await reloaded.from("mid", 0, 0)).filter((row) => row.kind === "cut");
+  assert.deepEqual(cuts.map((row) => [row.part, row.mark]), [[0, { rehomedFrom: { dictationId: "old", part: 4 } }]]);
+  // The open part is cut in the new dictation: it was never cut elsewhere.
+  await reloaded.cut("mid", 1, 400, 300, true, { saidAtMs: 5 });
+  await reloaded.rehome("mid", "new");
+  const again = (await reloaded.from("new", 0, 0)).filter((row) => row.kind === "cut");
+  assert.deepEqual(again.map((row) => [row.part, row.mark]), [
+    [0, { rehomedFrom: { dictationId: "old", part: 4 } }],
+    [1, { saidAtMs: 5, rehomedFrom: { dictationId: "mid", part: 1 } }],
+  ]);
+});

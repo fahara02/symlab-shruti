@@ -87,7 +87,7 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let metrics = Arc::new(Metrics::new());
     log_privacy(&plan);
-    let worlds = worlds_of(&mut plan, &metrics)?;
+    let (worlds, marks) = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
     let local_only = access.is_local();
@@ -101,21 +101,18 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
     log_recovery(&recovery);
     let (stop, shutdown) = watch::channel(false);
-    let served = Served::new(ServedParts {
-        hub,
-        identify: access,
-        limits: plan.limits,
-        shutdown: shutdown.clone(),
-        ticker: Arc::new(Notify::new()),
-        metrics,
-        options: ServeOptions {
-            console: plan.console,
-            ready,
-            local_only,
-            allowed_origins: plan.allowed_origins.clone(),
-            websocket_ping: plan.websocket_ping,
+    let served = Served::with_marks(
+        ServedParts {
+            hub,
+            identify: access,
+            limits: plan.limits,
+            shutdown: shutdown.clone(),
+            ticker: Arc::new(Notify::new()),
+            metrics,
+            options: serve_options(&plan, ready, local_only),
         },
-    });
+        marks,
+    );
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
     let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
     Ok(Started {
@@ -123,6 +120,17 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
         stop,
         tasks,
     })
+}
+
+/// The console page, readiness and the browser checks of the plan.
+fn serve_options(plan: &Plan, ready: Arc<AtomicBool>, local_only: bool) -> ServeOptions {
+    ServeOptions {
+        console: plan.console,
+        ready,
+        local_only,
+        allowed_origins: plan.allowed_origins.clone(),
+        websocket_ping: plan.websocket_ping,
+    }
 }
 
 /// Binds every listener and serves it; the bound addresses.
@@ -237,13 +245,18 @@ async fn bind_metrics(
     })
 }
 
-/// The recognisers, keeping heard sound in the spool for profiles that forward it.
+/// The recognisers, keeping heard sound in the spool for profiles that forward it, and the marks
+/// they keep each heard part's digest in, for the transports to add to its phrase.
 fn worlds_of(
     plan: &mut Plan,
     metrics: &Arc<Metrics>,
-) -> Result<crate::worlds::ConfigWorlds, StartError> {
+) -> Result<(crate::worlds::ConfigWorlds, Arc<crate::marks::Marks>), StartError> {
     let spool = spool_of(plan)?;
-    Ok(plan.start_recognisers_with(Arc::clone(metrics), spool))
+    let marks = Arc::new(crate::marks::Marks::default());
+    let worlds = plan
+        .start_recognisers_with(Arc::clone(metrics), spool)
+        .with_marks(Some(Arc::clone(&marks)));
+    Ok((worlds, marks))
 }
 
 /// The spool of forwarded sound (`[admin] sound_spool`), given to the admin plan too.

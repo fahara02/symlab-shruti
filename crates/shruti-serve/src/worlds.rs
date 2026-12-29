@@ -193,6 +193,7 @@ pub struct ConfigWorlds {
     metrics: Arc<Metrics>,
     spool: Option<Arc<crate::forward::Spool>>,
     hooks: Option<Arc<crate::hooks::HttpHooks>>,
+    marks: Option<Arc<crate::marks::Marks>>,
 }
 
 impl ConfigWorlds {
@@ -226,6 +227,7 @@ impl ConfigWorlds {
             metrics,
             spool: None,
             hooks: None,
+            marks: None,
         }
     }
 
@@ -241,6 +243,15 @@ impl ConfigWorlds {
     #[must_use]
     pub fn with_spool(mut self, spool: Option<Arc<crate::forward::Spool>>) -> ConfigWorlds {
         self.spool = spool;
+        self
+    }
+
+    /// Keeps the digest of each heard part's samples (`soundSha256`) in these marks, which the
+    /// server adds to the part's phrase: give the same marks to
+    /// [`crate::served::Served::with_marks`].
+    #[must_use]
+    pub fn with_marks(mut self, marks: Option<Arc<crate::marks::Marks>>) -> ConfigWorlds {
+        self.marks = marks;
         self
     }
 
@@ -269,12 +280,14 @@ impl ConfigWorlds {
             (Some(hooks), Some(dictation)) => Some((Arc::clone(hooks), dictation.clone())),
             _ => None,
         };
+        let sound = self.marks.clone().zip(dictation.cloned());
         Some(Box::new(Metered {
             name: name.to_owned(),
             inner: maker.make(who),
             metrics: Arc::clone(&self.metrics),
             tee,
             vocabulary,
+            sound,
         }))
     }
 
@@ -421,6 +434,8 @@ struct Metered {
     )>,
     /// The host's vocabulary hook and the dictation, for its key terms.
     vocabulary: Option<(Arc<crate::hooks::HttpHooks>, DictationId)>,
+    /// The marks and the dictation that keep each heard part's digest (`soundSha256`).
+    sound: Option<(Arc<crate::marks::Marks>, DictationId)>,
 }
 
 /// A 20 ms frame at 16 kHz.
@@ -497,6 +512,10 @@ impl Recognise for Metered {
 
     fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
         let began = Instant::now();
+        if let (Some((marks, dictation)), Some(part)) = (&self.sound, request.part) {
+            let digest = crate::marks::sound_sha256(request.sound);
+            marks.heard(dictation.as_str(), part.0, digest);
+        }
         let merged = self.with_terms(request);
         let mut with_terms = *request;
         if quiet(request.sound) {
@@ -532,7 +551,37 @@ impl Recognise for Unavailable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shruti_core::{DurationMs, SampleRate};
+    use shruti_core::{DurationMs, PartNo, SampleRate};
+
+    // covers: REQ-SERVE-050
+    #[test]
+    fn each_heard_part_keeps_the_digest_of_its_samples_the_same_in_any_dictation() {
+        let marks = Arc::new(crate::marks::Marks::default());
+        let scripted = Maker::Scripted(vec!["one".to_owned()]);
+        let makers = BTreeMap::from([("stand-in".to_owned(), (scripted, false))]);
+        let worlds = ConfigWorlds::new(makers, Vec::new(), Arc::new(Metrics::new()))
+            .with_marks(Some(Arc::clone(&marks)));
+        let sound: Vec<i16> = (0..1_600_i16).collect();
+        let old = DictationId::parse("d-old").unwrap();
+        let new = DictationId::parse("d-new").unwrap();
+        for (dictation, part) in [(&old, 4), (&new, 0)] {
+            let mut recogniser = worlds.metered("stand-in", (Some(dictation), None)).unwrap();
+            let mut request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(1_000));
+            request.part = Some(PartNo(part));
+            assert!(recogniser.hear_keyed(&request, 7).is_ok());
+        }
+        let digest = |id: &str, part| marks.of(id, part).and_then(|mark| mark.sound_sha256);
+        assert_eq!(digest("d-old", 4), Some(crate::marks::sound_sha256(&sound)));
+        assert_eq!(digest("d-new", 0), digest("d-old", 4), "a part sent again");
+        let mut live = worlds.metered("stand-in", (Some(&new), None)).unwrap();
+        let request = Request::new(&sound[..800], SampleRate(16_000), "en", DurationMs(1_000));
+        assert!(live.hear(&request).is_ok());
+        assert_eq!(
+            digest("d-new", 0),
+            digest("d-old", 4),
+            "live words keep no digest"
+        );
+    }
 
     // covers: REQ-SERVE-043
     #[test]

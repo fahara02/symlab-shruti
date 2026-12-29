@@ -32,7 +32,8 @@ pub enum Control {
 pub enum Outgoing {
     /// A message of the hub.
     Message(ServerMessage),
-    /// A phrase event with what its client said about the part (`label`, `saidAtMs`).
+    /// A phrase event with what is known of its part (`label`, `saidAtMs`, `rehomedFrom`,
+    /// `soundSha256`).
     Marked(ServerMessage, crate::marks::PartMark),
     /// The answer to a sync.
     Synced(u64),

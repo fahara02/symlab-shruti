@@ -77,14 +77,9 @@ fn wav(samples: &[i16], rate: u32) -> Vec<u8> {
     out
 }
 
-/// The SHA-256 of bytes, in hex.
+/// The SHA-256 of bytes, in hex: `Shruti-Sha256`, of the whole WAV body, header included.
 fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
-    digest
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::marks::hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 impl Spool {
@@ -136,6 +131,7 @@ impl Spool {
         }
         let meta = json!({
             "dictationId": dictation.as_str(), "part": part, "sha256": sha256_hex(&body),
+            "soundSha256": crate::marks::sound_sha256(samples),
             "url": plan.url,
             "timeoutMs": u64::try_from(plan.timeout.as_millis()).unwrap_or(u64::MAX),
             "token": plan.token, "keptAtMs": now_ms(),
@@ -270,6 +266,29 @@ fn write_then_rename(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(&temporary, path)
 }
 
+/// The headers of a post that are there only when known: the samples' digest, the part's start,
+/// the tenant, the person and the sink's token.
+fn optional_headers(
+    meta: &Value,
+    start: Option<u64>,
+    (tenant, person): (Option<&str>, Option<&str>),
+) -> Vec<(&'static str, String)> {
+    let text = |key: &str| meta.get(key).and_then(Value::as_str).map(str::to_owned);
+    [
+        ("Shruti-Sound-Sha256", text("soundSha256")),
+        ("Shruti-Part-Start", start.map(|start| start.to_string())),
+        ("Shruti-Tenant", tenant.map(str::to_owned)),
+        ("Shruti-OnBehalfOf", person.map(str::to_owned)),
+        (
+            "Authorization",
+            text("token").map(|token| format!("Bearer {token}")),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| value.map(|value| (name, value)))
+    .collect()
+}
+
 /// Posts one part; the status, or `None` when it did not reach the host.
 fn post(
     meta: &Value,
@@ -300,17 +319,8 @@ fn post(
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
         );
-    if let Some(start) = start {
-        request = request.header("Shruti-Part-Start", start.to_string());
-    }
-    if let Some(tenant) = tenant {
-        request = request.header("Shruti-Tenant", tenant);
-    }
-    if let Some(person) = person {
-        request = request.header("Shruti-OnBehalfOf", person);
-    }
-    if let Some(token) = meta.get("token").and_then(Value::as_str) {
-        request = request.header("Authorization", format!("Bearer {token}"));
+    for (name, value) in optional_headers(meta, start, (tenant, person)) {
+        request = request.header(name, value);
     }
     request
         .send(body)
@@ -345,6 +355,38 @@ mod tests {
         assert_eq!(bytes.get(..4), Some(&b"RIFF"[..]));
         assert_eq!(bytes.get(44..48), Some(&[1, 0, 255, 255][..]));
         assert_eq!(sha256_hex(b"").len(), 64);
+    }
+
+    // covers: REQ-SERVE-050
+    #[test]
+    fn forwarded_sound_says_the_digest_of_its_samples_as_the_phrase_does() {
+        let folder = std::env::temp_dir().join(format!("shruti-forward-{}", std::process::id()));
+        let spool = Spool::new(folder.clone(), 1_000_000, Duration::from_secs(60)).unwrap();
+        let plan = ForwardPlan {
+            url: "http://127.0.0.1:9/".to_owned(),
+            timeout: Duration::from_millis(10),
+            token: None,
+        };
+        let dictation = DictationId::parse("d-1").unwrap();
+        spool.keep((&dictation, 3), (&[1, -1], 16_000), &plan);
+        let (meta, _dictation, part, _kept) = read_meta(&folder.join("d-1.3.json")).unwrap();
+        let body = fs::read(folder.join("d-1.3.wav")).unwrap();
+        assert_eq!(part, 3);
+        let pcm = crate::marks::sound_sha256(&[1, -1]);
+        assert_eq!(
+            meta.get("soundSha256").and_then(Value::as_str),
+            Some(pcm.as_str())
+        );
+        assert_eq!(
+            meta.get("sha256").and_then(Value::as_str),
+            Some(sha256_hex(&body).as_str()),
+            "the old header stays the WAV's"
+        );
+        let samples = body.get(44..).unwrap();
+        let again =
+            crate::marks::hex(ring::digest::digest(&ring::digest::SHA256, samples).as_ref());
+        assert_eq!(again, pcm, "the samples after the 44-byte header");
+        let _gone = fs::remove_dir_all(folder);
     }
 
     #[test]

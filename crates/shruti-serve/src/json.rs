@@ -69,7 +69,8 @@ pub fn read_client_frame(text: &str) -> Result<ClientFrame, JsonProblem> {
     read_client_frame_marked(text).map(|(frame, _mark)| frame)
 }
 
-/// Reads a client's text message, with the marks a `cut` carries (`label`, `saidAtMs`).
+/// Reads a client's text message, with the marks a `cut` carries (`label`, `saidAtMs`,
+/// `rehomedFrom`).
 ///
 /// # Errors
 ///

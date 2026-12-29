@@ -160,13 +160,45 @@ export type TabState =
       offset?: number;
     };
 
+/** Where a part a re-home moved was first cut: the dictation and its part there. */
+export interface RehomedFrom {
+  dictationId: string;
+  part: number;
+}
+
+/**
+ * What the hub adds to a phrase event (`event.phrase`) besides the engine's fields, each only
+ * when known; the committer's pull (`GET /v1/admin/commits`) carries the same.
+ */
+export interface PhraseMarks {
+  /** The host label the part was cut with (`label()`). */
+  label?: string;
+  /** When the part's first sample was said, in milliseconds since the epoch, as the device measured it. */
+  saidAtMs?: number;
+  /**
+   * The part was moved by a re-home: where it was first cut. Its sound may have been heard there
+   * already, its phrase lost when that dictation ended. After two re-homes it still names the
+   * first dictation, so every copy of the part names the same place.
+   */
+  rehomedFrom?: RehomedFrom;
+  /**
+   * Lowercase hex SHA-256 of the part's samples as the hub heard them: 16-bit little-endian
+   * mono samples in order, two bytes each, no WAV header. The same samples give the same digest
+   * in any dictation.
+   */
+  soundSha256?: string;
+}
+
 /** One dictation as this tab sees it. */
 export interface DictationHandle {
   readonly dictationId: string;
   readonly role: Role;
   state(): TabState;
   onState(listener: (state: TabState) => void): () => void;
-  /** Every hub message for the dictation: events, snapshots, live words, readiness, notes. */
+  /**
+   * Every hub message for the dictation: events, snapshots, live words, readiness, notes. A
+   * phrase event's `phrase` also carries the hub's {@link PhraseMarks}.
+   */
   onMessage(listener: (message: ServerMessage) => void): () => void;
   /**
    * Start speaking here with Ison's sink port (`startCapture({ sink })`). `source` names the capture
@@ -191,7 +223,8 @@ export interface DictationHandle {
   /**
    * A host-defined label from now on (1 to 32 letters, digits, - or _; who speaks, say): the open
    * part is cut where it stands and the parts after it carry the label, echoed in their phrases.
-   * Every cut also carries `saidAtMs`, when its first sample was said. `null` clears the label.
+   * Every cut also carries `saidAtMs`, when its first sample was said, and the cut of a part a
+   * re-home moved carries `rehomedFrom`. `null` clears the label.
    */
   label(label: string | null): Promise<void>;
   /** Resolves once the open part is cut AND kept in the device journal; `synced` is separate. */

@@ -1,20 +1,33 @@
-//! What a client says about a part besides its sound, on its `cut`: a host-defined `label` (who
-//! spoke, say) and `saidAtMs`, the wall time of the part's first sample as the client measured it.
-//! The hub keeps them per dictation and part, bounded, and adds them to that part's phrase event
-//! for every session and for the host's committer. The engine's own commands and events do not
-//! change. After a hub restart a client that keeps its sound sends its cuts again, and their marks
-//! come back with them.
+//! What the hub knows of a part besides its words, added to that part's phrase event for every
+//! session and for the host's committer. From the client, on its `cut`: a host-defined `label`
+//! (who spoke, say), `saidAtMs`, the wall time of the part's first sample as the client measured
+//! it, and `rehomedFrom`, where a part moved by a re-home was first cut. From the hub itself:
+//! `soundSha256`, the digest of the part's samples as heard ([`sound_sha256`]). The hub keeps
+//! them per dictation and part, bounded. The engine's own commands and events do not change.
+//! After a hub restart a client that keeps its sound sends its cuts again, and their marks come
+//! back with them; a part heard before the restart is not heard again, so its phrase then has no
+//! `soundSha256`.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use shruti_core::{Event, EventKind};
+use shruti_server::DictationId;
 
 /// The most characters of a label.
 pub const LABEL_CHARS_MAX: usize = 32;
 /// The most marks kept over every dictation; past it the oldest go.
 const MARKS_MAX: usize = 100_000;
+
+/// Where a part moved by a re-home was first cut: the dictation and its part there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RehomedFrom {
+    /// The dictation the part was first cut in.
+    pub dictation: String,
+    /// Its part there.
+    pub part: u32,
+}
 
 /// A part's marks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,38 +40,96 @@ pub struct PartMark {
     pub said_at_ms: Option<u64>,
     /// Its first sample on the dictation's clock, as its cut said (for forwarded sound).
     pub part_start: Option<u64>,
+    /// Where it was first cut, when a re-home moved it, as its cut said.
+    pub rehomed_from: Option<RehomedFrom>,
+    /// The digest of its samples as the hub heard them ([`sound_sha256`]).
+    pub sound_sha256: Option<String>,
+}
+
+/// The lowercase hexadecimal SHA-256 of samples as 16-bit little-endian bytes, two per sample in
+/// order, with no header: what a phrase's `soundSha256` and forwarded sound's
+/// `Shruti-Sound-Sha256` say. The same samples give the same digest in any dictation.
+#[must_use]
+pub fn sound_sha256(samples: &[i16]) -> String {
+    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    for chunk in samples.chunks(4_096) {
+        let bytes: Vec<u8> = chunk
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect();
+        context.update(&bytes);
+    }
+    hex(context.finish().as_ref())
+}
+
+/// Bytes as lowercase hexadecimal.
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The marks kept, with the order they were kept in, so the oldest goes first.
+#[derive(Debug, Default)]
+struct Kept {
+    /// Each part's order and marks.
+    marks: BTreeMap<(String, u32), (u64, PartMark)>,
+    /// The parts by order.
+    by_order: BTreeMap<u64, (String, u32)>,
+    /// The next order.
+    next: u64,
+}
+
+impl Kept {
+    /// Puts a part's marks, made from its old ones, as the newest; the oldest goes when full.
+    fn put(&mut self, key: (String, u32), make: impl FnOnce(Option<PartMark>) -> PartMark) {
+        let old = self.marks.remove(&key).map(|(order, mark)| {
+            let _gone = self.by_order.remove(&order);
+            mark
+        });
+        if self.marks.len() >= MARKS_MAX {
+            if let Some((_order, oldest)) = self.by_order.pop_first() {
+                let _gone = self.marks.remove(&oldest);
+            }
+        }
+        let order = self.next;
+        self.next = self.next.saturating_add(1);
+        let _none = self.by_order.insert(order, key.clone());
+        let _none = self.marks.insert(key, (order, make(old)));
+    }
 }
 
 /// The marks of every dictation.
 #[derive(Debug, Default)]
-pub struct Marks(Mutex<BTreeMap<(String, u32), (u64, PartMark)>>);
+pub struct Marks(Mutex<Kept>);
 
 impl Marks {
-    /// Keeps a part's marks.
+    /// Keeps what a cut said about its part; a digest the hub already has stays.
     pub fn keep(&self, dictation: &str, mark: PartMark) {
-        let mut marks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let order = marks
-            .values()
-            .map(|(order, _)| *order)
-            .max()
-            .map_or(0, |last| last.saturating_add(1));
-        if marks.len() >= MARKS_MAX {
-            let oldest = marks
-                .iter()
-                .min_by_key(|(_key, (order, _))| *order)
-                .map(|(key, _)| key.clone());
-            if let Some(oldest) = oldest {
-                let _gone = marks.remove(&oldest);
-            }
-        }
-        let _old = marks.insert((dictation.to_owned(), mark.part), (order, mark));
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (dictation.to_owned(), mark.part);
+        kept.put(key, |old| PartMark {
+            sound_sha256: mark
+                .sound_sha256
+                .or_else(|| old.and_then(|old| old.sound_sha256)),
+            ..mark
+        });
+    }
+
+    /// Keeps the digest of a part's samples as heard ([`sound_sha256`]); its other marks stay.
+    pub fn heard(&self, dictation: &str, part: u32, digest: String) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.put((dictation.to_owned(), part), |old| PartMark {
+            part,
+            sound_sha256: Some(digest),
+            ..old.unwrap_or_default()
+        });
     }
 
     /// A part's marks, if it has any.
     #[must_use]
     pub fn of(&self, dictation: &str, part: u32) -> Option<PartMark> {
-        let marks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        marks
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.marks
             .get(&(dictation.to_owned(), part))
             .map(|(_order, mark)| mark.clone())
     }
@@ -74,34 +145,24 @@ impl Marks {
     }
 }
 
-/// Takes `label` and `saidAtMs` out of a `cut` command's JSON, so the engine's reader sees the
-/// command it knows. `Err`: a problem with them, its path and what was expected.
+/// A problem with a mark: its path in the command and what was expected.
+pub type MarkProblem = (&'static str, &'static str);
+
+/// Takes `label`, `saidAtMs` and `rehomedFrom` out of a `cut` command's JSON, so the engine's
+/// reader sees the command it knows. `Err`: a problem with them, its path and what was expected.
 ///
 /// # Errors
 ///
-/// A label that is not 1 to 32 letters, digits, `-` or `_`, or a `saidAtMs` that is not a whole
-/// number.
-pub fn take(
-    command: &mut Map<String, Value>,
-) -> Result<Option<PartMark>, (&'static str, &'static str)> {
+/// A label that is not 1 to 32 letters, digits, `-` or `_`, a `saidAtMs` that is not a whole
+/// number, or a `rehomedFrom` that is not `{ dictationId, part }` with a dictation id (1 to 64
+/// letters, digits, `-` or `_`) and a part number (0 to 4294967295).
+pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkProblem> {
     if command.get("kind").and_then(Value::as_str) != Some("cut") {
         return Ok(None);
     }
-    let label = command.remove("label");
-    let said = command.remove("saidAtMs");
-    let label = match label {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) if fits(&text) => Some(text),
-        Some(_) => return Err(("label", "expected 1 to 32 letters, digits, - or _")),
-    };
-    let said_at_ms = match said {
-        None | Some(Value::Null) => None,
-        Some(value) => Some(
-            value
-                .as_u64()
-                .ok_or(("saidAtMs", "expected a whole number"))?,
-        ),
-    };
+    let label = label_of(command.remove("label"))?;
+    let said_at_ms = said_of(command.remove("saidAtMs"))?;
+    let rehomed_from = rehomed_of(command.remove("rehomedFrom"))?;
     let part = command
         .get("part")
         .and_then(Value::as_u64)
@@ -112,6 +173,60 @@ pub fn take(
         label,
         said_at_ms,
         part_start,
+        rehomed_from,
+        sound_sha256: None,
+    }))
+}
+
+/// A cut's `label`, if it has one.
+fn label_of(value: Option<Value>) -> Result<Option<String>, MarkProblem> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if fits(&text) => Ok(Some(text)),
+        Some(_) => Err(("label", "expected 1 to 32 letters, digits, - or _")),
+    }
+}
+
+/// A cut's `saidAtMs`, if it has one.
+fn said_of(value: Option<Value>) -> Result<Option<u64>, MarkProblem> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .map(Some)
+            .ok_or(("saidAtMs", "expected a whole number")),
+    }
+}
+
+/// A cut's `rehomedFrom`, if it has one: `{ dictationId, part }` and nothing else.
+fn rehomed_of(value: Option<Value>) -> Result<Option<RehomedFrom>, MarkProblem> {
+    let object = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(object)) => object,
+        Some(_) => return Err(("rehomedFrom", "expected { dictationId, part }")),
+    };
+    if object
+        .keys()
+        .any(|key| key != "dictationId" && key != "part")
+    {
+        return Err(("rehomedFrom", "expected only dictationId and part"));
+    }
+    let dictation = object
+        .get("dictationId")
+        .and_then(Value::as_str)
+        .and_then(DictationId::parse)
+        .ok_or(("rehomedFrom.dictationId", "expected a dictation id"))?;
+    let part = object
+        .get("part")
+        .and_then(Value::as_u64)
+        .and_then(|part| u32::try_from(part).ok())
+        .ok_or((
+            "rehomedFrom.part",
+            "expected a part number, 0 to 4294967295",
+        ))?;
+    Ok(Some(RehomedFrom {
+        dictation: dictation.as_str().to_owned(),
+        part,
     }))
 }
 
@@ -129,13 +244,21 @@ pub fn add(value: &mut Value, mark: &PartMark) {
     let phrase = value
         .pointer_mut("/event/phrase")
         .and_then(Value::as_object_mut);
-    if let Some(phrase) = phrase {
-        if let Some(label) = &mark.label {
-            let _old = phrase.insert("label".to_owned(), Value::from(label.as_str()));
-        }
-        if let Some(said) = mark.said_at_ms {
-            let _old = phrase.insert("saidAtMs".to_owned(), Value::from(said));
-        }
+    let Some(phrase) = phrase else {
+        return;
+    };
+    if let Some(label) = &mark.label {
+        let _old = phrase.insert("label".to_owned(), Value::from(label.as_str()));
+    }
+    if let Some(said) = mark.said_at_ms {
+        let _old = phrase.insert("saidAtMs".to_owned(), Value::from(said));
+    }
+    if let Some(from) = &mark.rehomed_from {
+        let from = json!({ "dictationId": from.dictation, "part": from.part });
+        let _old = phrase.insert("rehomedFrom".to_owned(), from);
+    }
+    if let Some(digest) = &mark.sound_sha256 {
+        let _old = phrase.insert("soundSha256".to_owned(), Value::from(digest.as_str()));
     }
 }
 
@@ -151,7 +274,6 @@ pub fn add_to_event(value: &mut Value, mark: &PartMark) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn marks_come_off_a_cut_and_bad_ones_are_named() {
@@ -163,6 +285,7 @@ mod tests {
                 label: Some("guest-1".to_owned()),
                 said_at_ms: Some(1_798_000),
                 part_start: Some(0),
+                ..PartMark::default()
             };
             assert_eq!(take(object), Ok(Some(expected)));
             assert!(!object.contains_key("label") && !object.contains_key("saidAtMs"));
@@ -175,5 +298,110 @@ mod tests {
         if let Some(object) = other.as_object_mut() {
             assert_eq!(take(object), Ok(None));
         }
+    }
+
+    // covers: REQ-SERVE-051
+    #[test]
+    fn rehomed_from_comes_off_a_cut_and_bad_ones_are_named() {
+        let mut cut = json!({ "kind": "cut", "part": 0, "partStart": 0, "length": 9,
+            "rehomedFrom": { "dictationId": "d-old_1", "part": 4 } });
+        let object = cut.as_object_mut().unwrap();
+        let from = RehomedFrom {
+            dictation: "d-old_1".to_owned(),
+            part: 4,
+        };
+        let mark = take(object).unwrap().unwrap();
+        assert_eq!(mark.rehomed_from, Some(from));
+        assert!(
+            !object.contains_key("rehomedFrom"),
+            "the engine never sees it"
+        );
+        let refused = [
+            (json!("d-old"), "rehomedFrom"),
+            (
+                json!({ "dictationId": "d", "part": 1, "x": 1 }),
+                "rehomedFrom",
+            ),
+            (
+                json!({ "dictationId": "two words", "part": 1 }),
+                "rehomedFrom.dictationId",
+            ),
+            (
+                json!({ "dictationId": "x".repeat(65), "part": 1 }),
+                "rehomedFrom.dictationId",
+            ),
+            (json!({ "part": 1 }), "rehomedFrom.dictationId"),
+            (
+                json!({ "dictationId": "d", "part": -1 }),
+                "rehomedFrom.part",
+            ),
+            (
+                json!({ "dictationId": "d", "part": 4_294_967_296_u64 }),
+                "rehomedFrom.part",
+            ),
+            (
+                json!({ "dictationId": "d", "part": 1.5 }),
+                "rehomedFrom.part",
+            ),
+        ];
+        for (from, path) in refused {
+            let mut bad = json!({ "kind": "cut", "part": 1, "rehomedFrom": from });
+            let object = bad.as_object_mut().unwrap();
+            assert_eq!(take(object).err().map(|(at, _)| at), Some(path), "{from}");
+        }
+        let mut none = json!({ "kind": "cut", "part": 1, "rehomedFrom": null });
+        let mark = take(none.as_object_mut().unwrap()).unwrap().unwrap();
+        assert_eq!(mark.rehomed_from, None);
+    }
+
+    // covers: REQ-SERVE-050
+    #[test]
+    fn the_sound_digest_is_of_the_samples_alone_as_16_bit_little_endian() {
+        assert_eq!(
+            sound_sha256(&[1, -1]),
+            "16b8cb1fe734fbc60c6763c94c9e4cc55840ae966e7e508ba82f539d82702511"
+        );
+        assert_eq!(
+            sound_sha256(&[]),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        let long: Vec<i16> = (0..10_000_i32)
+            .map(|i| i16::try_from(i * 37 % 2_000 - 1_000).unwrap())
+            .collect();
+        assert_eq!(
+            sound_sha256(&long),
+            "3bcda9901505298c5860fd446db91f39ce828ee146d5704f3eaa9cb5d3f7e0b9"
+        );
+    }
+
+    // covers: REQ-SERVE-050, REQ-SERVE-051
+    #[test]
+    fn a_phrase_carries_its_parts_digest_and_origin_and_a_cut_again_keeps_the_digest() {
+        let marks = Marks::default();
+        let from = RehomedFrom {
+            dictation: "d-old".to_owned(),
+            part: 7,
+        };
+        let cut = PartMark {
+            part: 2,
+            rehomed_from: Some(from),
+            ..PartMark::default()
+        };
+        marks.keep("d-new", cut.clone());
+        marks.heard("d-new", 2, sound_sha256(&[1, -1]));
+        marks.keep("d-new", cut);
+        let mark = marks.of("d-new", 2).unwrap();
+        let mut message = json!({ "event": { "kind": "phrase", "phrase": { "part": 2 } } });
+        add(&mut message, &mark);
+        assert_eq!(
+            message.pointer("/event/phrase/rehomedFrom"),
+            Some(&json!({ "dictationId": "d-old", "part": 7 }))
+        );
+        assert_eq!(
+            message.pointer("/event/phrase/soundSha256"),
+            Some(&json!(sound_sha256(&[1, -1])))
+        );
+        marks.heard("d-other", 0, sound_sha256(&[]));
+        assert_eq!(marks.of("d-other", 0).unwrap().rehomed_from, None);
     }
 }
