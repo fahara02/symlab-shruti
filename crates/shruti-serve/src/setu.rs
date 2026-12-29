@@ -95,25 +95,7 @@ pub fn plan(
     section: &SetuSection,
     plans: &BTreeMap<String, MakerPlan>,
 ) -> Result<SetuPlan, String> {
-    let mut settings = RouterSettings::in_order(&[]);
-    settings.order.clear();
-    for (language, names) in &section.order {
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        settings = settings.for_language(language, &names);
-    }
-    if !settings.order.contains_key("*") {
-        return Err("order: needs \"*\", the members for any other language".to_owned());
-    }
-    if let Some(ms) = section.hedge_ms {
-        settings = settings.hedging_after(ms);
-    }
-    let failures = section.open_after.unwrap_or(settings.open_after);
-    let cool_down = section
-        .cool_down_seconds
-        .map_or(settings.cool_down_ms, |seconds| {
-            seconds.saturating_mul(1_000)
-        });
-    settings = settings.opening_after(failures, cool_down);
+    let settings = settings_of(section)?;
     let mut members: Vec<(String, usize, MakerPlan)> = Vec::new();
     for name in settings.order.values().flatten() {
         if members.iter().any(|(known, _, _)| known == name) {
@@ -138,6 +120,30 @@ pub fn plan(
         settings,
         limits,
     })
+}
+
+/// How the router of a section chooses.
+fn settings_of(section: &SetuSection) -> Result<RouterSettings, String> {
+    let mut settings = RouterSettings::in_order(&[]);
+    settings.order.clear();
+    for (language, names) in &section.order {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        settings = settings.for_language(language, &names);
+    }
+    if !settings.order.contains_key("*") {
+        return Err("order: needs \"*\", the members for any other language".to_owned());
+    }
+    if let Some(ms) = section.hedge_ms {
+        settings = settings.hedging_after(ms);
+    }
+    let failures = section.open_after.unwrap_or(settings.open_after);
+    let cool_down = section
+        .cool_down_seconds
+        .map_or(settings.cool_down_ms, |seconds| {
+            seconds.saturating_mul(1_000)
+        });
+    settings = settings.opening_after(failures, cool_down);
+    Ok(settings)
 }
 
 /// The spend limits of a section; every metered name must be a member.
