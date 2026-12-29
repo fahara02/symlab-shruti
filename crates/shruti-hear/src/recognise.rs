@@ -102,6 +102,9 @@ pub enum HearFailure {
     Broken,
     /// Anything else that went wrong.
     Error,
+    /// The money set aside for the recognisers that cost money is spent for now: the part is
+    /// kept and asked again later.
+    BudgetSpent,
 }
 
 impl HearFailure {
@@ -110,7 +113,7 @@ impl HearFailure {
     pub const fn wish_failed(self) -> WishFailed {
         match self {
             HearFailure::EmptyClip | HearFailure::Refused => WishFailed::Refused,
-            HearFailure::Unavailable => WishFailed::Unavailable,
+            HearFailure::Unavailable | HearFailure::BudgetSpent => WishFailed::Unavailable,
             HearFailure::TimedOut
             | HearFailure::Crashed
             | HearFailure::Broken
@@ -129,6 +132,7 @@ impl HearFailure {
             HearFailure::Crashed => "crashed",
             HearFailure::Broken => "broken answer",
             HearFailure::Error => "error",
+            HearFailure::BudgetSpent => "budget spent",
         }
     }
 }

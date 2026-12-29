@@ -16,6 +16,7 @@ use shruti_core::{DurationMs, TimeMs};
 use shruti_hear::{Clock, HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
 
 use crate::provider::Provider;
+use crate::spend::SpendBook;
 
 /// Failures in a row that open a provider's circuit, by default.
 pub const OPEN_AFTER_DEFAULT: u32 = 3;
@@ -121,6 +122,8 @@ pub struct Router {
     settings: RouterSettings,
     clock: Box<dyn Clock + Send>,
     last: Option<Answered>,
+    /// What is spent on metered providers, and the tenant this router spends for.
+    spend: Option<(SpendBook, Option<String>)>,
 }
 
 impl std::fmt::Debug for Router {
@@ -196,7 +199,29 @@ impl Router {
             settings,
             clock,
             last: None,
+            spend: None,
         })
+    }
+
+    /// The same router, keeping to the budgets of `book` and spending for `tenant`.
+    #[must_use]
+    pub fn spending(mut self, book: SpendBook, tenant: Option<&str>) -> Router {
+        self.spend = Some((book, tenant.map(str::to_owned)));
+        self
+    }
+
+    /// Whether the budget lets `sound_ms` go to the provider named `name`.
+    fn affordable(&self, name: &str, sound_ms: u64) -> bool {
+        self.spend
+            .as_ref()
+            .is_none_or(|(book, tenant)| book.allows(name, tenant.as_deref(), sound_ms, wall_ms()))
+    }
+
+    /// Notes `sound_ms` sent to the provider named `name`.
+    fn spent(&self, name: &str, sound_ms: u64) {
+        if let Some((book, tenant)) = &self.spend {
+            book.spend(name, tenant.as_deref(), sound_ms, wall_ms());
+        }
     }
 
     /// The health of the provider named `name`.
@@ -216,16 +241,16 @@ impl Router {
 
     /// The slots to ask for `language`, in order: named for it (or `*`), hearing it, circuit
     /// closed.
-    fn candidates(&self, language: &str, now: TimeMs) -> Vec<usize> {
+    fn candidates(&self, language: &str, now: TimeMs, sound_ms: u64) -> (Vec<usize>, bool) {
         let names = self
             .settings
             .order
             .get(language)
             .or_else(|| self.settings.order.get("*"));
         let Some(names) = names else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
-        names
+        let open: Vec<usize> = names
             .iter()
             .filter_map(|name| self.slots.iter().position(|slot| &slot.name == name))
             .filter(|index| {
@@ -238,7 +263,18 @@ impl Router {
                     hears && closed
                 })
             })
-            .collect()
+            .collect();
+        let affordable: Vec<usize> = open
+            .iter()
+            .copied()
+            .filter(|index| {
+                self.slots
+                    .get(*index)
+                    .is_some_and(|slot| self.affordable(&slot.name, sound_ms))
+            })
+            .collect();
+        let blocked = affordable.len() < open.len();
+        (affordable, blocked)
     }
 
     /// Counts an answer or a failure of slot `index`.
@@ -277,6 +313,7 @@ impl Router {
             return false;
         }
         let request = call.request;
+        self.spent(&slot.name, sound_ms(request));
         let left = DurationMs(call.deadline.saturating_sub(self.clock.now().0));
         let sound = request.sound.to_vec();
         let language = request.language.to_owned();
@@ -328,7 +365,8 @@ impl Router {
     ) {
         let started = self.clock.now();
         let (sender, receiver) = mpsc::channel();
-        let mut queue = self.candidates(request.language, started);
+        let (mut queue, budget_blocked) =
+            self.candidates(request.language, started, sound_ms(request));
         queue.reverse();
         let call = Call {
             request,
@@ -337,7 +375,11 @@ impl Router {
             queue,
             running: Vec::new(),
             first: None,
-            failure: HearFailure::Unavailable,
+            failure: if budget_blocked {
+                HearFailure::BudgetSpent
+            } else {
+                HearFailure::Unavailable
+            },
             hedged: false,
             sender,
         };
@@ -425,7 +467,7 @@ impl Call<'_, '_> {
     /// Notes a provider's failure; a refusal is kept as the answer over other failures.
     fn failed(&mut self, index: usize, why: HearFailure) {
         self.running.retain(|running| *running != index);
-        if self.failure != HearFailure::Refused {
+        if self.failure != HearFailure::Refused && self.failure != HearFailure::BudgetSpent {
             self.failure = why;
         }
     }
@@ -452,4 +494,22 @@ impl Recognise for Router {
     ) -> Result<HeardTimed, HearFailure> {
         self.route(request, request_key)
     }
+}
+
+/// Milliseconds of sound in the request.
+fn sound_ms(request: &Request<'_>) -> u64 {
+    let samples = u64::try_from(request.sound.len()).unwrap_or(u64::MAX);
+    samples
+        .saturating_mul(1_000)
+        .checked_div(u64::from(request.sample_rate.0))
+        .unwrap_or(0)
+}
+
+/// Milliseconds since 1970 on the wall clock, for the budget's days.
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }

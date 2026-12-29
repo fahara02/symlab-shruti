@@ -381,6 +381,7 @@ impl Metered {
             Err(HearFailure::Crashed) => "crashed",
             Err(HearFailure::Broken) => "broken",
             Err(HearFailure::Error) => "error",
+            Err(HearFailure::BudgetSpent) => "budgetSpent",
             Err(_) => "other",
         };
         self.metrics.heard(&self.name, outcome, began.elapsed());

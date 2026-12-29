@@ -17,6 +17,7 @@ mod named;
 mod provider;
 pub mod providers;
 mod router;
+mod spend;
 
 pub use named::Named;
 pub use provider::Provider;
@@ -24,3 +25,4 @@ pub use router::{
     Answered, BUDGET_MIN_MS, COOL_DOWN_DEFAULT_MS, Health, OPEN_AFTER_DEFAULT, Router, RouterError,
     RouterSettings,
 };
+pub use spend::{SpendBook, SpendLimits};

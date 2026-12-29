@@ -235,3 +235,57 @@ fn a_provider_that_does_not_hear_the_language_is_never_asked_and_bad_settings_ar
     );
     assert!(twice.is_err());
 }
+
+// covers: REQ-SETU-007
+#[test]
+fn a_spent_provider_is_passed_over_for_an_unmetered_one_and_nothing_left_is_budget_spent() {
+    use shruti_setu::{SpendBook, SpendLimits};
+    // Each clip is 100 ms; the cloud provider may have 1 second a day.
+    let book = SpendBook::new(SpendLimits::default().provider("cloud", 1));
+    let mut router = router(
+        vec![Fake::new("cloud"), Fake::new("box")],
+        RouterSettings::in_order(&["cloud", "box"]),
+    )
+    .spending(book.clone(), None);
+    for _ in 0..10 {
+        assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "cloud");
+    }
+    assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "box");
+    assert_eq!(book.sent_ms().get("cloud"), Some(&1_000));
+    assert_eq!(book.sent_ms().get("box"), Some(&100));
+    // Another router on the same book sees what was spent.
+    let mut only_cloud = router_over(vec![Fake::new("cloud")], &["cloud"]).spending(book, None);
+    assert_eq!(
+        hear(&mut only_cloud, "en", 2_000, &[]),
+        Err(HearFailure::BudgetSpent)
+    );
+}
+
+// covers: REQ-SETU-007
+#[test]
+fn a_tenant_day_is_held_on_metered_providers_only_and_days_begin_again() {
+    use shruti_setu::{SpendBook, SpendLimits};
+    let book = SpendBook::new(SpendLimits::default().provider("cloud", 100).per_tenant(1));
+    let mut first = router_over(
+        vec![Fake::new("cloud"), Fake::new("box")],
+        &["cloud", "box"],
+    )
+    .spending(book.clone(), Some("t-1"));
+    for _ in 0..10 {
+        assert_eq!(hear(&mut first, "en", 2_000, &[]).unwrap(), "cloud");
+    }
+    assert_eq!(hear(&mut first, "en", 2_000, &[]).unwrap(), "box");
+    let mut second =
+        router_over(vec![Fake::new("cloud")], &["cloud"]).spending(book.clone(), Some("t-2"));
+    assert_eq!(hear(&mut second, "en", 2_000, &[]).unwrap(), "cloud");
+    // The book's days: what was spent on one day leaves the next untouched.
+    let day = 86_400_000;
+    let fresh = SpendBook::new(SpendLimits::default().provider("cloud", 1));
+    fresh.spend("cloud", None, 1_000, 5 * day + 10);
+    assert!(!fresh.allows("cloud", None, 1, 5 * day + 20));
+    assert!(fresh.allows("cloud", None, 1_000, 6 * day));
+}
+
+fn router_over(providers: Vec<Fake>, names: &[&str]) -> Router {
+    router(providers, RouterSettings::in_order(names))
+}
