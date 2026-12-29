@@ -40,9 +40,11 @@ pub fn envelope(message: &ServerMessage) -> wire::ServerEnvelope {
         ServerMessage::Note(note) => Message::Note(note_of(*note)),
         ServerMessage::Failure(failure) => Message::Failure(failure_of(*failure)),
         ServerMessage::Readiness(readiness) => Message::Readiness(readiness_of(readiness)),
-        ServerMessage::Closed(reason) => Message::Closed(wire::Closed {
-            reason: close_reason(*reason).into(),
-        }),
+        ServerMessage::Closed(reason) | ServerMessage::ClosedFor { reason, .. } => {
+            Message::Closed(wire::Closed {
+                reason: close_reason(*reason).into(),
+            })
+        }
         // A message added to shruti-server after this crate is sent as an empty envelope.
         _ => return wire::ServerEnvelope { message: None },
     };

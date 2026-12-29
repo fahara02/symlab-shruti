@@ -188,6 +188,16 @@ impl Identify for Access {
 }
 
 impl Authorise for Access {
+    fn reason(&self, caller: &Caller, ask: &Ask<'_>) -> Option<String> {
+        let hooks = self.hooks.as_ref()?;
+        let dictation = match ask {
+            Ask::Send { dictation, .. } | Ask::Attach { dictation, .. } => dictation.as_str(),
+            _ => return None,
+        };
+        let person = caller.on_behalf_of.as_deref().unwrap_or(&caller.principal);
+        hooks.reason(dictation, person)
+    }
+
     fn allows(&self, caller: &Caller, ask: &Ask<'_>) -> bool {
         if let Some(hooks) = &self.hooks {
             return hooks.authorise(caller, ask);

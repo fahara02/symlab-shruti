@@ -77,7 +77,8 @@ impl Session {
         let allowed = delegates && authorise.allows(&self.caller, &ask);
         let mut room = room::lock(&self.room);
         if !allowed {
-            room.close_member(self.member, CloseReason::Revoked);
+            let detail = authorise.reason(&self.caller, &ask);
+            room.close_member_for(self.member, CloseReason::Revoked, detail);
             return Err(SendError::Closed(CloseReason::Revoked));
         }
         let context = self.shared.context(self.shared.clock.now());

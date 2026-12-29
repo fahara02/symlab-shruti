@@ -59,9 +59,17 @@ impl Outbox {
 
     /// Closes the session: the reason is its last message. A second close changes nothing.
     pub(crate) fn close(&mut self, reason: CloseReason) {
+        self.close_for(reason, None);
+    }
+
+    /// Closes with the host's own reason, when it gave one.
+    pub(crate) fn close_for(&mut self, reason: CloseReason, detail: Option<String>) {
         if self.closed.is_none() {
             self.closed = Some(reason);
-            self.queue.push_back(ServerMessage::Closed(reason));
+            self.queue.push_back(match detail {
+                Some(detail) => ServerMessage::ClosedFor { reason, detail },
+                None => ServerMessage::Closed(reason),
+            });
         }
     }
 

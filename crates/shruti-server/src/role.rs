@@ -160,6 +160,13 @@ pub enum Ask<'a> {
 pub trait Authorise: Send + Sync {
     /// Whether the caller may do what it asks.
     fn allows(&self, caller: &Caller, ask: &Ask<'_>) -> bool;
+
+    /// The host's own reason for refusing an ask it just refused (shown to the client in the
+    /// closing message, such as "consentWithdrawn"); `None` by default.
+    fn reason(&self, caller: &Caller, ask: &Ask<'_>) -> Option<String> {
+        let _unused = (caller, ask);
+        None
+    }
 }
 
 /// Allows nothing: the hook a hub has until the host gives it one.

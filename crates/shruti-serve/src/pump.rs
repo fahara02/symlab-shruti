@@ -144,7 +144,10 @@ impl Pump {
     /// Sends everything queued now; done after the closing message.
     async fn drain(&mut self, settings: PumpSettings) -> Flow {
         while let Some(message) = self.link.pull() {
-            let last = matches!(message, ServerMessage::Closed(_));
+            let last = matches!(
+                message,
+                ServerMessage::Closed(_) | ServerMessage::ClosedFor { .. }
+            );
             let answer = matches!(
                 message,
                 ServerMessage::Answer { .. } | ServerMessage::NotAllowed { .. }

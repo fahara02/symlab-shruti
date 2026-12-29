@@ -231,6 +231,14 @@ pub enum ServerMessage {
     Readiness(Box<Readiness>),
     /// The last message of a session.
     Closed(CloseReason),
+    /// The last message of a session, with the host's own reason for it (a withdrawn right, for
+    /// example "consentWithdrawn"), when the host gave one.
+    ClosedFor {
+        /// Why, as the hub counts it.
+        reason: CloseReason,
+        /// The host's reason.
+        detail: String,
+    },
 }
 
 /// Why a session ended.

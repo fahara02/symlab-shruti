@@ -220,6 +220,11 @@ impl Room {
 
     /// Ends every session of this caller, as its right was withdrawn.
     pub(crate) fn revoke(&mut self, principal: &str, now: TimeMs) {
+        self.revoke_for(principal, None, now);
+    }
+
+    /// Ends every session of this caller, with the host's reason when it gave one.
+    pub(crate) fn revoke_for(&mut self, principal: &str, detail: Option<&str>, now: TimeMs) {
         let gone: Vec<u64> = self
             .members
             .iter()
@@ -227,18 +232,28 @@ impl Room {
             .map(|(number, _member)| *number)
             .collect();
         for number in gone {
-            self.close_member(number, CloseReason::Revoked);
+            self.close_member_for(number, CloseReason::Revoked, detail.map(str::to_owned));
         }
         self.note_if_alone(now);
     }
 
     /// Ends one session with a reason.
     pub(crate) fn close_member(&mut self, member: u64, reason: CloseReason) {
+        self.close_member_for(member, reason, None);
+    }
+
+    /// Ends one session with a reason, and the host's own reason when it gave one.
+    pub(crate) fn close_member_for(
+        &mut self,
+        member: u64,
+        reason: CloseReason,
+        detail: Option<String>,
+    ) {
         if let Some(gone) = self.members.remove(&member) {
             self.observe.detached(gone.role);
             let notify = {
                 let mut queue = outbox::lock(&gone.outbox);
-                queue.close(reason);
+                queue.close_for(reason, detail);
                 queue.notify()
             };
             if let Some(notify) = notify {

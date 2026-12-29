@@ -400,11 +400,17 @@ impl Hub {
     /// Ends every session of this caller in a dictation, matched by either name (a service, or
     /// the person it acts for): the host withdrew the right.
     pub fn revoke(&self, principal: &str, dictation: &DictationId) {
+        self.revoke_for(principal, dictation, None);
+    }
+
+    /// Ends every session of a caller (by its name, or the person it acts for) on a dictation,
+    /// at once, as withdrawn, with the host's own reason in the closing message when given.
+    pub fn revoke_for(&self, principal: &str, dictation: &DictationId, detail: Option<&str>) {
         let room = lock(&self.shared.registry)
             .get(dictation)
             .map(|entry| Arc::clone(&entry.room));
         if let Some(room) = room {
-            room::lock(&room).revoke(principal, self.shared.clock.now());
+            room::lock(&room).revoke_for(principal, detail, self.shared.clock.now());
         }
     }
 

@@ -320,6 +320,9 @@ pub fn server_json(message: &ServerMessage) -> Value {
         ServerMessage::Readiness(readiness) => {
             json!({ "kind": "readiness", "readiness": readiness_json(readiness) })
         }
+        ServerMessage::ClosedFor { reason, detail } => {
+            json!({ "kind": "closed", "reason": close_reason_name(*reason), "detail": detail })
+        }
         ServerMessage::Closed(reason) => {
             json!({ "kind": "closed", "reason": close_reason_name(*reason) })
         }
