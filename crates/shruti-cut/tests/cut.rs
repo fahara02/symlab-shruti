@@ -21,6 +21,7 @@ const POLICY: CutPolicy = CutPolicy {
     soft_max_ms: 6_500,
     hard_max_ms: 8_000,
     gap_ms: 200,
+    look_back_ms: 300,
 };
 
 /// A sound made of stretches: `true` a voice (loud), `false` the room (quiet). The same
@@ -131,7 +132,7 @@ fn the_vectors_file_matches() {
     let mut text = String::from(concat!(
         "{\n  \"rate\": 16000,\n  \"policy\": { \"minPartMs\": 4000, ",
         "\"breathMs\": 650, \"longPauseMs\": 1000, \"softMaxMs\": 650",
-        "0, \"hardMaxMs\": 8000, \"gapMs\": 200 },\n  \"detector\": { \"ratioPercent",
+        "0, \"hardMaxMs\": 8000, \"gapMs\": 200, \"lookBackMs\": 300 },\n  \"detector\": { \"ratioPercent",
         "\": 300, \"levelMin\": 300 },\n  \"cases\": [\n",
     ));
     let all = cases();

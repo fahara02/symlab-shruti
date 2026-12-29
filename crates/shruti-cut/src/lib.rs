@@ -73,6 +73,8 @@ pub struct Cutter {
     part_samples: u64,
     silence_samples: u64,
     voiced: bool,
+    /// The last `look_back_ms` of frames: their level and whether each was a voice.
+    recent: std::collections::VecDeque<(u32, bool)>,
 }
 
 impl Cutter {
@@ -102,6 +104,7 @@ impl Cutter {
             part_samples: 0,
             silence_samples: 0,
             voiced: false,
+            recent: std::collections::VecDeque::new(),
         })
     }
 
@@ -141,6 +144,7 @@ impl Cutter {
     fn frame_done(&mut self) -> Option<Cut> {
         let voice = self.detector.hear(&self.pending);
         let frame = u64::try_from(self.frame).unwrap_or(0);
+        self.remember(voice);
         self.part_samples = self.part_samples.saturating_add(frame);
         if voice {
             self.voiced = true;
@@ -160,7 +164,57 @@ impl Cutter {
         } else {
             None
         };
-        why.map(|why| self.cut(why))
+        match why {
+            Some(CutWhy::HardMax) if self.policy.look_back_ms > 0 => Some(self.cut_back()),
+            Some(why) => Some(self.cut(why)),
+            None => None,
+        }
+    }
+
+    /// Keeps the last `look_back_ms` of frames.
+    fn remember(&mut self, voice: bool) {
+        if self.policy.look_back_ms == 0 {
+            return;
+        }
+        let kept =
+            usize::try_from(self.policy.look_back_ms.checked_div(20).unwrap_or(0)).unwrap_or(0);
+        self.recent.push_back((self.detector.last_level(), voice));
+        while self.recent.len() > kept.max(1) {
+            let _old = self.recent.pop_front();
+        }
+    }
+
+    /// A cut at the hard limit moved back to the end of the quietest recent frame (the earliest
+    /// of equals): the frames after it begin the next part.
+    fn cut_back(&mut self) -> Cut {
+        let quietest = self
+            .recent
+            .iter()
+            .enumerate()
+            .min_by_key(|(index, (level, _voice))| (*level, *index))
+            .map_or(0, |(index, _)| index);
+        let after: Vec<(u32, bool)> = self
+            .recent
+            .iter()
+            .skip(quietest.saturating_add(1))
+            .copied()
+            .collect();
+        let frame = u64::try_from(self.frame).unwrap_or(0);
+        let carried = u64::try_from(after.len())
+            .unwrap_or(0)
+            .saturating_mul(frame);
+        self.part_samples = self.part_samples.saturating_sub(carried);
+        let cut = self.cut(CutWhy::HardMax);
+        self.part_samples = carried;
+        self.voiced = after.iter().any(|(_level, voice)| *voice);
+        let quiet_tail = after
+            .iter()
+            .rev()
+            .take_while(|(_level, voice)| !*voice)
+            .count();
+        self.silence_samples = u64::try_from(quiet_tail).unwrap_or(0).saturating_mul(frame);
+        self.recent = after.into_iter().collect();
+        cut
     }
 
     fn cut(&mut self, why: CutWhy) -> Cut {
@@ -174,6 +228,7 @@ impl Cutter {
         self.part_samples = 0;
         self.silence_samples = 0;
         self.voiced = false;
+        self.recent.clear();
         cut
     }
 

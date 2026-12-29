@@ -407,7 +407,11 @@ export class Dictation {
     this.speakerTab = tabId;
     this.speakerGone = null;
     this.tabs.get(tabId).replaced = false;
-    const capture = { tabId, captureId, cutter, part: this.nextPart, release, close: () => {}, lastFrameAt: this.env.now(), live: !this.feeding, label: null, saidAtMs: null };
+    const lookBack = Math.floor(((this.env.cutting?.lookBackMs ?? 0) * 16_000) / 1000);
+    const capture = {
+      tabId, captureId, cutter, part: this.nextPart, release, close: () => {}, lastFrameAt: this.env.now(),
+      live: !this.feeding, label: null, saidAtMs: null, queue: [], partStart: this.nextStart, lookBack,
+    };
     this.capture = capture;
     // Ison's port stays open until Ison ends the capture (it drains then), even after this side
     // stopped taking its sound; only then, or after a backstop, is the port closed.
@@ -444,26 +448,38 @@ export class Dictation {
     } else if (event.type === "track" && event.state === "ended") this.stopCapture("stopped").catch(() => {});
   }
 
-  /** Takes captured samples: splits them at each cut, keeps and sends them. */
+  /**
+   * Takes captured samples. They wait in a short queue until they are older than the policy's
+   * look-back (so a cut moved back to a quiet moment never falls in sound already sent), then go
+   * to the part they belong to: kept in the journal and sent.
+   */
   take(pcm) {
     const capture = this.capture;
     const cutter = capture.cutter;
     const chunkStart = cutter.partStart + cutter.openLength;
-    let partStart = cutter.partStart;
-    const cuts = cutter.push(pcm);
-    let at = 0;
-    for (const cut of cuts) {
-      const boundary = cut.partStart + cut.length - chunkStart;
-      this.partSound(capture, cut.partStart, pcm.subarray(at, boundary));
-      at = boundary;
+    capture.queue.push({ start: chunkStart, pcm });
+    for (const cut of cutter.push(pcm)) {
+      const boundary = cut.partStart + cut.length;
+      this.release(capture, boundary);
       this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
-      partStart = cut.partStart + cut.length;
+      capture.partStart = boundary;
     }
-    this.partSound(capture, partStart, pcm.subarray(at));
+    this.release(capture, chunkStart + pcm.length - capture.lookBack);
     this.nextPart = capture.part;
+  }
+
+  /** Sends the queued samples before global sample `upTo` to the open part. */
+  release(capture, upTo) {
+    while (capture.queue.length > 0 && capture.queue[0].start < upTo) {
+      const head = capture.queue[0];
+      const take = Math.min(head.pcm.length, upTo - head.start);
+      this.partSound(capture, capture.partStart, head.pcm.subarray(0, take));
+      if (take === head.pcm.length) capture.queue.shift();
+      else capture.queue[0] = { start: head.start + take, pcm: head.pcm.subarray(take) };
+    }
   }
 
   partSound(capture, partStart, pcm) {
@@ -491,11 +507,13 @@ export class Dictation {
     const capture = this.capture;
     if (!capture) throw coded("notSpeaker", "nothing is being captured here");
     const last = capture.cutter.end();
+    this.release(capture, Number.MAX_SAFE_INTEGER);
     if (last) {
       await this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
+      capture.partStart = last.partStart + last.length;
       this.nextPart = capture.part;
     }
     capture.label = label ?? null;
@@ -528,6 +546,8 @@ export class Dictation {
     setTimeout(capture.closeNow, CLOSE_BACKSTOP_MS).unref?.();
     this.env.post(capture.tabId, { t: "stopCapture", dictationId: this.id, why, captureId: capture.captureId });
     const last = capture.cutter.end();
+    // What waited for the look-back belongs to the last part: it goes now.
+    this.release(capture, Number.MAX_SAFE_INTEGER);
     let kept = Promise.resolve();
     if (last && last.length < TAIL_SAMPLES_MIN) {
       // A scrap too short to hold words: dropped, so no recogniser is asked about it.

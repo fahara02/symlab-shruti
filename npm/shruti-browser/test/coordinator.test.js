@@ -65,7 +65,7 @@ function fakeHub() {
   return hub;
 }
 
-async function setup({ journal = true } = {}) {
+async function setup({ journal = true, cutting = POLICY } = {}) {
   const hub = fakeHub();
   const gone = new Map();
   const dropped = [];
@@ -76,7 +76,7 @@ async function setup({ journal = true } = {}) {
     connect: hub.connect,
     url: "http://hub",
     transport: "ws",
-    cutting: POLICY,
+    cutting,
     detector: {},
     journal: j,
     micLock: async (steal, source = "mic") => {
@@ -427,4 +427,21 @@ test("a part without a voice leaves nothing on the device once the hub took its 
   await call("a", { t: "stopSpeaking", dictationId: "v1" });
   await until(async () => (await coordinator.env.journal.kept()).length === 0);
   assert.deepEqual(await coordinator.env.journal.kept(), [], "no orphan rows");
+});
+
+test("with a look-back, a hard cut moves back to a quiet moment and every part still arrives whole", async () => {
+  const { call, hub } = await setup({ cutting: { ...POLICY, lookBackMs: 300 } });
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  // 7.9 s of voice with a quiet 40 ms at 7.8 s, then more voice.
+  speakFor(port, 7_800);
+  speakFor(port, 40, 30);
+  speakFor(port, 1_200);
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await until(() => hub.dictations.get("v1").commands.filter((c) => c.kind === "cut").length === 2);
+  const cuts = hub.dictations.get("v1").commands.filter((c) => c.kind === "cut");
+  assert.ok(cuts[0].length < 128_000, `the hard cut moved back (${cuts[0].length})`);
+  assert.equal(cuts[1].partStart, cuts[0].length, "the next part begins where it was cut");
+  for (const cut of cuts) assert.equal(hub.covered("v1", cut.part), cut.length, `part ${cut.part} whole`);
 });

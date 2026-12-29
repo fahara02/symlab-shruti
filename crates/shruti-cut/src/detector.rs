@@ -29,6 +29,8 @@ pub struct Detector {
     /// The room's level. It starts where the least level is the threshold, so a recording that
     /// begins with a voice is heard as one.
     floor: u32,
+    /// The last frame's level.
+    last: u32,
 }
 
 impl Detector {
@@ -52,7 +54,11 @@ impl Detector {
             Some(floor) => floor,
             None => 0,
         };
-        Ok(Detector { settings, floor })
+        Ok(Detector {
+            settings,
+            floor,
+            last: 0,
+        })
     }
 
     /// Hears one frame: true when it is a voice. The floor follows a quieter frame at once and a
@@ -61,6 +67,7 @@ impl Detector {
     /// minutes and a long voice is never taken for the room.
     pub fn hear(&mut self, frame: &[i16]) -> bool {
         let level = level(frame);
+        self.last = level;
         let floor = self.floor;
         let threshold = floor
             .saturating_mul(self.settings.ratio_percent)
@@ -76,6 +83,14 @@ impl Detector {
         };
         self.floor = next;
         voice
+    }
+}
+
+impl Detector {
+    /// The level of the last frame heard (the mean of its samples' sizes).
+    #[must_use]
+    pub const fn last_level(&self) -> u32 {
+        self.last
     }
 }
 

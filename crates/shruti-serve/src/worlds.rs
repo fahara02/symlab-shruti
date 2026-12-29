@@ -317,6 +317,18 @@ struct Metered {
     vocabulary: Option<(Arc<crate::hooks::HttpHooks>, DictationId)>,
 }
 
+/// The mean sample size under which a clip is near-silent (the cutter's least voice level).
+const QUIET_LEVEL: u64 = 300;
+
+/// Whether a clip is near-silent: the mean of its samples' sizes under [`QUIET_LEVEL`].
+fn quiet(sound: &[i16]) -> bool {
+    let sum = sound.iter().fold(0_u64, |sum, sample| {
+        sum.saturating_add(u64::from(sample.unsigned_abs()))
+    });
+    let count = u64::try_from(sound.len()).unwrap_or(u64::MAX).max(1);
+    sum.checked_div(count).unwrap_or(0) < QUIET_LEVEL
+}
+
 impl Metered {
     /// Counts one hearing.
     fn count<T>(&self, heard: &Result<T, HearFailure>, began: Instant) {
@@ -368,7 +380,11 @@ impl Recognise for Metered {
         let began = Instant::now();
         let merged = self.with_terms(request);
         let mut with_terms = *request;
-        if !merged.is_empty() {
+        if quiet(request.sound) {
+            // A word list on a near-silent clip is how a recogniser comes to "hear" its terms in
+            // the silence: a quiet part is heard with none.
+            with_terms.words = &[];
+        } else if !merged.is_empty() {
             with_terms.words = &merged;
         }
         let heard = self.inner.hear_keyed(&with_terms, key);

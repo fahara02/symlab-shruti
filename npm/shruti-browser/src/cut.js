@@ -19,6 +19,10 @@ export function checkCutPolicy(policy) {
   if (policy.hardMaxMs < policy.softMaxMs || policy.hardMaxMs > 120_000) problems.push("hardMaxMs out of bounds");
   const gap = policy.gapMs ?? GAP_MS_DEFAULT;
   if (!(Number.isSafeInteger(gap) && gap >= 40 && gap <= policy.breathMs)) problems.push("gapMs out of bounds");
+  const back = policy.lookBackMs ?? 0;
+  if (!(Number.isSafeInteger(back) && back >= 0 && back <= 1000 && back <= policy.hardMaxMs - policy.minPartMs)) {
+    problems.push("lookBackMs out of bounds");
+  }
   return problems;
 }
 
@@ -54,7 +58,9 @@ export class Cutter {
     const problems = checkCutPolicy(policy);
     if (problems.length > 0) throw new RangeError(problems.join("; "));
     if (!(rate >= 8_000 && rate <= 192_000)) throw new RangeError("sampleRate out of bounds");
-    this.policy = { gapMs: GAP_MS_DEFAULT, ...policy };
+    this.policy = { gapMs: GAP_MS_DEFAULT, lookBackMs: 0, ...policy };
+    /** The last lookBackMs of frames: [level, voice]. */
+    this.recent = [];
     this.detector = new Detector(detector);
     this.rate = rate;
     this.frame = Math.max(1, Math.floor(rate / 50));
@@ -104,6 +110,7 @@ export class Cutter {
 
   frameDone() {
     const voice = this.detector.hear(this.pending);
+    this.remember(voice);
     this.partSamples += this.frame;
     if (voice) {
       this.voiced = true;
@@ -119,7 +126,32 @@ export class Cutter {
     if (partMs >= p.hardMaxMs) why = "hardMax";
     else if (partMs >= p.softMaxMs && pauseMs >= this.pauseNeeded(partMs)) why = "breath";
     else if (partMs >= p.minPartMs && pauseMs >= p.longPauseMs) why = "longPause";
+    if (why === "hardMax" && this.policy.lookBackMs > 0) return this.cutBack();
     return why ? this.cut(why) : null;
+  }
+
+  remember(voice) {
+    if (this.policy.lookBackMs === 0) return;
+    const kept = Math.max(1, Math.floor(this.policy.lookBackMs / 20));
+    this.recent.push([this.detector.level, voice]);
+    while (this.recent.length > kept) this.recent.shift();
+  }
+
+  /** The hard cut moved back to the end of the quietest recent frame (the earliest of equals). */
+  cutBack() {
+    let quietest = 0;
+    for (let i = 1; i < this.recent.length; i++) if (this.recent[i][0] < this.recent[quietest][0]) quietest = i;
+    const after = this.recent.slice(quietest + 1);
+    const carried = after.length * this.frame;
+    this.partSamples -= carried;
+    const cut = this.cut("hardMax");
+    this.partSamples = carried;
+    this.voiced = after.some(([, voice]) => voice);
+    let quietTail = 0;
+    for (let i = after.length - 1; i >= 0 && !after[i][1]; i--) quietTail++;
+    this.silenceSamples = quietTail * this.frame;
+    this.recent = after;
+    return cut;
   }
 
   /** Past softMaxMs: the pause that ends a part, from breathMs down to gapMs at hardMaxMs. */
@@ -138,6 +170,7 @@ export class Cutter {
     this.partSamples = 0;
     this.silenceSamples = 0;
     this.voiced = false;
+    this.recent = [];
     return cut;
   }
 

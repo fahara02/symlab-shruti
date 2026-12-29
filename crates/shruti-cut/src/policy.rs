@@ -18,6 +18,10 @@ pub struct CutPolicy {
     /// Past `soft_max_ms` the pause that ends a part shrinks steadily from `breath_ms` to this at
     /// `hard_max_ms`, so a part ends at a gap between words rather than at the hard limit.
     pub gap_ms: u64,
+    /// A part cut at `hard_max_ms` is cut instead at the quietest 20 ms frame within this much
+    /// before it; the frames after that frame begin the next part. 0: cut at `hard_max_ms`.
+    /// The sound of the last `look_back_ms` must not be sent before the cut is known.
+    pub look_back_ms: u64,
 }
 
 /// The longest part any policy may allow.
@@ -39,6 +43,8 @@ pub enum PolicyError {
     HardMax,
     /// `gap_ms` under 40, or over `breath_ms`.
     Gap,
+    /// `look_back_ms` over 1000, or over `hard_max_ms - min_part_ms`.
+    LookBack,
     /// The detector's ratio is under 101 percent or over 10,000.
     Ratio,
     /// The detector's least level is over 32,767.
@@ -58,6 +64,7 @@ impl PolicyError {
             PolicyError::SoftMax => "softMaxMs",
             PolicyError::HardMax => "hardMaxMs",
             PolicyError::Gap => "gapMs",
+            PolicyError::LookBack => "lookBackMs",
             PolicyError::Ratio => "ratioPercent",
             PolicyError::LevelMin => "levelMin",
             PolicyError::SampleRate => "sampleRate",
@@ -97,6 +104,11 @@ impl CutPolicy {
         }
         if self.gap_ms < 40 || self.gap_ms > self.breath_ms {
             return Err(PolicyError::Gap);
+        }
+        if self.look_back_ms > 1_000
+            || self.look_back_ms > self.hard_max_ms.saturating_sub(self.min_part_ms)
+        {
+            return Err(PolicyError::LookBack);
         }
         Ok(())
     }
