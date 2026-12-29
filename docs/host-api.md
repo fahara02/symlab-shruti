@@ -113,8 +113,8 @@ the cached authorise answers for that person and dictation.
 
 The host pulls committed events, stores them, and acks them. Until an event is acked, its dictation's journal is kept,
 past its expiry if need be, but for no more than `commit_hold_seconds`. After that the dictation goes, and the next
-pull reports it once as `{ "kind": "lost", "dictationId", "fromSeq", "toSeq", "phrases", "words" }`: the events that
-were never acked, and how many phrases and words they held.
+pull reports it once as `{ "kind": "lost", "dictationId", "fromSeq", "toSeq", "phrases", "words", "sound" }`: the events
+that were never acked, how many phrases and words they held, and how many parts' sound was never forwarded.
 
 ```
 GET /v1/admin/commits?tenant=tenant-3&max=200&waitMs=20000          # tenant optional; waits up to waitMs for news
@@ -163,9 +163,16 @@ Authorization: Bearer <token_env>
 2xx: taken
 ```
 
-The post never holds the dictation up. A failure or a timeout (once, with no retry) is reported as the failure
-`{ "kind": "soundNotForwarded", "part", "why": "timedOut" | "refused" | "unavailable" }` to every session and to the
-committer, and the sound is released anyway.
+The post never holds the dictation up, and the sound is kept until the host has it:
+
+- On a failure or a timeout the hub posts again with a growing, jittered pause (from 1 s, at most 60 s), for as long as
+  `commit_hold_seconds` allows. The host dedupes by `Shruti-Sha256` and `Shruti-Part`, so a post sent again is safe.
+- The sound is released only on a 2xx, on `410 Gone` (the host does not want it, for example after consent was
+  withdrawn), or when the hold ends. A hold that ends is reported once as the failure
+  `{ "kind": "soundNotForwarded", "part", "why": "holdExpired" }` to every session and to the committer, and counted
+  in the dictation's `lost` (`sound` parts).
+- Sound waiting to be forwarded counts against the dictation's own sound room (`keptSoundMsMax`). When it is full, new
+  sound is refused typed (`overLimit`, limit `kept_sound_ms_max`), never dropped silently.
 
 ## Coming next (1.1, after the above)
 
