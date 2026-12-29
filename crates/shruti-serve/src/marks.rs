@@ -64,9 +64,10 @@ impl Marks {
     /// The marks of the phrase an event carries, if it is a phrase with marks.
     #[must_use]
     pub fn of_event(&self, dictation: &str, event: &Event) -> Option<PartMark> {
-        match &event.kind {
-            EventKind::Phrase(phrase) => self.of(dictation, phrase.part.0),
-            _ => None,
+        if let EventKind::Phrase(phrase) = &event.kind {
+            self.of(dictation, phrase.part.0)
+        } else {
+            None
         }
     }
 }
