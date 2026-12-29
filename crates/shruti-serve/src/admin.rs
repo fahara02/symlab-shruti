@@ -169,6 +169,58 @@ fn body_of(body: &str) -> Result<serde_json::Map<String, Value>, Response> {
     }
 }
 
+/// The fields of an open: profile (required), onBehalfOf, tenant and label (optional); every
+/// problem at once.
+type OpenFields = (String, Option<String>, Option<String>, Option<String>);
+
+fn open_fields(object: &serde_json::Map<String, Value>) -> Result<OpenFields, Response> {
+    let profile = optional_name(object, "profile")
+        .and_then(|found| found.ok_or_else(|| field_problem("profile", "required")));
+    let person = optional_name(object, "onBehalfOf");
+    let tenant = optional_name(object, "tenant");
+    let label = optional_name(object, "label");
+    let problems: Vec<Value> = [
+        profile.as_ref().err(),
+        person.as_ref().err(),
+        tenant.as_ref().err(),
+        label.as_ref().err(),
+    ]
+    .into_iter()
+    .flatten()
+    .cloned()
+    .collect();
+    match (profile, person, tenant, label) {
+        (Ok(profile), Ok(person), Ok(tenant), Ok(label)) => Ok((profile, person, tenant, label)),
+        _ => Err(answer(
+            StatusCode::BAD_REQUEST,
+            &json!({ "problems": problems }),
+        )),
+    }
+}
+
+/// A field's problem, as one entry of a `problems` list.
+fn field_problem(key: &str, problem: &str) -> Value {
+    json!({ "path": key, "problem": problem })
+}
+
+/// An optional host name field: 1 to 128 characters, no control character.
+fn optional_name(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<String>, Value> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text))
+            if !text.is_empty()
+                && text.chars().count() <= hooks::NAME_CHARS_MAX
+                && !text.chars().any(char::is_control) =>
+        {
+            Ok(Some(text.clone()))
+        }
+        Some(_) => Err(field_problem(key, "expected 1 to 128 characters")),
+    }
+}
+
 /// A host name field: 1 to 128 characters, no control character.
 fn name(object: &serde_json::Map<String, Value>, key: &str) -> Result<String, Response> {
     object
@@ -207,15 +259,11 @@ fn owner_parts(owner: Option<&str>) -> (Option<String>, Option<String>, Option<S
 async fn open(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: String) -> Response {
     let opened = (|| {
         let object = body_of(&body)?;
-        let profile = name(&object, "profile")?;
-        let person = name(&object, "onBehalfOf")?;
-        let tenant = name(&object, "tenant")?;
-        let label = object
-            .get("label")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let owner = Caller::new(&format!("{tenant}\u{1f}host"))
-            .acting_for(Some(&person))
+        let (profile, person, tenant, label) = open_fields(&object)?;
+        let principal =
+            tenant.map_or_else(|| "host".to_owned(), |tenant| format!("{tenant}\u{1f}host"));
+        let owner = Caller::new(&principal)
+            .acting_for(person.as_deref())
             .accountable();
         let id = state
             .served

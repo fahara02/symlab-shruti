@@ -95,10 +95,15 @@ impl Caller {
         }
     }
 
-    /// Whether either name is this one: the service's or the person's.
+    /// Whether either name is this one: the service's or the person's. A host's transport may
+    /// put a prefix on the principal ending in U+001F (a tenant, say): the name after it counts.
     #[must_use]
     pub fn named(&self, name: &str) -> bool {
-        self.principal == name || self.on_behalf_of.as_deref() == Some(name)
+        let own = self
+            .principal
+            .rsplit_once('\u{1f}')
+            .map_or(self.principal.as_str(), |(_prefix, own)| own);
+        self.principal == name || own == name || self.on_behalf_of.as_deref() == Some(name)
     }
 }
 

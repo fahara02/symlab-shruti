@@ -6,6 +6,10 @@ import { Cutter } from "./cut.js";
 import { finishedParts } from "./journal.js";
 
 const RANK = { viewer: 0, editor: 1, speaker: 2 };
+/** Ison's codes that mean the microphone itself cannot be used here. */
+const MIC_CODES = new Set(["INVALID_TRACK", "PERMISSION_DENIED", "NOT_ALLOWED", "DEVICE_LOST", "TRACK_ENDED"]);
+/** A last part shorter than this (a quarter second) is cut as silence: too short to hold words. */
+const TAIL_SAMPLES_MIN = 4_000;
 const SENDS_OUT_MAX = 32;
 const LEVEL_EVERY_MS = 100;
 
@@ -27,11 +31,19 @@ export class Dictation {
     this.paused = null; // { part, offset }
     this.speakerGone = null;
     this.micFailed = null;
+    /** Parts cut and not yet finished by the hub (what `offline` reports as kept). */
+    this.pending = new Set();
     this.heardAtMs = null;
     this.nextPart = 0;
     this.nextStart = 0;
     this.outbox = [];
     this.out = 0;
+    /** While a resync runs (a replay after a reconnect, a re-home), live sound waits here. */
+    this.resyncing = false;
+    this.held = [];
+    /** Bumped by a re-home: held sound of an earlier generation is renumbered when released. */
+    this.generation = 0;
+    this.shifts = [];
     this.lastLevelAt = 0;
   }
 
@@ -56,7 +68,28 @@ export class Dictation {
     this.link = "connecting";
     this.changed();
     const opening = hello ?? { kind: "attach", dictationId: this.id, role, receivedSeq, ...(takeOver ? { takeOver: true } : {}), ...(previous?.lease ? { lease: previous.lease } : {}) };
-    const session = await env.connect({
+    let session;
+    try {
+      session = await this.connectAs(opening, role);
+    } catch (problem) {
+      const refusal = problem?.refusal?.kind;
+      if (refusal !== "speakerPresent" || role !== "speaker") {
+        throw coded(refusal ?? "connectFailed", refusal ? `the hub refused: ${refusal}` : String(problem?.message ?? problem));
+      }
+      // Another tab or device holds the speaker: this browser joins as an editor and shows
+      // speakerElsewhere; "use it here" takes over explicitly.
+      this.hubSpeakerElsewhere = true;
+      this.sessionRole = "editor";
+      session = await this.connectAs(opening, "editor");
+    }
+    this.session = session;
+    if (this.id === null) this.id = session.dictationId;
+  }
+
+  /** Connects with this hello as this role. */
+  connectAs(opening, role) {
+    const { env } = this;
+    return env.connect({
       url: env.url,
       transport: env.transport,
       hello: { ...opening, role },
@@ -64,8 +97,6 @@ export class Dictation {
       onMessage: (message) => this.fromHub(message),
       onState: (state) => this.linkState(state),
     });
-    this.session = session;
-    if (this.id === null) this.id = session.dictationId;
   }
 
   linkState(state) {
@@ -76,7 +107,7 @@ export class Dictation {
     else if (state === "connecting" && was !== "offline") this.link = "connecting";
     if (was === "offline" && this.link === "open" && this.sessionRole === "speaker") {
       this.env.stats.reconnects += 1;
-      this.replayAll().catch(() => {});
+      this.resync(() => this.replayAll()).catch(() => {});
     }
     this.changed();
   }
@@ -105,6 +136,7 @@ export class Dictation {
   fromEvent(event) {
     const done = finishedParts(event);
     if (done.length > 0) {
+      for (const part of done) this.pending.delete(part);
       this.env.journal?.finished(this.id, done).catch(() => {});
       const ends = { phrase: event.phrase, notHeard: event.notHeard }[event.kind];
       const last = Math.max(...done);
@@ -153,7 +185,11 @@ export class Dictation {
   }
 
   /** Asks the host for the dictation that takes this one's place, and sends the kept sound there. */
-  async rehome() {
+  rehome() {
+    return this.resync(() => this.rehomeNow());
+  }
+
+  async rehomeNow() {
     this.rehoming = true;
     const oldId = this.id;
     const newId = await this.env.gone(oldId);
@@ -162,7 +198,11 @@ export class Dictation {
       this.end("gone", "no dictation in its place");
       return;
     }
+    await this.env.journal?.flushAll(oldId);
     const moved = (await this.env.journal?.rehome(oldId, newId)) ?? { partShift: 0, startShift: 0 };
+    this.shifts.push(moved);
+    this.generation += 1;
+    this.env.stats.rehomes = (this.env.stats.rehomes ?? 0) + 1;
     this.nextPart = Math.max(0, this.nextPart - moved.partShift);
     this.nextStart = Math.max(0, this.nextStart - moved.startShift);
     if (this.capture) {
@@ -215,13 +255,52 @@ export class Dictation {
   }
 
   answered(answer) {
-    const refused = answer?.refused ?? answer;
-    if (refused?.kind === "gap" && Number.isSafeInteger(refused.expected) && Number.isSafeInteger(answer.part)) {
-      this.replay(answer.part, refused.expected).catch(() => {});
+    if (answer) this.env.stats.lastAckAtMs = this.env.now();
+    // A refusal is `{ kind: "refused", why: { kind: "gap", expected } }`: the hub misses sound
+    // before this frame, so it is sent again from the journal.
+    const why = answer?.kind === "refused" ? answer.why : null;
+    if (why?.kind === "gap" && Number.isSafeInteger(why.expected) && Number.isSafeInteger(answer.part)) {
+      this.resync(() => this.replay(answer.part, why.expected)).catch(() => {});
     }
   }
 
+  /**
+   * Runs `work` (a replay, a re-home) with live sound held back, then releases what was held in
+   * order: nothing live overtakes the sound being sent again, and nothing is sent under a
+   * dictation or part number that no longer holds.
+   */
+  async resync(work) {
+    if (this.resyncing) return work();
+    this.resyncing = true;
+    try {
+      await work();
+    } finally {
+      this.resyncing = false;
+      const held = this.held;
+      this.held = [];
+      for (const item of held) {
+        const { part, partStart } = this.renumbered(item);
+        if (item.kind === "sound") this.sound(part, partStart, item.offset, item.pcm);
+        else this.cut(part, partStart, item.length, item.voiced, item.mark).catch(() => {});
+      }
+    }
+  }
+
+  /** A held item's part and start, after the re-homes since it was held. */
+  renumbered(item) {
+    let { part, partStart } = item;
+    for (const shift of this.shifts.slice(item.generation)) {
+      part = Math.max(0, part - shift.partShift);
+      partStart = Math.max(0, partStart - shift.startShift);
+    }
+    return { part, partStart };
+  }
+
   sound(part, partStart, offset, pcm) {
+    if (this.resyncing) {
+      this.held.push({ kind: "sound", part, partStart, offset, pcm, generation: this.generation });
+      return Promise.resolve();
+    }
     this.env.stats.partsSentSamples = (this.env.stats.partsSentSamples ?? 0) + pcm.length;
     const kept = this.env.journal?.sound(this.id, part, partStart, offset, pcm);
     this.enqueue((session) => session.sound({ part, partStart, offset, pcm }).then((a) => ({ ...a, part })));
@@ -230,6 +309,11 @@ export class Dictation {
 
   /** A part is complete; `mark`: what is said about it (`label`, `saidAtMs`), when known. */
   async cut(part, partStart, length, voiced, mark = {}) {
+    if (this.resyncing) {
+      this.held.push({ kind: "cut", part, partStart, length, voiced, mark, generation: this.generation });
+      return;
+    }
+    this.pending.add(part);
     const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced, mark);
     this.env.stats.partsSent += 1;
     this.enqueue((session) => session.send(cutCommand(part, partStart, length, voiced, mark)));
@@ -267,7 +351,12 @@ export class Dictation {
       this.tabs.get(this.capture.tabId).replaced = true;
       await this.stopCapture("replaced");
     }
-    if (this.capture) return;
+    if (this.capture) {
+      // The same tab speaks again with a new capture: the old one ends, cut and kept.
+      await this.stopCapture("restarted");
+    }
+    this.micFailed = null;
+    this.captureError = null;
     // The hub refused this browser the speaker (another device has it): "use it here" asks the
     // hub to take it over explicitly.
     if (steal && this.hubSpeakerElsewhere) {
@@ -303,6 +392,16 @@ export class Dictation {
   }
 
   fromCapture(event) {
+    // Nothing here may throw back into Ison: a throw there ends the capture (SINK_FAILED).
+    try {
+      this.fromCaptureNow(event);
+    } catch (error) {
+      this.env.stats.workerErrors = (this.env.stats.workerErrors ?? 0) + 1;
+      this.env.onWorkerError?.(error);
+    }
+  }
+
+  fromCaptureNow(event) {
     if (!this.capture) return;
     if (event.type === "frame") {
       this.capture.lastFrameAt = this.env.now();
@@ -310,7 +409,10 @@ export class Dictation {
     }
     else if (event.type === "end") this.stopCapture("stopped").catch(() => {});
     else if (event.type === "error") {
-      this.micFailed = event.code;
+      // Only the microphone's own failures say "microphone blocked"; the others end the capture
+      // with their code, and the tab may speak again.
+      if (MIC_CODES.has(event.code)) this.micFailed = event.code;
+      this.captureError = event.code;
       this.stopCapture("failed").catch(() => {});
     } else if (event.type === "track" && event.state === "ended") this.stopCapture("stopped").catch(() => {});
   }
@@ -395,7 +497,8 @@ export class Dictation {
     const last = capture.cutter.end();
     let kept = Promise.resolve();
     if (last) {
-      kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
+      const voiced = last.voiced && last.length >= TAIL_SAMPLES_MIN;
+      kept = this.cut(capture.part, last.partStart, last.length, voiced, this.markOf(capture));
       capture.part += 1;
     }
     this.nextPart = capture.part;
@@ -439,6 +542,8 @@ export class Dictation {
     const wasSpeaker = this.capture?.tabId === tabId;
     if (!keepTab) this.tabs.delete(tabId);
     if (wasSpeaker) {
+      // The tabs it replaced may take over again: they see speakerGone, not replaced.
+      for (const tab of this.tabs.values()) tab.replaced = false;
       await this.stopCapture("gone");
       this.speakerGone = { part: this.nextPart, offset: 0 };
       this.speakerTab = null;
@@ -458,14 +563,14 @@ export class Dictation {
     if (this.micFailed && tab.role === "speaker" && !this.capture) return { kind: "micFailed", code: this.micFailed };
     if (this.link === "connecting") return { kind: "connecting", attempt: 0 };
     if (this.capture?.tabId === tabId) {
-      if (this.link === "offline") return { kind: "offline", keptParts: this.env.stats.partsKept ?? 0 };
+      if (this.link === "offline") return { kind: "offline", keptParts: this.pending.size };
       return { kind: "speaking", part: this.capture.part, offset: this.capture.sent ?? 0, heardAtMs: this.heardAtMs };
     }
-    if (this.link === "offline") return { kind: "offline", keptParts: this.env.stats.partsKept ?? 0 };
+    if (this.link === "offline") return { kind: "offline", keptParts: this.pending.size };
     if (this.speakerGone) return { kind: "speakerGone", ...this.speakerGone };
     if (this.paused) return { kind: "paused", ...this.paused };
     if (tab.role === "speaker") {
-      if (this.capture) return { kind: "speakerElsewhere" };
+      if (this.capture || this.hubSpeakerElsewhere) return { kind: "speakerElsewhere" };
       const holder = this.env.micHolder?.();
       if (holder && holder !== this) return { kind: "micElsewhere", dictationId: holder.id };
       return { kind: "editing" };

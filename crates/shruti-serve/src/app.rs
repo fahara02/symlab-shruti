@@ -86,7 +86,7 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
 /// Why it did not start.
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let metrics = Arc::new(Metrics::new());
-    log_placers(&plan.profiles);
+    log_privacy(&plan);
     let worlds = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
@@ -296,6 +296,36 @@ fn log_placers(profiles: &[ProfilePlan]) {
         log::line("heard-words-leave-this-computer", &[("for", &"placement")]);
     } else {
         log::line("heard-words-stay-on-this-computer", &[]);
+    }
+    let forwarded = profiles
+        .iter()
+        .filter(|profile| profile.forward.is_some())
+        .count();
+    if forwarded > 0 {
+        log::line("sound-goes-to-the-host", &[("profiles", &forwarded)]);
+    }
+}
+
+/// What leaves this computer, said once at start: heard words, sound to recognisers and to the
+/// host.
+fn log_privacy(plan: &Plan) {
+    log_placers(&plan.profiles);
+    log_sound(&plan.recognisers);
+}
+
+/// Whether sound leaves this computer for a recogniser on a server, said once at start.
+fn log_sound(recognisers: &std::collections::BTreeMap<String, crate::worlds::MakerPlan>) {
+    use crate::worlds::MakerPlan;
+    let remote = recognisers
+        .values()
+        .filter(|plan| matches!(plan, MakerPlan::Http(..) | MakerPlan::HttpJson(..)))
+        .count();
+    if remote > 0 {
+        let fields: [(&str, &dyn std::fmt::Display); 2] =
+            [("for", &"recognition"), ("recognisers", &remote)];
+        log::line("sound-leaves-this-computer", &fields);
+    } else {
+        log::line("sound-stays-on-this-computer", &[]);
     }
 }
 

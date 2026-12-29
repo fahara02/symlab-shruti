@@ -161,13 +161,19 @@ export interface DictationHandle {
    * holds the microphone lock; when another tab holds it, rejects with `speakerElsewhere` and
    * changes nothing (call `takeOver` for "Use it here").
    */
-  speak(sink: MessagePort, options?: { source?: string }): Promise<void>;
+  speak(sink: MessagePort, options?: { source?: string; stop?: () => void }): Promise<void>;
+  /**
+   * The worker stopped taking this tab's sound (replaced, paused, gone, failed, stopped). The
+   * `stop` given to `speak` is called first, so pass `() => capture.stop()` and Ison lets go of
+   * the microphone at once.
+   */
+  onCaptureStopped(listener: (why: string) => void): () => void;
   /**
    * "Use it here": the speaker moves to this tab, and the device's microphone to this dictation.
    * The old speaker is closed as `replaced`; a dictation that held the microphone pauses at its
    * exact sample.
    */
-  takeOver(sink: MessagePort, options?: { source?: string }): Promise<void>;
+  takeOver(sink: MessagePort, options?: { source?: string; stop?: () => void }): Promise<void>;
   /**
    * A host-defined label from now on (1 to 32 letters, digits, - or _; who speaks, say): the open
    * part is cut where it stands and the parts after it carry the label, echoed in their phrases.

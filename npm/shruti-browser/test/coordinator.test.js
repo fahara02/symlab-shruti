@@ -29,6 +29,9 @@ function fakeHub() {
       },
       async sound({ part, offset, pcm }) {
         if (!session.up) throw new Error("disconnected");
+        // As the core with keepsSound: sound after a hole is refused with where it expects.
+        const expected = hub.covered(id, part);
+        if (offset > expected) return { kind: "refused", why: { kind: "gap", expected } };
         const got = record.sound.get(part) ?? new Map();
         got.set(offset, pcm.length);
         record.sound.set(part, got);
@@ -316,4 +319,76 @@ test("a label cuts the open part and marks the parts after it; every cut says wh
   assert.equal(cuts[0].label, undefined, "the part before the label has none");
   assert.equal(cuts[1].label, "guest");
   for (const cut of cuts) assert.ok(Number.isSafeInteger(cut.saidAtMs) && Math.abs(cut.saidAtMs - Date.now()) < 60_000);
+});
+
+test("speaking straight through a drop and the replay loses no sample and sends none out of order", async () => {
+  const { call, hub } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 500);
+  await tick();
+  const session = hub.sessions.at(-1);
+  session.drop();
+  speakFor(port, 1_500);
+  session.back();
+  // Live sound keeps coming while the replay runs.
+  for (let i = 0; i < 10; i++) {
+    speakFor(port, 100);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await until(() => hub.covered("v1", 0) === 48_000, 5_000);
+  assert.equal(hub.covered("v1", 0), 48_000, "3 s of sound, every sample");
+});
+
+test("a tab that was replaced sees speakerGone when the speaking tab goes, and may take over", async () => {
+  const { call, stateOf, gone } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("a", { t: "speak", dictationId: "v1", port: {} });
+  await call("b", { t: "speak", dictationId: "v1", port: {}, steal: true });
+  assert.equal(stateOf("a", "v1").kind, "replaced");
+  gone.get("b")();
+  await until(() => stateOf("a", "v1")?.kind === "speakerGone");
+  assert.equal(stateOf("a", "v1").kind, "speakerGone");
+});
+
+test("a hub that has a speaker elsewhere lets this tab in as an editor showing speakerElsewhere", async () => {
+  const { call, stateOf, hub, coordinator } = await setup();
+  const connect = hub.connect;
+  coordinator.env.connect = async (options) => {
+    if (options.hello.role === "speaker") throw { refusal: { kind: "speakerPresent" } };
+    return connect(options);
+  };
+  const joined = await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  assert.equal(joined.role, "speaker");
+  assert.equal(stateOf("a", "v1").kind, "speakerElsewhere");
+});
+
+test("a capture error that is not the microphone's ends the capture without saying the microphone is blocked", async () => {
+  const { call, stateOf } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  port.onEvent({ type: "error", code: "BUFFER_EXHAUSTED", message: "", sampleOffset: 0 });
+  await until(() => stateOf("a", "v1")?.kind !== "speaking");
+  assert.notEqual(stateOf("a", "v1").kind, "micFailed");
+  await call("a", { t: "speak", dictationId: "v1", port: {} });
+  assert.equal(stateOf("a", "v1").kind, "speaking", "it may speak again");
+});
+
+test("speaking again from the same tab replaces the capture; a scrap of a tail is cut as silence", async () => {
+  const { call, hub, stateOf } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const first = {};
+  await call("a", { t: "speak", dictationId: "v1", port: first });
+  speakFor(first, 100);
+  const second = {};
+  await call("a", { t: "speak", dictationId: "v1", port: second });
+  assert.ok(first.closed, "the old capture is stopped");
+  assert.equal(stateOf("a", "v1").kind, "speaking");
+  await until(() => hub.dictations.get("v1").commands.some((c) => c.kind === "cut"));
+  const tail = hub.dictations.get("v1").commands.find((c) => c.kind === "cut");
+  assert.equal(tail.voiced, false, "100 ms is too short to hold words");
 });

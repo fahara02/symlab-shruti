@@ -231,7 +231,9 @@ class Handle {
     this.dictationId = dictationId;
     this.role = role;
     this.current = state;
-    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set() };
+    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set(), stop: new Set() };
+    /** The page's own stop for the capture it handed over (`speak(sink, { stop })`). */
+    this.stopCapture = null;
   }
 
   from(m) {
@@ -241,6 +243,18 @@ class Handle {
     } else if (m.t === "message") for (const l of this.listeners.message) l(m.message);
     else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
     else if (m.t === "resumeWanted") for (const l of this.listeners.resume) l();
+    else if (m.t === "stopCapture") {
+      // The worker stopped taking this tab's sound (replaced, paused, gone): stop the capture
+      // here at once, so the microphone is let go and Ison never waits on a sink that left.
+      const stop = this.stopCapture;
+      this.stopCapture = null;
+      try {
+        stop?.();
+      } catch {
+        // the capture had already ended
+      }
+      for (const l of this.listeners.stop) l(m.why);
+    }
   }
 
   on(kind, listener) {
@@ -265,10 +279,16 @@ class Handle {
     return this.on("resume", l);
   }
   speak(sink, options = {}) {
+    this.stopCapture = options.stop ?? null;
     return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, source: options.source }, [sink]);
   }
   takeOver(sink, options = {}) {
+    this.stopCapture = options.stop ?? null;
     return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, steal: true, source: options.source }, [sink]);
+  }
+  /** The worker stopped taking this tab's sound; `why`: replaced, paused, gone, failed, stopped. */
+  onCaptureStopped(l) {
+    return this.on("stop", l);
   }
   /** A host label from now on: the open part is cut, and the parts after it carry the label. */
   label(label) {
