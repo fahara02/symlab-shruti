@@ -84,6 +84,17 @@ impl Caller {
         }
     }
 
+    /// The name the hub's per-caller limits count against: the person a service acts for (with
+    /// the service's name, so two services' people never share a count), or the caller itself.
+    /// A service acting for many people thus does not share one person's limits among them all.
+    #[must_use]
+    pub fn accountable(&self) -> String {
+        match &self.on_behalf_of {
+            Some(person) => format!("{}\u{0}{person}", self.principal),
+            None => self.principal.clone(),
+        }
+    }
+
     /// Whether either name is this one: the service's or the person's.
     #[must_use]
     pub fn named(&self, name: &str) -> bool {

@@ -623,3 +623,29 @@ fn the_speaker_is_taken_only_when_asked_and_its_lease_resumes_it() {
         .connect_with(&caller, &hello, &JoinOptions::taking_over());
     assert_eq!(asked.err(), Some(Refusal::SpeakerPresent));
 }
+
+// covers: REQ-SERVER-029
+#[test]
+fn a_service_acting_for_people_counts_each_persons_limits_apart() {
+    let fixture = fixture_with(HubSettings {
+        dictations_per_principal_max: 1,
+        ..hub_settings()
+    });
+    fixture.access.allow("service", Role::Speaker);
+    fixture.access.allow_delegation("service");
+    let service = Caller::new("service");
+    let alice = service.clone().acting_for(Some("alice"));
+    let bob = service.acting_for(Some("bob"));
+    let first = fixture.hub.open(&alice, PROFILE, Role::Speaker).unwrap();
+    // Alice is at her limit; Bob, behind the same service, has his own.
+    let again = fixture.hub.open(&alice, PROFILE, Role::Speaker);
+    assert_eq!(
+        again.err(),
+        Some(Refusal::OverLimit {
+            limit: "dictations_per_principal_max"
+        })
+    );
+    let for_bob = fixture.hub.open(&bob, PROFILE, Role::Speaker);
+    assert!(for_bob.is_ok(), "each person has their own count");
+    drop(first);
+}

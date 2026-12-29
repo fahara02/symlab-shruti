@@ -94,10 +94,12 @@ pub struct HubSettings {
     pub kept_sound_ms_total_max: u64,
     /// Sessions attached to one dictation at once.
     pub sessions_max: u64,
-    /// Dictations one principal (the caller's own name, not the person it acts for) may have
-    /// opened and still live at once; rebuilt dictations count for nobody.
+    /// Dictations one caller may have opened and still live at once: counted per person a
+    /// service acts for (`onBehalfOf`), otherwise per principal; rebuilt dictations count for
+    /// nobody.
     pub dictations_per_principal_max: u64,
-    /// Sessions one principal may have attached at once, over every dictation.
+    /// Sessions one caller may have attached at once, over every dictation: per person a service
+    /// acts for (`onBehalfOf`), otherwise per principal.
     pub sessions_per_principal_max: u64,
     /// Messages waiting in one session's queue; past it the session is closed as too slow.
     pub queue_messages_max: u64,

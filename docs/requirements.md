@@ -304,6 +304,7 @@ The hub and its sessions, before any transport. Every transport runs the contrac
 | REQ-SERVER-026 | The `Debug` form of a dictation id shows only its first four characters. |
 | REQ-SERVER-027 | The file journal's folder is created private to its owner (mode 0700 on Unix). |
 | REQ-SERVER-028 | A speaker's welcome gives it a lease; a speaker resuming with that lease replaces its own earlier connection. Under `takeover = "explicit"` nobody else takes the speaker unless the hello asks to (`takeOver`), and a stale connection of the same caller without the lease is refused with "speaker present"; under `"never"` even asking is refused; `"sameCaller"` keeps 1.0's rule. A takeover gives a new lease, and the old one resumes nothing. |
+| REQ-SERVER-029 | The per-caller limits (dictations and sessions) count per person a service acts for (`onBehalfOf`), keyed with the service's name, so one service acting for many people does not share one person's limits among them all; a caller acting for itself is counted by its own name. |
 
 # Requirements of shruti-hear
 

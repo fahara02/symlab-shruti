@@ -242,10 +242,11 @@ impl Hub {
         let found = shared.settings.profiles.get(profile);
         let settings = found.ok_or(Refusal::UnknownProfile)?.settings().clone();
         let sound_ms = settings.limits().kept_sound_ms_max;
-        let slot = SessionSlot::take(shared, &caller.principal)?;
+        let accountable = caller.accountable();
+        let slot = SessionSlot::take(shared, &accountable)?;
         let id = {
             let registry = lock(&shared.registry);
-            check_totals(&registry, sound_ms, &shared.settings, &caller.principal)?;
+            check_totals(&registry, sound_ms, &shared.settings, &accountable)?;
             self.new_id(&registry)?
         };
         let joining = Joining {
@@ -261,7 +262,7 @@ impl Hub {
         let entry = Entry {
             room: Arc::clone(&room),
             sound_ms,
-            owner: Some(caller.principal.clone()),
+            owner: Some(accountable),
         };
         self.register(&id, entry)?;
         Ok(Session::new(slot, room, attached, (caller, role, id)))
@@ -320,7 +321,7 @@ impl Hub {
         {
             return Err(Refusal::NotAllowed);
         }
-        let slot = SessionSlot::take(shared, &joining.caller.principal)?;
+        let slot = SessionSlot::take(shared, &joining.caller.accountable())?;
         let room = lock(&shared.registry)
             .get(dictation)
             .map(|entry| Arc::clone(&entry.room))
