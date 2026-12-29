@@ -87,8 +87,7 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let metrics = Arc::new(Metrics::new());
     log_placers(&plan.profiles);
-    let spool = spool_of(&mut plan)?;
-    let worlds = plan.start_recognisers_with(Arc::clone(&metrics), spool.clone());
+    let worlds = plan.start_recognisers_with(Arc::clone(&metrics), spool_of(&mut plan)?);
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
     let local_only = access.is_local();
@@ -118,7 +117,6 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
         },
     });
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
-    tasks.extend(spool.map(|spool| tokio::spawn(crate::forward::run(spool, Arc::clone(&served)))));
     let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
     Ok(Started {
         addresses,
@@ -144,6 +142,9 @@ async fn listen_all(
         let listening = bind_metrics(address, served, plan.listen, plan.connection).await?;
         addresses.push(listening.listener.local_addr().unwrap_or(address));
         tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
+    }
+    if let Some(spool) = plan.admin.as_ref().and_then(|admin| admin.spool.clone()) {
+        tasks.push(tokio::spawn(crate::forward::run(spool, Arc::clone(served))));
     }
     if let Some(admin) = plan.admin.clone() {
         let address = admin.listen;
