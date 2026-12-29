@@ -281,9 +281,9 @@ fn a_tenant_day_is_held_on_metered_providers_only_and_days_begin_again() {
     // The book's days: what was spent on one day leaves the next untouched.
     let day = 86_400_000;
     let fresh = SpendBook::new(SpendLimits::default().provider("cloud", 1));
-    fresh.spend("cloud", None, 1_000, 5 * day + 10);
-    assert!(!fresh.allows("cloud", None, 1, 5 * day + 20));
-    assert!(fresh.allows("cloud", None, 1_000, 6 * day));
+    fresh.spend("cloud", None, (1_000, 5 * day + 10));
+    assert!(!fresh.allows("cloud", None, (1, 5 * day + 20)));
+    assert!(fresh.allows("cloud", None, (1_000, 6 * day)));
 }
 
 fn router_over(providers: Vec<Fake>, names: &[&str]) -> Router {

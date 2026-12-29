@@ -72,7 +72,7 @@ impl Hub {
             self.new_id(&registry)?
         };
         let context = shared.context(shared.clock.now());
-        let world = shared.world_for(&id, &settings);
+        let world = shared.world_for(&id, Some(owner), &settings);
         let (driver, first) = Driver::start(settings, world);
         let room = Room::new(id.clone(), driver, first, &context)
             .inspect_err(|_refused| shared.forget_journal(&id))?;

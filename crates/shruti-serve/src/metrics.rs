@@ -31,6 +31,8 @@ pub(crate) struct Counts {
     pub(crate) not_heard: BTreeMap<&'static str, u64>,
     pub(crate) hearings: BTreeMap<(String, &'static str), u64>,
     pub(crate) recogniser_faults: BTreeMap<(String, &'static str, String), u64>,
+    /// The spend books of Setu's routers, by router name: seconds of sound sent per member.
+    pub(crate) spend_books: Vec<(String, shruti_setu::SpendBook)>,
     pub(crate) placements_taken: u64,
     pub(crate) placements_refused: BTreeMap<String, u64>,
     pub(crate) left_not_placed: BTreeMap<String, u64>,
@@ -60,6 +62,8 @@ struct Memory {
 pub struct Metrics {
     counts: Mutex<Counts>,
     memory: Mutex<Memory>,
+    /// The live pass's kill switch: true while live words are stopped for every dictation.
+    live_stopped: std::sync::atomic::AtomicBool,
 }
 
 impl Metrics {
@@ -89,6 +93,24 @@ impl Metrics {
     #[must_use]
     pub fn cuts_remembered(&self) -> usize {
         lock(&self.memory).cuts.len()
+    }
+
+    /// Stops (or starts again) the live pass of every dictation at once: nothing more is sent to
+    /// the live recogniser. The record path is not touched.
+    pub fn stop_live(&self, stopped: bool) {
+        self.live_stopped
+            .store(stopped, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether the live pass is stopped.
+    #[must_use]
+    pub fn live_stopped(&self) -> bool {
+        self.live_stopped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Reports the sound sent to each member of the router named `router`, from its book.
+    pub fn watch_spend(&self, router: &str, book: shruti_setu::SpendBook) {
+        self.counts().spend_books.push((router.to_owned(), book));
     }
 
     /// One hearing of a recogniser: `outcome` is `answered` or the failure's name.

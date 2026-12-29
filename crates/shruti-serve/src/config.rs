@@ -637,6 +637,19 @@ layout = { fields = [{ id = "notes" }] }
             all.contains("recognisers.best") && all.contains("ghost"),
             "{all}"
         );
+        let budgets = routed.replace(
+            "hedge_ms = 2500",
+            "hedge_ms = 2500\ndaily_seconds = { other = 60 }\ntenant_daily_seconds = 30",
+        );
+        let plan = check(&budgets, &environment).unwrap();
+        let Some(MakerPlan::Setu(setu, _)) = plan.recognisers.get("best") else {
+            panic!("no router");
+        };
+        assert_eq!(setu.limits.provider_seconds.get("other"), Some(&60));
+        assert_eq!(setu.limits.tenant_seconds, Some(30));
+        let stranger = budgets.replace("{ other = 60 }", "{ ghost = 60 }");
+        let all = check(&stranger, &environment).err().unwrap().join("\n");
+        assert!(all.contains("daily_seconds"), "{all}");
         let no_star = routed.replace(", \"*\" = [\"stand-in\"]", "");
         let all = check(&no_star, &environment).err().unwrap().join("\n");
         assert!(all.contains("\"*\""), "{all}");

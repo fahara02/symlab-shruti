@@ -99,7 +99,7 @@ fn rebuild(
         _ => return Err(RecoveryFault::NoSettings),
     };
     let sound_ms = settings.limits().kept_sound_ms_max;
-    let world = shared.world_for(id, &settings);
+    let world = shared.world_for(id, None, &settings);
     let (driver, first) = Driver::rebuild(events, world).map_err(RecoveryFault::Rebuild)?;
     let context = shared.context(now);
     let room = Room::new(id.clone(), driver, first, &context)

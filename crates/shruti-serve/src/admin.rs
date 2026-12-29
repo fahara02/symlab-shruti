@@ -98,6 +98,7 @@ pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
         .route("/v1/admin/grants", post(grant).delete(ungrant))
         .route("/v1/admin/commits", get(commits))
         .route("/v1/admin/commits/ack", post(ack))
+        .route("/v1/admin/live", post(live).get(live_state))
         .with_state(state)
 }
 
@@ -518,4 +519,24 @@ async fn ack(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: St
         }
     }
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// The live pass's kill switch: `{"on": false}` stops live words for every dictation at once,
+/// `{"on": true}` starts them again. The record path is never touched.
+async fn live(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: String) -> Response {
+    let object = match body_of(&body) {
+        Ok(object) => object,
+        Err(refused) => return refused,
+    };
+    let Some(on) = object.get("on").and_then(Value::as_bool) else {
+        return (StatusCode::BAD_REQUEST, "on: true or false").into_response();
+    };
+    state.served.metrics.stop_live(!on);
+    live_state(State(state), _admitted).await
+}
+
+/// Whether the live pass is on.
+async fn live_state(State(state): State<Arc<AdminState>>, _admitted: Admitted) -> Response {
+    let on = !state.served.metrics.live_stopped();
+    axum::Json(serde_json::json!({ "on": on })).into_response()
 }

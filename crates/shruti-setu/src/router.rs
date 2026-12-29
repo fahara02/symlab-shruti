@@ -212,15 +212,15 @@ impl Router {
 
     /// Whether the budget lets `sound_ms` go to the provider named `name`.
     fn affordable(&self, name: &str, sound_ms: u64) -> bool {
-        self.spend
-            .as_ref()
-            .is_none_or(|(book, tenant)| book.allows(name, tenant.as_deref(), sound_ms, wall_ms()))
+        self.spend.as_ref().is_none_or(|(book, tenant)| {
+            book.allows(name, tenant.as_deref(), (sound_ms, wall_ms()))
+        })
     }
 
     /// Notes `sound_ms` sent to the provider named `name`.
     fn spent(&self, name: &str, sound_ms: u64) {
         if let Some((book, tenant)) = &self.spend {
-            book.spend(name, tenant.as_deref(), sound_ms, wall_ms());
+            book.spend(name, tenant.as_deref(), (sound_ms, wall_ms()));
         }
     }
 

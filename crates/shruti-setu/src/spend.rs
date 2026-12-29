@@ -73,9 +73,15 @@ impl SpendBook {
         self.limits.provider_seconds.contains_key(provider)
     }
 
-    /// Whether `sound_ms` more may be sent to `provider` for `tenant` at `now_ms`.
+    /// Whether `sound_ms` more may be sent to `provider` for `tenant` at `now_ms` (`at` is
+    /// `(sound_ms, now_ms)`).
     #[must_use]
-    pub fn allows(&self, provider: &str, tenant: Option<&str>, sound_ms: u64, now_ms: u64) -> bool {
+    pub fn allows(
+        &self,
+        provider: &str,
+        tenant: Option<&str>,
+        (sound_ms, now_ms): (u64, u64),
+    ) -> bool {
         let Some(limit) = self.limits.provider_seconds.get(provider) else {
             return true;
         };
@@ -93,8 +99,8 @@ impl SpendBook {
         }
     }
 
-    /// Notes `sound_ms` sent to `provider` for `tenant` at `now_ms`.
-    pub fn spend(&self, provider: &str, tenant: Option<&str>, sound_ms: u64, now_ms: u64) {
+    /// Notes `sound_ms` sent to `provider` for `tenant` at `now_ms` (`at` is `(sound_ms, now_ms)`).
+    pub fn spend(&self, provider: &str, tenant: Option<&str>, (sound_ms, now_ms): (u64, u64)) {
         let metered = self.metered(provider);
         let mut spent = self.lock(now_ms);
         add(&mut spent.total_ms, provider, sound_ms);

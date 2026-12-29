@@ -208,7 +208,23 @@ fn recogniser_families(counts: &Counts) -> Vec<Family> {
                 *value,
             )
         });
+    let sent = counts.spend_books.iter().flat_map(|(router, book)| {
+        book.sent_ms().into_iter().map(move |(member, ms)| {
+            let labels = format!(
+                "router=\"{}\",member=\"{}\"",
+                escape(router),
+                escape(&member)
+            );
+            (series_name("shruti_sound_sent_ms_total", &labels), ms)
+        })
+    });
     vec![
+        Family {
+            name: "shruti_sound_sent_ms_total",
+            help: "Milliseconds of sound sent to each member of a Setu router, hedges included.",
+            kind: "counter",
+            samples: sent.collect(),
+        },
         Family {
             name: "shruti_hearings_total",
             help: "Hearings by recogniser and outcome (answered or the failure).",

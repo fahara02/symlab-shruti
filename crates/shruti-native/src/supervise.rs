@@ -258,7 +258,10 @@ impl NativeRecogniser {
             | HearFailure::Refused
             | HearFailure::Crashed
             | HearFailure::Broken
-            | HearFailure::Error => self.counts.crashes = self.counts.crashes.saturating_add(1),
+            | HearFailure::Error
+            | HearFailure::BudgetSpent => {
+                self.counts.crashes = self.counts.crashes.saturating_add(1)
+            }
             // A failure added after this crate was written counts as a crash.
             _ => self.counts.crashes = self.counts.crashes.saturating_add(1),
         }

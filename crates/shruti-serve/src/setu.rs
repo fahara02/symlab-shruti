@@ -7,13 +7,18 @@
 //! order = { bn = ["scribe", "deepgram"], "*" = ["deepgram", "scribe"] }
 //! hedge_ms = 2500
 //! keyterms_max = { scribe = 100, deepgram = 100 }
+//! daily_seconds = { scribe = 36000 }   # metered members; others (on-box) are never held back
+//! tenant_daily_seconds = 7200          # per tenant, on metered members
 //! ```
+//!
+//! Hedging is off unless `hedge_ms` is set, and a hedge starts only after the first member has
+//! been silent that long, never at once. Every router of the recogniser shares one spend book.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use shruti_hear::Recognise;
-use shruti_setu::{Named, Provider, Router, RouterSettings};
+use shruti_setu::{Named, Provider, Router, RouterSettings, SpendBook, SpendLimits};
 
 use crate::worlds::{Maker, MakerPlan};
 
@@ -35,6 +40,11 @@ pub struct SetuSection {
     /// The most key terms each member takes.
     #[serde(default)]
     keyterms_max: BTreeMap<String, usize>,
+    /// Seconds of sound a day each metered member may be sent.
+    #[serde(default)]
+    daily_seconds: BTreeMap<String, u64>,
+    /// Seconds of sound a day one tenant may send to metered members.
+    tenant_daily_seconds: Option<u64>,
     /// Whether it reads live words.
     #[serde(default)]
     pub live: bool,
@@ -47,6 +57,33 @@ pub struct SetuPlan {
     pub members: Vec<(String, usize, MakerPlan)>,
     /// How the router chooses.
     pub settings: RouterSettings,
+    /// What it may spend.
+    pub limits: SpendLimits,
+}
+
+/// The router and its members, started, with the spend book its routers share.
+pub struct SetuMaker {
+    /// The members, by name, with their key-term limits.
+    pub members: Vec<(String, usize, Maker)>,
+    /// How the router chooses.
+    pub settings: RouterSettings,
+    /// What is spent, shared by every dictation's router.
+    pub book: SpendBook,
+}
+
+/// Starts a plan: its members are started and its spend book is opened.
+#[must_use]
+pub fn start(plan: &SetuPlan) -> SetuMaker {
+    let members = plan
+        .members
+        .iter()
+        .map(|(name, keyterms, member)| (name.clone(), *keyterms, member.start()))
+        .collect();
+    SetuMaker {
+        members,
+        settings: plan.settings.clone(),
+        book: SpendBook::new(plan.limits.clone()),
+    }
 }
 
 /// The plan of a `setu` section, its members taken from `plans` (recognisers of other kinds).
@@ -95,22 +132,37 @@ pub fn plan(
             .unwrap_or(KEYTERMS_DEFAULT);
         members.push((name.clone(), keyterms, plan.clone()));
     }
-    Ok(SetuPlan { members, settings })
+    let mut limits = SpendLimits::default();
+    for (name, seconds) in &section.daily_seconds {
+        if !members.iter().any(|(known, _, _)| known == name) {
+            return Err(format!("daily_seconds: {name:?} is not a member"));
+        }
+        limits = limits.provider(name, *seconds);
+    }
+    if let Some(seconds) = section.tenant_daily_seconds {
+        limits = limits.per_tenant(seconds);
+    }
+    Ok(SetuPlan {
+        members,
+        settings,
+        limits,
+    })
 }
 
-/// A router for one dictation over its members' recognisers.
+/// A router for one dictation over its members' recognisers, spending for `tenant`.
 pub fn make(
-    members: &[(String, usize, Maker)],
-    settings: &RouterSettings,
+    router: &SetuMaker,
+    tenant: Option<&str>,
     make: &dyn Fn(&Maker) -> Box<dyn Recognise + Send>,
 ) -> Option<Box<dyn Recognise + Send>> {
-    let providers: Vec<Box<dyn Provider>> = members
+    let providers: Vec<Box<dyn Provider>> = router
+        .members
         .iter()
         .map(|(name, keyterms, maker)| -> Box<dyn Provider> {
             Box::new(Named::new(name, *keyterms, make(maker)))
         })
         .collect();
     let clock = Box::new(shruti_hear::SystemClock::new());
-    let router = Router::new(providers, settings.clone(), clock).ok()?;
-    Some(Box::new(router))
+    let made = Router::new(providers, router.settings.clone(), clock).ok()?;
+    Some(Box::new(made.spending(router.book.clone(), tenant)))
 }

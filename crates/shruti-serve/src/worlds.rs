@@ -85,17 +85,13 @@ impl MakerPlan {
             MakerPlan::Http(settings, _live) => Maker::Http(settings.clone()),
             MakerPlan::HttpJson(settings, _live) => Maker::HttpJson(settings.clone()),
             MakerPlan::Scripted(text, _live) => Maker::Scripted(text.clone()),
-            MakerPlan::Setu(plan, _live) => {
-                let members = plan
-                    .members
-                    .iter()
-                    .map(|(name, keyterms, member)| (name.clone(), *keyterms, member.start()))
-                    .collect();
-                Maker::Setu(members, plan.settings.clone())
-            }
+            MakerPlan::Setu(plan, _live) => Maker::Setu(Box::new(crate::setu::start(plan))),
         }
     }
 }
+
+/// Whom a recogniser is made for: the dictation, when known, and its owner's tenant.
+pub type Who<'a> = (Option<&'a DictationId>, Option<&'a str>);
 
 /// Makes a dictation's recogniser of one name.
 pub enum Maker {
@@ -107,8 +103,8 @@ pub enum Maker {
     HttpJson(Box<HttpJsonSettings>),
     /// Fixed words, part after part.
     Scripted(Vec<String>),
-    /// Setu's router: its members, started, and how it chooses.
-    Setu(Vec<(String, usize, Maker)>, shruti_setu::RouterSettings),
+    /// Setu's router: its members, started, how it chooses, and its spend book.
+    Setu(Box<crate::setu::SetuMaker>),
 }
 
 impl Maker {
@@ -116,8 +112,8 @@ impl Maker {
     fn natives_into(&self, found: &mut Vec<Arc<Mutex<NativeRecogniser>>>) {
         match self {
             Maker::Native(shared) => found.push(Arc::clone(shared)),
-            Maker::Setu(members, _settings) => {
-                for (_name, _keyterms, member) in members {
+            Maker::Setu(router) => {
+                for (_name, _keyterms, member) in &router.members {
                     member.natives_into(found);
                 }
             }
@@ -127,7 +123,7 @@ impl Maker {
 
     /// A recogniser for one dictation; an HTTP recogniser sends a hash of the dictation's id
     /// ([`idempotency_name`]) as the start of its `Idempotency-Key`.
-    fn make(&self, dictation: Option<&DictationId>) -> Box<dyn Recognise + Send> {
+    fn make(&self, (dictation, tenant): Who<'_>) -> Box<dyn Recognise + Send> {
         match self {
             Maker::Native(shared) => Box::new(SharedNative(Arc::clone(shared))),
             Maker::Http(settings) => match HttpRecogniser::new(settings.clone()) {
@@ -148,9 +144,9 @@ impl Maker {
                 let script = lines.iter().map(|line| Scripted::text(line)).collect();
                 Box::new(ScriptedRecogniser::new(script))
             }
-            Maker::Setu(members, settings) => {
-                let each = |member: &Maker| member.make(dictation);
-                crate::setu::make(members, settings, &each).unwrap_or_else(|| Box::new(Unavailable))
+            Maker::Setu(router) => {
+                let each = |member: &Maker| member.make((dictation, tenant));
+                crate::setu::make(router, tenant, &each).unwrap_or_else(|| Box::new(Unavailable))
             }
         }
     }
@@ -192,10 +188,15 @@ impl ConfigWorlds {
             .iter()
             .find(|(_name, (_maker, live))| *live)
             .map(|(name, _maker)| name.clone());
-        let makers = makers
+        let makers: BTreeMap<String, Maker> = makers
             .into_iter()
             .map(|(name, (maker, _live))| (name, maker))
             .collect();
+        for (name, maker) in &makers {
+            if let Maker::Setu(router) = maker {
+                metrics.watch_spend(name, router.book.clone());
+            }
+        }
         ConfigWorlds {
             makers,
             live,
@@ -222,12 +223,8 @@ impl ConfigWorlds {
     }
 
     /// A recogniser of this name for one dictation, its hearings counted.
-    fn metered(
-        &self,
-        name: &str,
-        dictation: Option<&DictationId>,
-    ) -> Option<Box<dyn Recognise + Send>> {
-        self.metered_for(name, dictation, None)
+    fn metered(&self, name: &str, who: Who<'_>) -> Option<Box<dyn Recognise + Send>> {
+        self.metered_for(name, who, None)
     }
 
     /// As [`ConfigWorlds::metered`], keeping each heard part's sound for the host when its
@@ -235,10 +232,11 @@ impl ConfigWorlds {
     fn metered_for(
         &self,
         name: &str,
-        dictation: Option<&DictationId>,
+        who: Who<'_>,
         forward: Option<&crate::forward::ForwardPlan>,
     ) -> Option<Box<dyn Recognise + Send>> {
         let maker = self.makers.get(name)?;
+        let dictation = who.0;
         let tee = match (&self.spool, dictation, forward) {
             (Some(spool), Some(dictation), Some(plan)) => {
                 Some((Arc::clone(spool), dictation.clone(), plan.clone()))
@@ -251,7 +249,7 @@ impl ConfigWorlds {
         };
         Some(Box::new(Metered {
             name: name.to_owned(),
-            inner: maker.make(dictation),
+            inner: maker.make(who),
             metrics: Arc::clone(&self.metrics),
             tee,
             vocabulary,
@@ -259,7 +257,7 @@ impl ConfigWorlds {
     }
 
     /// The world of a dictation, with its id when known.
-    fn world(&self, dictation: Option<&DictationId>, settings: &Settings) -> World {
+    fn world(&self, who: Who<'_>, settings: &Settings) -> World {
         let mut recognisers: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
         let named = (0..=u16::MAX).map_while(|number| settings.recogniser(RecogniserNo(number)));
         let forward = self
@@ -268,7 +266,7 @@ impl ConfigWorlds {
             .find(|profile| profile.settings == *settings)
             .and_then(|profile| profile.forward.as_ref());
         for recogniser in named {
-            if let Some(metered) = self.metered_for(recogniser.name(), dictation, forward) {
+            if let Some(metered) = self.metered_for(recogniser.name(), who, forward) {
                 let _none = recognisers.insert(recogniser.name().to_owned(), metered);
             }
         }
@@ -276,7 +274,13 @@ impl ConfigWorlds {
             .live
             .as_ref()
             .filter(|_name| settings.live_words())
-            .and_then(|name| self.metered(name, dictation));
+            .and_then(|name| self.metered(name, who))
+            .map(|inner| -> Box<dyn Recognise + Send> {
+                Box::new(LiveGate {
+                    inner,
+                    metrics: Arc::clone(&self.metrics),
+                })
+            });
         let profile = self
             .profiles
             .iter()
@@ -302,11 +306,50 @@ impl ConfigWorlds {
 
 impl Worlds for ConfigWorlds {
     fn make(&self, settings: &Settings) -> World {
-        self.world(None, settings)
+        self.world((None, None), settings)
     }
 
     fn make_for(&self, dictation: &DictationId, settings: &Settings) -> World {
-        self.world(Some(dictation), settings)
+        self.world((Some(dictation), None), settings)
+    }
+
+    fn make_owned(
+        &self,
+        dictation: &DictationId,
+        owner: Option<&str>,
+        settings: &Settings,
+    ) -> World {
+        // The owner is the hooks' principal (with its tenant) and the person, joined by NUL.
+        let principal = owner.map(|owner| {
+            owner
+                .split_once('\u{0}')
+                .map_or(owner, |(principal, _)| principal)
+        });
+        let tenant = principal.and_then(|principal| crate::hooks::split(principal).1);
+        self.world((Some(dictation), tenant), settings)
+    }
+}
+
+/// The live recogniser behind the kill switch: while the live pass is stopped it answers at
+/// once that its budget is spent, sending nothing; the record path never passes here.
+struct LiveGate {
+    inner: Box<dyn Recognise + Send>,
+    metrics: Arc<Metrics>,
+}
+
+impl Recognise for LiveGate {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        if self.metrics.live_stopped() {
+            return Err(HearFailure::BudgetSpent);
+        }
+        self.inner.hear(request)
+    }
+
+    fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
+        if self.metrics.live_stopped() {
+            return Err(HearFailure::BudgetSpent);
+        }
+        self.inner.hear_keyed(request, key)
     }
 }
 
@@ -448,5 +491,35 @@ impl Recognise for Unavailable {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
         shruti_hear::refuse_empty(request)?;
         Err(HearFailure::Unavailable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shruti_core::{DurationMs, SampleRate};
+
+    // covers: REQ-SERVE-043
+    #[test]
+    fn the_live_kill_switch_stops_sending_at_once_and_starts_again() {
+        let metrics = Arc::new(Metrics::new());
+        let inner = ScriptedRecogniser::new(vec![Scripted::text("one"), Scripted::text("two")]);
+        let calls = inner.calls();
+        let mut gate = LiveGate {
+            inner: Box::new(inner),
+            metrics: Arc::clone(&metrics),
+        };
+        let sound = [500_i16; 1_600];
+        let request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(1_000));
+        assert!(gate.hear(&request).is_ok());
+        metrics.stop_live(true);
+        assert_eq!(gate.hear(&request).err(), Some(HearFailure::BudgetSpent));
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "nothing sent while stopped"
+        );
+        metrics.stop_live(false);
+        assert!(gate.hear(&request).is_ok());
     }
 }

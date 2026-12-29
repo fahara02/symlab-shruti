@@ -42,6 +42,19 @@ pub trait Worlds: Send + Sync {
         let _same_for_every_dictation = dictation;
         self.make(settings)
     }
+
+    /// The world for this dictation with its owner, the name its limits count against, when the
+    /// hub knows it (`None` for a dictation rebuilt from its journal after a restart). A host
+    /// that keeps budgets per owner reads it here. The default is [`Worlds::make_for`].
+    fn make_owned(
+        &self,
+        dictation: &DictationId,
+        owner: Option<&str>,
+        settings: &Settings,
+    ) -> World {
+        let _no_budgets_per_owner = owner;
+        self.make_for(dictation, settings)
+    }
 }
 
 /// Everything a hub is made of.
@@ -260,7 +273,7 @@ impl Hub {
             lease: None,
         };
         // Started outside the registry: its first records are synced to the journal.
-        let (room, attached) = self.start_room(&id, settings, joining)?;
+        let (room, attached) = self.start_room(&id, settings, (joining, &accountable))?;
         let room = Arc::new(Mutex::new(room));
         let entry = Entry {
             room: Arc::clone(&room),
@@ -300,11 +313,11 @@ impl Hub {
         &self,
         id: &DictationId,
         settings: Settings,
-        joining: Joining<'_>,
+        (joining, owner): (Joining<'_>, &str),
     ) -> Result<(Room, Attached), Refusal> {
         let shared = &self.shared;
         let context = shared.context(shared.clock.now());
-        let world = shared.world_for(id, &settings);
+        let world = shared.world_for(id, Some(owner), &settings);
         let (driver, first) = Driver::start(settings, world);
         let started = Room::new(id.clone(), driver, first, &context).and_then(|mut room| {
             let attached = room.attach(joining, &context)?;
@@ -480,8 +493,13 @@ impl Shared {
     }
 
     /// The host's world for a dictation, on the hub's clock.
-    pub(crate) fn world_for(&self, dictation: &DictationId, settings: &Settings) -> World {
-        let mut world = self.worlds.make_for(dictation, settings);
+    pub(crate) fn world_for(
+        &self,
+        dictation: &DictationId,
+        owner: Option<&str>,
+        settings: &Settings,
+    ) -> World {
+        let mut world = self.worlds.make_owned(dictation, owner, settings);
         world.clock = Box::new(DriverClock(Arc::clone(&self.clock)));
         world
     }
