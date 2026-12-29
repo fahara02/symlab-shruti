@@ -32,6 +32,6 @@ pub use router::{
     Answered, BUDGET_MIN_MS, COOL_DOWN_DEFAULT_MS, Health, OPEN_AFTER_DEFAULT, Router, RouterError,
     RouterSettings,
 };
-pub use spend::{SpendBook, SpendLimits};
 pub use socket::{STREAM_CONNECT_DEFAULT_MS, STREAM_QUEUE_DEFAULT, StreamSetupError};
+pub use spend::{SpendBook, SpendLimits};
 pub use stream::{LiveStream, LiveText, LiveWords, Streamer};
