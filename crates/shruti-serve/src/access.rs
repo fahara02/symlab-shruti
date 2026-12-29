@@ -57,6 +57,8 @@ struct Grant {
 pub struct Access {
     grants: Vec<Grant>,
     local: bool,
+    /// The host's HTTP hooks (`mode = "http"`), which answer instead of the tokens.
+    hooks: Option<std::sync::Arc<crate::hooks::HttpHooks>>,
 }
 
 /// Why a token was not added.
@@ -132,6 +134,19 @@ impl Access {
         }
     }
 
+    /// Asks the host's HTTP hooks who a caller is and what it may do (`mode = "http"`).
+    #[must_use]
+    pub fn with_hooks(mut self, hooks: std::sync::Arc<crate::hooks::HttpHooks>) -> Access {
+        self.hooks = Some(hooks);
+        self
+    }
+
+    /// The host's HTTP hooks, if any (for the admin API's grants).
+    #[must_use]
+    pub fn hooks(&self) -> Option<&std::sync::Arc<crate::hooks::HttpHooks>> {
+        self.hooks.as_ref()
+    }
+
     /// Whether callers from a loopback address are let in by their address alone.
     #[must_use]
     pub const fn is_local(&self) -> bool {
@@ -149,6 +164,11 @@ impl Access {
 
 impl Identify for Access {
     fn identify(&self, credentials: &Credentials<'_>) -> Option<Caller> {
+        if let Some(hooks) = &self.hooks {
+            return credentials
+                .bearer
+                .and_then(|token| hooks.identify(token, credentials.peer));
+        }
         if let Some(bearer) = credentials.bearer {
             let found = self.grants.iter().find(|grant| same(&grant.token, bearer));
             return found.map(|grant| Caller::new(&grant.principal));
@@ -169,6 +189,9 @@ impl Identify for Access {
 
 impl Authorise for Access {
     fn allows(&self, caller: &Caller, ask: &Ask<'_>) -> bool {
+        if let Some(hooks) = &self.hooks {
+            return hooks.authorise(caller, ask);
+        }
         if self.local && caller.principal == LOCAL_PRINCIPAL {
             return true;
         }

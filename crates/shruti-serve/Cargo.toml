@@ -63,6 +63,8 @@ rustls-pki-types = { version = "=1.16.0", features = ["std"] }
 tokio-stream = { version = "=0.1.19", default-features = false }
 # Stream and sink combinators for WebSocket halves. MIT OR Apache-2.0.
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
+# The host's HTTP hooks (identify, authorise, the sound sink), the same client shruti-hear uses. MIT OR Apache-2.0.
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 # The config file only: TOML into plain structs. MIT OR Apache-2.0.
 serde = { version = "=1.0.230", features = ["derive"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }

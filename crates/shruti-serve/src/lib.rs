@@ -48,6 +48,7 @@ pub mod grpc;
 pub mod guard;
 #[doc(hidden)]
 pub mod histogram;
+pub mod hooks;
 #[doc(hidden)]
 pub mod http;
 #[doc(hidden)]

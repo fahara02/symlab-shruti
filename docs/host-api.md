@@ -1,0 +1,176 @@
+# Host API: hooks, admin and committer (1.1, draft)
+
+A host runs `shruti-server` beside its own server. The hub asks the host who a caller is and what they may do, over
+HTTP. The host opens and ends dictations, grants and revokes rights, and stores the committed text, through an admin
+listener that only the host can reach.
+
+Names in these messages are the host's own ids. The hub never logs them, and never logs tokens or text.
+
+## Configuration
+
+```toml
+[authorise]
+mode = "http"
+identify_url = "http://127.0.0.1:3000/hooks/identify"
+authorise_url = "http://127.0.0.1:3000/hooks/authorise"
+hook_token_env = "SHRUTI_HOOK_TOKEN"   # sent to both hooks as `Authorization: Bearer …`
+cache_seconds = 30                     # authorise answers kept this long (0 to 300)
+timeout_ms = 2000                      # a hook slower than this counts as "no"
+
+[admin]
+listen = "127.0.0.1:7710"              # its own listener, never the public one
+allowed_from = ["127.0.0.1"]           # peers that may connect; any other is refused before reading
+token_env = "SHRUTI_ADMIN_TOKEN"       # every admin request carries `Authorization: Bearer …`
+commit_hold_seconds = 3600             # a dictation whose commits are not all acked is kept this long past its expiry
+```
+
+## Hooks (the hub calls the host)
+
+### Identify
+
+The hub calls this once per connection, before the WebSocket upgrade or HTTP session, with the credential the client
+presented: the `bearer.<token>` WebSocket protocol, or `Authorization: Bearer`. Use a single-use, short-lived ticket
+here, not a session token.
+
+```
+POST identify_url
+{ "token": "…", "peer": "203.0.113.7:51544" }
+
+200 { "principal": "user-17", "onBehalfOf": "person-4711", "tenant": "tenant-3" }   # onBehalfOf, tenant optional
+401 or 403                                                                            # unknown caller: refused, no socket
+```
+
+A timeout, a 5xx or a body that does not fit counts as an unknown caller.
+
+### Authorise
+
+The hub calls this for every open, attach and message. Answers are cached per `(principal, onBehalfOf, tenant, ask)`
+for `cache_seconds`, so the frames of a session never wait on the host. A grant pushed through the admin API answers
+first, without a call.
+
+```
+POST authorise_url
+{ "principal": "user-17", "onBehalfOf": "person-4711", "tenant": "tenant-3",
+  "ask": { "kind": "open", "profile": "notes", "role": "speaker" } }
+  # or { "kind": "attach", "dictationId": "…", "role": "editor" }
+  # or { "kind": "message", "dictationId": "…", "role": "speaker" }
+
+200 { "allow": true }
+200 { "allow": false, "reason": "consentWithdrawn" }    # reason: up to 64 letters, digits, - or _
+```
+
+When an answer turns from allow to deny, the session is closed at its next message as
+`{ "kind": "closed", "reason": "revoked", "detail": "<reason>" }`.
+
+## Admin (the host calls the hub)
+
+Every request carries `Authorization: Bearer <admin token>` and comes from an `allowed_from` address. Bodies are JSON;
+errors are `{ "problem": "…", "path": "…" }` with 400, 401, 403, 404 or 409.
+
+### Dictations
+
+```
+POST /v1/admin/dictations
+{ "profile": "notes", "onBehalfOf": "person-4711", "tenant": "tenant-3", "label": "visit-889" }   # label optional, ≤ 128 chars
+201 { "dictationId": "…" }
+```
+
+The host opens the dictation without holding a session. A client then attaches to it, as speaker, with its own ticket.
+A dictation that nobody attaches to expires after `resumeSeconds`, as any other.
+
+```
+GET /v1/admin/dictations?onBehalfOf=person-4711&tenant=tenant-3      # both filters optional
+200 { "dictations": [ { "dictationId": "…", "profile": "notes", "onBehalfOf": "person-4711", "tenant": "tenant-3",
+                         "label": "visit-889", "sessions": 2, "speaker": true, "latestSeq": 41, "ackedSeq": 38,
+                         "expiresAtMs": null } ] }
+
+POST /v1/admin/dictations/{id}/end
+{ "reason": "visitClosed" }                                          # optional
+204
+```
+
+`end` stops the dictation: its sessions are closed as `revoked` with the reason. Its commits stay readable until they
+are acked or the hold runs out.
+
+### Grants
+
+A grant lets a person have roles on one dictation until a moment, without asking the authorise hook.
+
+```
+POST /v1/admin/grants
+{ "dictationId": "…", "person": "person-4711", "roles": ["speaker", "editor"], "untilMs": 1798400000000 }   # untilMs optional
+204
+
+DELETE /v1/admin/grants
+{ "dictationId": "…", "person": "person-4711", "reason": "consentWithdrawn" }
+204
+```
+
+A deleted grant closes that person's sessions on the dictation at once, as `revoked` with the reason. It also drops
+the cached authorise answers for that person and dictation.
+
+## Committer (the host stores what was said)
+
+The host pulls committed events, stores them, and acks them. Until an event is acked, its dictation's journal is kept,
+past its expiry if need be, but for no more than `commit_hold_seconds`. After that the dictation goes, and the next
+pull reports it once as `{ "kind": "lost", "dictationId", "fromSeq", "toSeq", "phrases", "words" }`: the events that
+were never acked, and how many phrases and words they held.
+
+```
+GET /v1/admin/commits?tenant=tenant-3&max=200&waitMs=20000          # tenant optional; waits up to waitMs for news
+200 { "commits": [
+  { "dictationId": "…", "tenant": "tenant-3", "onBehalfOf": "person-4711", "seq": 39,
+    "event": { "seq": 39, "at": 1798…, "kind": "phrase", "phrase": { "part": 4, "start": …, "length": …, "text": "…",
+               "language": "en", "recogniser": "…", "confidence": 912, "doubt": {…}, "gaps": [], "times": [] } } },
+  { "dictationId": "…", "tenant": "tenant-3", "onBehalfOf": "person-4711", "seq": 40,
+    "event": { "seq": 40, "kind": "placed", "placement": { "revision": 7, "changes": [ … ] } } }
+] }
+
+POST /v1/admin/commits/ack
+{ "acks": [ { "dictationId": "…", "seq": 40 } ] }
+204
+```
+
+- Events are exactly those of `docs/javascript.md`, with `seq` from 1 per dictation and no holes. A host stores them
+  idempotently by `(dictationId, seq)`; phrases are identified by `(dictationId, part)`, and words by their index in
+  the phrase.
+- A pull returns only events after each dictation's acked seq, oldest first, at most `max`. It never drops one: a
+  host that does not ack gets the same events again. This is the back-pressure, and the hold above bounds it.
+- `ack` is idempotent; an ack below the current one changes nothing.
+- A phrase event already carries its `language` and `confidence` (permille), as in `docs/javascript.md`.
+
+## Sound to the host (opt-in per profile)
+
+The hub keeps no recording. A host that must keep each part's sound, with the person's consent, asks for it per
+profile:
+
+```toml
+[profiles.notes]
+forward_sound = { url = "http://127.0.0.1:3000/hooks/sound", timeout_ms = 5000, token_env = "SHRUTI_HOOK_TOKEN" }
+```
+
+Once a part is heard (its phrase, or its `notHeard`, is committed), the hub posts the part's sound before releasing it:
+
+```
+POST url
+Content-Type: audio/wav                       # PCM16 mono at the profile's rate
+Shruti-Dictation: …
+Shruti-Part: 4
+Shruti-Part-Start: 412800                     # samples from the dictation's start
+Shruti-Sha256: <hex of the WAV body>
+Authorization: Bearer <token_env>
+
+2xx: taken
+```
+
+The post never holds the dictation up. A failure or a timeout (once, with no retry) is reported as the failure
+`{ "kind": "soundNotForwarded", "part", "why": "timedOut" | "refused" | "unavailable" }` to every session and to the
+committer, and the sound is released anyway.
+
+## Coming next (1.1, after the above)
+
+- **A label on a part:** an optional `label` (up to 32 letters, digits, `-` or `_`) on `cut`, kept in the journal and
+  echoed in the part's phrase event. The host defines what a label means.
+- **Speaker turns from the recogniser:** with `diarize = true` on a recogniser that tells speakers apart, the phrase
+  event carries `turns: [{ fromWord, toWord, label, confidence? }]` as the recogniser gave them. Shruti does not
+  diarise itself.

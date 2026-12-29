@@ -102,6 +102,11 @@ struct AuthoriseSection {
     mode: Option<String>,
     #[serde(default)]
     tokens: Vec<TokenSection>,
+    identify_url: Option<String>,
+    authorise_url: Option<String>,
+    hook_token_env: Option<String>,
+    cache_seconds: Option<u64>,
+    timeout_ms: Option<u64>,
 }
 
 /// One `[[authorise.tokens]]`.
@@ -346,14 +351,64 @@ fn access(
                 }
             }
         }
-        Some(_) => {
-            problems.push("authorise.mode: expected \"tokens\" or \"allow-local\"".to_owned())
+        Some("http") => {
+            if let Some(hooks) = http_hooks(section, environment, problems) {
+                access = access.with_hooks(std::sync::Arc::new(hooks));
+            }
         }
+        Some(_) => problems
+            .push("authorise.mode: expected \"tokens\", \"http\" or \"allow-local\"".to_owned()),
     }
     if section.mode.as_deref() != Some("tokens") && !section.tokens.is_empty() {
         problems.push("authorise.tokens: only with mode = \"tokens\"".to_owned());
     }
     access
+}
+
+/// The host's HTTP hooks of `mode = "http"`.
+fn http_hooks(
+    section: &AuthoriseSection,
+    environment: &dyn Fn(&str) -> Option<String>,
+    problems: &mut Vec<String>,
+) -> Option<crate::hooks::HttpHooks> {
+    let url = |value: &Option<String>, name: &str, problems: &mut Vec<String>| {
+        let found = value
+            .clone()
+            .filter(|url| url.starts_with("http://") || url.starts_with("https://"));
+        if found.is_none() {
+            problems.push(format!(
+                "authorise.{name}: expected an http:// or https:// address"
+            ));
+        }
+        found
+    };
+    let identify_url = url(&section.identify_url, "identify_url", problems);
+    let authorise_url = url(&section.authorise_url, "authorise_url", problems);
+    let token = match &section.hook_token_env {
+        None => None,
+        Some(name) => {
+            let found = environment(name).filter(|token| !token.is_empty());
+            if found.is_none() {
+                problems.push(format!("authorise.hook_token_env: {name} is not set"));
+            }
+            found
+        }
+    };
+    let cache_seconds = section.cache_seconds.unwrap_or(30);
+    if cache_seconds > 300 {
+        problems.push("authorise.cache_seconds: expected 0 to 300".to_owned());
+    }
+    let timeout_ms = section.timeout_ms.unwrap_or(2_000);
+    if !(100..=30_000).contains(&timeout_ms) {
+        problems.push("authorise.timeout_ms: expected 100 to 30000".to_owned());
+    }
+    Some(crate::hooks::HttpHooks::new(crate::hooks::HookSettings {
+        identify_url: identify_url?,
+        authorise_url: authorise_url?,
+        token,
+        cache: std::time::Duration::from_secs(cache_seconds.min(300)),
+        timeout: std::time::Duration::from_millis(timeout_ms.clamp(100, 30_000)),
+    }))
 }
 
 /// Adds one token; the problem after the token's place.
