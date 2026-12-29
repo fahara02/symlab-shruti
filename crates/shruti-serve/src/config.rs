@@ -251,16 +251,12 @@ pub fn check(
     let listeners = crate::server_limits::listeners(&file.server, &mut problems);
     let metrics_address = crate::server_limits::metrics_address(&file.server, &mut problems);
     let mut hub = hub_settings(&file, &mut problems);
-    hub.commit_hold_ms = commit_hold_ms(file.admin.as_ref(), &mut problems);
     let (checked, profiles) = profiles::profiles(&file.profiles, environment, &mut problems);
     hub.profiles = checked;
     let journal = journal(&file.journal, &mut problems);
     let allowed_origins = crate::server_limits::origins(&file.server, &mut problems);
     let access = access(&file.authorise, environment, &mut problems);
-    let admin = admin_plan(file.admin.as_ref(), environment, &mut problems).map(|mut admin| {
-        admin.hooks = access.hooks().cloned();
-        admin
-    });
+    let admin = admin_plan(file.admin.as_ref(), &access, environment, &mut problems);
     let recognisers = recognisers(&file.recognisers, environment, &mut problems);
     check_names(&file, &hub, &mut problems);
     if !problems.is_empty() {
@@ -297,6 +293,7 @@ fn hub_settings(file: &File, problems: &mut Vec<String>) -> HubSettings {
     let defaults = HubSettings::default();
     let section = &file.hub;
     let settings = HubSettings {
+        commit_hold_ms: commit_hold_ms(file.admin.as_ref(), problems),
         dictations_max: section.dictations_max.unwrap_or(defaults.dictations_max),
         kept_sound_ms_total_max: section
             .kept_sound_ms_total_max
@@ -599,6 +596,7 @@ fn commit_hold_ms(admin: Option<&AdminSection>, problems: &mut Vec<String>) -> u
 /// The admin listener's plan.
 fn admin_plan(
     section: Option<&AdminSection>,
+    access: &Access,
     environment: &dyn Fn(&str) -> Option<String>,
     problems: &mut Vec<String>,
 ) -> Option<crate::admin::AdminPlan> {
@@ -628,7 +626,7 @@ fn admin_plan(
         listen: listen.ok()?,
         allowed_from,
         token: token?,
-        hooks: None,
+        hooks: access.hooks().cloned(),
     })
 }
 
