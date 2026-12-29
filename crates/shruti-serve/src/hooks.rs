@@ -176,10 +176,10 @@ impl HttpHooks {
             return matches!(ask, Ask::Delegate { .. });
         };
         let person = caller.on_behalf_of.as_deref().unwrap_or(&caller.principal);
-        if kind != "open" {
-            if let Some(allowed) = self.granted(target, person, role) {
-                return allowed;
-            }
+        if kind != "open"
+            && let Some(allowed) = self.granted(target, person, role)
+        {
+            return allowed;
         }
         let key = format!(
             "{}\u{0}{}\u{0}{kind}\u{0}{target}\u{0}{}",
@@ -190,6 +190,18 @@ impl HttpHooks {
         if let Some(cached) = self.cached(&key) {
             return cached;
         }
+        let allowed = self.ask_host(caller, (kind, target, role), person);
+        self.remember(key, allowed);
+        allowed
+    }
+
+    /// Asks the authorise hook; keeps the reason of a refusal for the closing message.
+    fn ask_host(
+        &self,
+        caller: &Caller,
+        (kind, target, role): (&str, &str, Role),
+        person: &str,
+    ) -> bool {
         let (principal, tenant) = split(&caller.principal);
         let target_key = if kind == "open" {
             "profile"
@@ -214,7 +226,6 @@ impl HttpHooks {
                 .unwrap_or("notAllowed");
             self.keep_reason(target, person, reason);
         }
-        self.remember(key, allowed);
         allowed
     }
 

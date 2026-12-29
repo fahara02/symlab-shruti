@@ -192,6 +192,8 @@ impl Authorise for Access {
         let hooks = self.hooks.as_ref()?;
         let dictation = match ask {
             Ask::Send { dictation, .. } | Ask::Attach { dictation, .. } => dictation.as_str(),
+            Ask::Open { .. } | Ask::Delegate { .. } => return None,
+            // An ask added to shruti-server after this crate has no reason here.
             _ => return None,
         };
         let person = caller.on_behalf_of.as_deref().unwrap_or(&caller.principal);

@@ -88,6 +88,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let worlds = plan.start_recognisers(Arc::clone(&metrics));
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
+    let hooks = access.hooks().cloned();
     let local_only = access.is_local();
     let clock: SharedClock = Arc::new(WallClock::new());
     let settings = std::mem::take(&mut plan.hub);
@@ -115,7 +116,22 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
         },
     });
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
-    let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
+    let mut addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
+    if let Some(admin) = plan.admin.clone() {
+        let address = admin.listen;
+        let listener = TcpListener::bind(address)
+            .await
+            .map_err(|_taken| StartError::Bind(address))?;
+        addresses.push(listener.local_addr().unwrap_or(address));
+        let listening = Listening {
+            listener,
+            tls: None,
+            router: crate::admin::router(Arc::clone(&served), hooks, admin),
+            settings: plan.listen,
+            limits: plan.connection,
+        };
+        tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
+    }
     Ok(Started {
         addresses,
         stop,

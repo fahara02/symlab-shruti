@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 
 pub mod access;
+pub mod admin;
 pub mod app;
 pub mod config;
 #[doc(hidden)]

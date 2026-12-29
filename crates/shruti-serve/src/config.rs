@@ -37,6 +37,17 @@ struct File {
     recognisers: BTreeMap<String, RecogniserSection>,
     #[serde(default)]
     profiles: BTreeMap<String, ProfileSection>,
+    admin: Option<AdminSection>,
+}
+
+/// `[admin]`: the host's listener (`docs/host-api.md`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdminSection {
+    listen: String,
+    allowed_from: Vec<String>,
+    token_env: String,
+    commit_hold_seconds: Option<u64>,
 }
 
 /// `[server]`.
@@ -195,6 +206,8 @@ pub struct Plan {
     pub blocking_threads_max: usize,
     /// A listener of its own for `GET /metrics`, open to whoever reaches it.
     pub metrics_address: Option<SocketAddr>,
+    /// The host's admin listener, if any.
+    pub admin: Option<crate::admin::AdminPlan>,
     /// Serve the console page at `/`; on by default only with `allow-local`.
     pub console: bool,
     /// Web origins besides the server's own whose pages may open a WebSocket.
@@ -238,6 +251,13 @@ pub fn check(
     let listeners = crate::server_limits::listeners(&file.server, &mut problems);
     let metrics_address = crate::server_limits::metrics_address(&file.server, &mut problems);
     let mut hub = hub_settings(&file, &mut problems);
+    if let Some(admin) = &file.admin {
+        let seconds = admin.commit_hold_seconds.unwrap_or(3_600);
+        if seconds > 7 * 86_400 {
+            problems.push("admin.commit_hold_seconds: expected at most 604800".to_owned());
+        }
+        hub.commit_hold_ms = seconds.min(7 * 86_400).saturating_mul(1_000);
+    }
     let (checked, profiles) = profiles::profiles(&file.profiles, environment, &mut problems);
     hub.profiles = checked;
     let journal = journal(&file.journal, &mut problems);
@@ -263,6 +283,7 @@ pub fn check(
             .unwrap_or(BLOCKING_THREADS_DEFAULT)
             .max(1),
         metrics_address,
+        admin: admin_plan(file.admin.as_ref(), environment, &mut problems),
         console: file
             .server
             .console
@@ -562,6 +583,41 @@ fn takeover_of(
             default
         }
     }
+}
+
+/// The admin listener's plan.
+fn admin_plan(
+    section: Option<&AdminSection>,
+    environment: &dyn Fn(&str) -> Option<String>,
+    problems: &mut Vec<String>,
+) -> Option<crate::admin::AdminPlan> {
+    let section = section?;
+    let listen = section.listen.parse::<SocketAddr>();
+    if listen.is_err() {
+        problems.push("admin.listen: expected host:port".to_owned());
+    }
+    let mut allowed_from = Vec::new();
+    for (index, peer) in section.allowed_from.iter().enumerate() {
+        match peer.parse() {
+            Ok(address) => allowed_from.push(address),
+            Err(_) => problems.push(format!("admin.allowed_from[{index}]: expected an address")),
+        }
+    }
+    if allowed_from.is_empty() {
+        problems.push("admin.allowed_from: name at least one address".to_owned());
+    }
+    let token = environment(&section.token_env).filter(|token| token.len() >= 16);
+    if token.is_none() {
+        problems.push(format!(
+            "admin.token_env: {} is not set, or is shorter than 16 characters",
+            section.token_env
+        ));
+    }
+    Some(crate::admin::AdminPlan {
+        listen: listen.ok()?,
+        allowed_from,
+        token: token?,
+    })
 }
 
 #[cfg(test)]

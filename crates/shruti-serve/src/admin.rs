@@ -1,0 +1,464 @@
+//! The admin listener (`[admin]`): what the host does without a session, as `docs/host-api.md`
+//! writes. Open, list and end dictations; grant and take back rights; pull the committed events
+//! and ack them. It listens on its own address; a request from a peer not in `allowed_from`, or
+//! without the admin token, is refused before its body is read.
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use shruti_core::Seq;
+use shruti_json::event_json;
+use shruti_server::{Caller, DictationId, Role};
+
+use crate::hooks::{self, HostGrant, HttpHooks};
+use crate::served::{Peer, Served};
+
+/// The admin listener's plan, from the config.
+#[derive(Clone)]
+pub struct AdminPlan {
+    /// Where it listens.
+    pub listen: SocketAddr,
+    /// The peers that may call it.
+    pub allowed_from: Vec<IpAddr>,
+    /// The token every request carries.
+    pub token: String,
+}
+
+impl std::fmt::Debug for AdminPlan {
+    /// No token.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AdminPlan")
+            .field("listen", &self.listen)
+            .field("allowed_from", &self.allowed_from.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the admin routes share.
+pub struct AdminState {
+    served: Arc<Served>,
+    hooks: Option<Arc<HttpHooks>>,
+    plan: AdminPlan,
+    /// Each host-opened dictation's profile and label.
+    labels: Mutex<BTreeMap<String, (String, Option<String>)>>,
+    /// Lost reports not yet pulled (each pull takes those of its tenant).
+    lost: Mutex<Vec<shruti_server::Lost>>,
+}
+
+/// The longest a pull waits for news.
+const WAIT_MS_MAX: u64 = 60_000;
+/// The most events one pull gives.
+const PULL_MAX: usize = 1_000;
+
+/// The admin routes on their state.
+pub fn router(served: Arc<Served>, hooks: Option<Arc<HttpHooks>>, plan: AdminPlan) -> Router {
+    let state = Arc::new(AdminState {
+        served,
+        hooks,
+        plan,
+        labels: Mutex::new(BTreeMap::new()),
+        lost: Mutex::new(Vec::new()),
+    });
+    Router::new()
+        .route("/v1/admin/dictations", post(open).get(list))
+        .route("/v1/admin/dictations/{id}/end", post(end))
+        .route("/v1/admin/grants", post(grant).delete(ungrant))
+        .route("/v1/admin/commits", get(commits))
+        .route("/v1/admin/commits/ack", post(ack))
+        .with_state(state)
+}
+
+/// A JSON answer.
+fn answer(status: StatusCode, value: &Value) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        value.to_string(),
+    )
+        .into_response()
+}
+
+/// A problem answer.
+fn problem(status: StatusCode, path: &str, problem: &str) -> Response {
+    answer(status, &json!({ "problem": problem, "path": path }))
+}
+
+/// Equal without telling how far they matched.
+fn same(left: &str, right: &str) -> bool {
+    left.len() == right.len()
+        && left
+            .bytes()
+            .zip(right.bytes())
+            .fold(0_u8, |seen, (a, b)| seen | (a ^ b))
+            == 0
+}
+
+/// Refuses a peer not allowed or a request without the admin token.
+fn guard(state: &AdminState, headers: &HeaderMap, peer: Option<Peer>) -> Option<Response> {
+    let allowed = peer.is_some_and(|Peer(peer)| state.plan.allowed_from.contains(&peer.ip()));
+    if !allowed {
+        return Some(StatusCode::FORBIDDEN.into_response());
+    }
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    if !bearer.is_some_and(|token| same(token, &state.plan.token)) {
+        return Some(StatusCode::UNAUTHORIZED.into_response());
+    }
+    None
+}
+
+/// The body as a JSON object, or the problem.
+fn body_of(body: &str) -> Result<serde_json::Map<String, Value>, Response> {
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::Object(object)) => Ok(object),
+        _ => Err(problem(
+            StatusCode::BAD_REQUEST,
+            "",
+            "expected a JSON object",
+        )),
+    }
+}
+
+/// A host name field: 1 to 128 characters, no control character.
+fn name(object: &serde_json::Map<String, Value>, key: &str) -> Result<String, Response> {
+    object
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty() && text.chars().count() <= hooks::NAME_CHARS_MAX)
+        .filter(|text| !text.chars().any(char::is_control))
+        .map(str::to_owned)
+        .ok_or_else(|| problem(StatusCode::BAD_REQUEST, key, "expected 1 to 128 characters"))
+}
+
+/// A dictation id field or path.
+fn dictation(text: &str, path: &str) -> Result<DictationId, Response> {
+    DictationId::parse(text)
+        .ok_or_else(|| problem(StatusCode::BAD_REQUEST, path, "expected a dictation id"))
+}
+
+/// The owner's parts: (tenant, principal, person), from the name the hub counts limits against.
+fn owner_parts(owner: Option<&str>) -> (Option<String>, Option<String>, Option<String>) {
+    let Some(owner) = owner else {
+        return (None, None, None);
+    };
+    let (principal, person) = match owner.split_once('\u{0}') {
+        Some((principal, person)) => (principal, Some(person.to_owned())),
+        None => (owner, None),
+    };
+    let (principal, tenant) = hooks::split(principal);
+    (
+        tenant.map(str::to_owned),
+        Some(principal.to_owned()),
+        person,
+    )
+}
+
+/// `POST /v1/admin/dictations`.
+async fn open(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    body: String,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let opened = (|| {
+        let object = body_of(&body)?;
+        let profile = name(&object, "profile")?;
+        let person = name(&object, "onBehalfOf")?;
+        let tenant = name(&object, "tenant")?;
+        let label = object
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let owner = Caller::new(&format!("{tenant}\u{1f}host"))
+            .acting_for(Some(&person))
+            .accountable();
+        let id = state
+            .served
+            .hub
+            .open_unattended(&profile, &owner)
+            .map_err(|refusal| problem(StatusCode::CONFLICT, "", &format!("{refusal:?}")))?;
+        let mut labels = state.labels.lock().unwrap_or_else(PoisonError::into_inner);
+        let _old = labels.insert(id.as_str().to_owned(), (profile, label));
+        Ok(id)
+    })();
+    match opened {
+        Ok(id) => answer(StatusCode::CREATED, &json!({ "dictationId": id.as_str() })),
+        Err(refused) => refused,
+    }
+}
+
+/// `GET /v1/admin/dictations?onBehalfOf=&tenant=`.
+async fn list(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    Query(query): Query<BTreeMap<String, String>>,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let hub = &state.served.hub;
+    let labels = state
+        .labels
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let mut found = Vec::new();
+    for id in hub.dictation_ids() {
+        let Some(status) = hub.status(&id) else {
+            continue;
+        };
+        let (tenant, _principal, person) = owner_parts(status.owner.as_deref());
+        let wanted = |key: &str, have: &Option<String>| {
+            query
+                .get(key)
+                .is_none_or(|want| have.as_deref() == Some(want.as_str()))
+        };
+        if !wanted("onBehalfOf", &person) || !wanted("tenant", &tenant) {
+            continue;
+        }
+        let (profile, label) = labels.get(id.as_str()).cloned().unwrap_or_default();
+        found.push(json!({
+            "dictationId": id.as_str(), "profile": profile, "onBehalfOf": person, "tenant": tenant,
+            "label": label, "sessions": status.sessions, "speaker": status.speaker,
+            "latestSeq": status.latest.0, "ackedSeq": status.acked.0, "ended": status.ended,
+        }));
+    }
+    answer(StatusCode::OK, &json!({ "dictations": found }))
+}
+
+/// `POST /v1/admin/dictations/{id}/end`.
+async fn end(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    Path(id): Path<String>,
+    body: String,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let id = match dictation(&id, "id") {
+        Ok(id) => id,
+        Err(refused) => return refused,
+    };
+    let reason = body_of(if body.trim().is_empty() { "{}" } else { &body })
+        .ok()
+        .and_then(|object| {
+            object
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+    if state.served.hub.end_for(&id, reason.as_deref()) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        problem(StatusCode::NOT_FOUND, "id", "no such dictation")
+    }
+}
+
+/// `POST /v1/admin/grants`.
+async fn grant(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    body: String,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let granted = (|| {
+        let hooks = state.hooks.as_ref().ok_or_else(|| {
+            problem(
+                StatusCode::CONFLICT,
+                "",
+                "grants need authorise mode = \"http\"",
+            )
+        })?;
+        let object = body_of(&body)?;
+        let id = name(&object, "dictationId")?;
+        let person = name(&object, "person")?;
+        let roles = roles_of(&object)?;
+        let until_ms = object.get("untilMs").and_then(Value::as_u64);
+        hooks.grant(&id, &person, HostGrant { roles, until_ms });
+        Ok(())
+    })();
+    match granted {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(refused) => refused,
+    }
+}
+
+/// The roles of a grant.
+fn roles_of(object: &serde_json::Map<String, Value>) -> Result<Vec<Role>, Response> {
+    let names = object.get("roles").and_then(Value::as_array);
+    let refused = || {
+        problem(
+            StatusCode::BAD_REQUEST,
+            "roles",
+            "expected speaker, editor or viewer",
+        )
+    };
+    names
+        .ok_or_else(refused)?
+        .iter()
+        .map(|role| match role.as_str() {
+            Some("speaker") => Ok(Role::Speaker),
+            Some("editor") => Ok(Role::Editor),
+            Some("viewer") => Ok(Role::Viewer),
+            _ => Err(refused()),
+        })
+        .collect()
+}
+
+/// `DELETE /v1/admin/grants`: the person's sessions there end at once, with the reason.
+async fn ungrant(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    body: String,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let taken = (|| {
+        let object = body_of(&body)?;
+        let id = name(&object, "dictationId")?;
+        let person = name(&object, "person")?;
+        let reason = name(&object, "reason")?;
+        if let Some(hooks) = &state.hooks {
+            hooks.ungrant(&id, &person, &reason);
+        }
+        let parsed = dictation(&id, "dictationId")?;
+        state.served.hub.revoke_for(&person, &parsed, Some(&reason));
+        Ok(())
+    })();
+    match taken {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(refused) => refused,
+    }
+}
+
+/// `GET /v1/admin/commits?tenant=&max=&waitMs=`: events after each dictation's ack, oldest
+/// dictation first; waits up to `waitMs` when there are none.
+async fn commits(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    Query(query): Query<BTreeMap<String, String>>,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let number = |key: &str, default: u64| {
+        query
+            .get(key)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let max = usize::try_from(number("max", 200))
+        .unwrap_or(PULL_MAX)
+        .clamp(1, PULL_MAX);
+    let wait = Duration::from_millis(number("waitMs", 0).min(WAIT_MS_MAX));
+    let tenant = query.get("tenant").cloned();
+    let until = tokio::time::Instant::now() + wait;
+    loop {
+        let found = pull(&state, tenant.as_deref(), max);
+        if !found.is_empty() || tokio::time::Instant::now() >= until {
+            return answer(StatusCode::OK, &json!({ "commits": found }));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// The lost reports of a tenant (or of every tenant), each given once.
+fn lost_for(state: &AdminState, tenant: Option<&str>) -> Vec<Value> {
+    let mut found = Vec::new();
+    let mut lost = state.lost.lock().unwrap_or_else(PoisonError::into_inner);
+    lost.extend(state.served.hub.take_lost());
+    lost.retain(|report| {
+        let (report_tenant, _principal, person) = owner_parts(report.owner.as_deref());
+        if tenant.is_some() && report_tenant.as_deref() != tenant {
+            return true;
+        }
+        found.push(json!({
+            "kind": "lost", "dictationId": report.dictation.as_str(), "tenant": report_tenant,
+            "onBehalfOf": person, "fromSeq": report.from.0, "toSeq": report.to.0,
+            "phrases": report.phrases, "words": report.words,
+        }));
+        false
+    });
+    found
+}
+
+/// The commits of one pull: lost reports first, then events.
+fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
+    let hub = &state.served.hub;
+    let mut found = lost_for(state, tenant);
+    for id in hub.dictation_ids() {
+        if found.len() >= max {
+            break;
+        }
+        let Some(status) = hub.status(&id) else {
+            continue;
+        };
+        let (owner_tenant, _principal, person) = owner_parts(status.owner.as_deref());
+        if tenant.is_some() && owner_tenant.as_deref() != tenant {
+            continue;
+        }
+        let room = max.saturating_sub(found.len());
+        for event in hub.events_after(&id, Seq(0), room).unwrap_or_default() {
+            found.push(json!({
+                "dictationId": id.as_str(), "tenant": owner_tenant, "onBehalfOf": person,
+                "seq": event.seq.0, "event": event_json(&event),
+            }));
+        }
+    }
+    found
+}
+
+/// `POST /v1/admin/commits/ack`.
+async fn ack(
+    State(state): State<Arc<AdminState>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<Peer>>,
+    body: String,
+) -> Response {
+    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
+        return refused;
+    }
+    let object = match body_of(&body) {
+        Ok(object) => object,
+        Err(refused) => return refused,
+    };
+    let acks = object
+        .get("acks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for one in acks {
+        let id = one
+            .get("dictationId")
+            .and_then(Value::as_str)
+            .and_then(DictationId::parse);
+        let seq = one.get("seq").and_then(Value::as_u64);
+        if let (Some(id), Some(seq)) = (id, seq) {
+            let _known = state.served.hub.ack(&id, Seq(seq));
+        }
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
