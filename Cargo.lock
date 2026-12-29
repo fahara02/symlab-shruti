@@ -2289,7 +2289,7 @@ dependencies = [
  "tonic-prost-build",
  "tonic-reflection",
  "tower",
- "ureq",
+ "ureq 3.6.0",
 ]
 
 [[package]]

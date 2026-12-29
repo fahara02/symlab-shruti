@@ -218,11 +218,6 @@ impl Room {
         self.note_if_alone(now);
     }
 
-    /// Ends every session of this caller, as its right was withdrawn.
-    pub(crate) fn revoke(&mut self, principal: &str, now: TimeMs) {
-        self.revoke_for(principal, None, now);
-    }
-
     /// Ends every session of this caller, with the host's reason when it gave one.
     pub(crate) fn revoke_for(&mut self, principal: &str, detail: Option<&str>, now: TimeMs) {
         let gone: Vec<u64> = self
