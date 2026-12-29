@@ -1,0 +1,254 @@
+// The device journal: a dictation's sound kept on the device, sealed under the signed-in
+// person's key, until the hub says each part is finished. Bounded by bytes and by age; every row
+// it drops is reported, never kept forever and never dropped silently.
+//
+// Rows are written in chunks (about a second each, and at every cut), so a browser crash loses at
+// most one chunk of sound. Each chunk is sealed with AES-GCM; its owner, dictation, part and
+// offset are bound into the seal, so a row cannot be moved to another place or person.
+
+const encoder = new TextEncoder();
+
+/** Rows kept in memory: for tests, and for hosts that keep nothing across reloads. */
+export class MemoryStore {
+  constructor() {
+    this.rows = new Map();
+  }
+  async put(row) {
+    this.rows.set(row.key, row);
+  }
+  async remove(keys) {
+    for (const key of keys) this.rows.delete(key);
+  }
+  async list() {
+    return [...this.rows.values()];
+  }
+}
+
+/** A row's key: sorts by owner, dictation, part, then offset. */
+function rowKey(owner, dictationId, part, offset, kind) {
+  const pad = (n) => String(n).padStart(12, "0");
+  return `${owner}\u0000${dictationId}\u0000${pad(part)}\u0000${pad(offset)}\u0000${kind}`;
+}
+
+function bound(row) {
+  return encoder.encode(`${row.owner}\u0000${row.dictationId}\u0000${row.part}\u0000${row.offset}\u0000${row.kind}`);
+}
+
+export class JournalError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "JournalError";
+    this.code = code;
+  }
+}
+
+/**
+ * The journal of one signed-in owner. `limits`: { owner, key: () => Promise<CryptoKey>,
+ * bytesMax, ageMaxMs }. `onDropped(dropped)` hears of every row dropped.
+ */
+export class Journal {
+  constructor(store, limits, { onDropped = () => {}, now = () => Date.now(), chunkSamples = 16_000 } = {}) {
+    if (typeof limits?.owner !== "string" || limits.owner === "") throw new JournalError("INVALID_OPTIONS", "journal.owner must be a non-empty string");
+    if (typeof limits.key !== "function") throw new JournalError("INVALID_OPTIONS", "journal.key must be a function returning a CryptoKey");
+    if (!(Number.isSafeInteger(limits.bytesMax) && limits.bytesMax >= 1_000_000)) throw new JournalError("INVALID_OPTIONS", "journal.bytesMax must be at least 1000000");
+    if (!(Number.isSafeInteger(limits.ageMaxMs) && limits.ageMaxMs >= 60_000)) throw new JournalError("INVALID_OPTIONS", "journal.ageMaxMs must be at least 60000");
+    this.store = store;
+    this.owner = limits.owner;
+    this.keyOf = limits.key;
+    this.bytesMax = limits.bytesMax;
+    this.ageMaxMs = limits.ageMaxMs;
+    this.onDropped = onDropped;
+    this.now = now;
+    this.chunkSamples = chunkSamples;
+    /** Unwritten sound by dictation and part: { partStart, offset, samples: Int16Array[] , length }. */
+    this.open = new Map();
+    this.key = null;
+    this.queue = Promise.resolve();
+  }
+
+  /** One write at a time, in order. */
+  serial(work) {
+    const run = this.queue.then(work);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  async cryptoKey() {
+    this.key ??= await this.keyOf();
+    return this.key;
+  }
+
+  async seal(row, pcm) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(row) }, await this.cryptoKey(), data);
+    return { ...row, iv, sealed: new Uint8Array(sealed), bytes: sealed.byteLength + 12 };
+  }
+
+  async unseal(row) {
+    if (row.owner !== this.owner) throw new JournalError("wrongOwner", "a row of another person");
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv, additionalData: bound(row) }, await this.cryptoKey(), row.sealed);
+    return new Int16Array(plain);
+  }
+
+  /** Takes sound of a part; writes a chunk once a second's worth is waiting. */
+  sound(dictationId, part, partStart, offset, pcm) {
+    const id = `${dictationId}\u0000${part}`;
+    let open = this.open.get(id);
+    if (!open) {
+      open = { dictationId, part, partStart, offset, chunks: [], length: 0 };
+      this.open.set(id, open);
+    }
+    open.chunks.push(pcm.slice());
+    open.length += pcm.length;
+    if (open.length >= this.chunkSamples) return this.flush(id);
+    return Promise.resolve();
+  }
+
+  flush(id) {
+    const open = this.open.get(id);
+    if (!open || open.length === 0) return Promise.resolve();
+    this.open.set(id, { ...open, offset: open.offset + open.length, chunks: [], length: 0 });
+    const pcm = new Int16Array(open.length);
+    let at = 0;
+    for (const chunk of open.chunks) {
+      pcm.set(chunk, at);
+      at += chunk.length;
+    }
+    return this.serial(async () => {
+      const row = { owner: this.owner, dictationId: open.dictationId, part: open.part, partStart: open.partStart, offset: open.offset, kind: "sound", atMs: this.now() };
+      row.key = rowKey(row.owner, row.dictationId, row.part, row.offset, row.kind);
+      await this.make_room(pcm.byteLength + 28);
+      await this.store.put(await this.seal(row, pcm));
+    });
+  }
+
+  /** Writes every waiting chunk of a dictation now (before a replay). */
+  async flushAll(dictationId) {
+    const ids = [...this.open.keys()].filter((id) => this.open.get(id).dictationId === dictationId);
+    await Promise.all(ids.map((id) => this.flush(id)));
+    await this.queue;
+  }
+
+  /** The part is complete: its last sound and its cut are written. Resolves once both are kept. */
+  async cut(dictationId, part, partStart, length, voiced) {
+    const id = `${dictationId}\u0000${part}`;
+    await this.flush(id);
+    this.open.delete(id);
+    return this.serial(async () => {
+      const row = { owner: this.owner, dictationId, part, partStart, offset: length, kind: "cut", voiced, atMs: this.now(), bytes: 64 };
+      row.key = rowKey(row.owner, dictationId, part, length, "cut");
+      await this.store.put(row);
+    });
+  }
+
+  /** The hub finished these parts (phrase, notHeard, discarded, missing): their rows go. */
+  finished(dictationId, parts) {
+    const wanted = new Set(parts);
+    return this.serial(async () => {
+      const rows = (await this.store.list()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && wanted.has(r.part));
+      await this.store.remove(rows.map((r) => r.key));
+    });
+  }
+
+  /**
+   * What to send again from `part`, `offset` on: in order, `{ kind: "sound", part, partStart,
+   * offset, pcm }` and `{ kind: "cut", part, partStart, length, voiced }`.
+   */
+  async from(dictationId, part, offset) {
+    await this.queue;
+    const rows = (await this.store.list())
+      .filter((r) => r.owner === this.owner && r.dictationId === dictationId && (r.part > part || (r.part === part && (r.kind === "cut" || r.offset >= offset))))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const out = [];
+    for (const row of rows) {
+      if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced });
+      else out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: await this.unseal(row) });
+    }
+    return out;
+  }
+
+  /** Dictations with kept rows, for an owner (default this one). */
+  async kept(owner = this.owner) {
+    await this.queue;
+    const by = new Map();
+    for (const row of await this.store.list()) {
+      if (row.owner !== owner) continue;
+      const k = by.get(row.dictationId) ?? { dictationId: row.dictationId, parts: new Set(), bytes: 0, oldestAtMs: row.atMs };
+      k.parts.add(row.part);
+      k.bytes += row.bytes ?? 0;
+      k.oldestAtMs = Math.min(k.oldestAtMs, row.atMs);
+      by.set(row.dictationId, k);
+    }
+    return [...by.values()].map((k) => ({ ...k, parts: k.parts.size }));
+  }
+
+  /** Drops one dictation's rows (this owner's only) with a report. */
+  purge(dictationId, reason = "purged") {
+    return this.serial(() => this.drop((r) => r.owner === this.owner && r.dictationId === dictationId, reason)).then((list) => list[0] ?? { dictationId, reason, parts: 0, bytes: 0 });
+  }
+
+  /** Drops every row of the signed-in owner (sign-out). Another owner's rows are refused. */
+  purgeOwner(owner) {
+    if (owner !== this.owner) return Promise.reject(new JournalError("wrongOwner", "only the signed-in person's rows can be purged"));
+    return this.serial(() => this.drop((r) => r.owner === owner, "ownerPurged"));
+  }
+
+  /** Drops rows past their age, of every owner: nothing is kept forever. */
+  expire() {
+    const oldest = this.now() - this.ageMaxMs;
+    return this.serial(() => this.drop((r) => r.atMs < oldest, "age"));
+  }
+
+  /** Before writing `bytes`: drops whole dictations, oldest first, until they fit. */
+  async make_room(bytes) {
+    const rows = await this.store.list();
+    let total = rows.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
+    if (total + bytes <= this.bytesMax) return;
+    const ages = new Map();
+    for (const r of rows) ages.set(r.dictationId, Math.min(ages.get(r.dictationId) ?? Infinity, r.atMs));
+    for (const [dictationId] of [...ages].sort((a, b) => a[1] - b[1])) {
+      if (total + bytes <= this.bytesMax) return;
+      const [dropped] = await this.drop((r) => r.dictationId === dictationId, "room");
+      total -= dropped?.bytes ?? 0;
+    }
+    if (total + bytes > this.bytesMax) throw new JournalError("journalFailed", "a chunk larger than the journal's room");
+  }
+
+  /** Removes the rows that match; reports one Dropped per dictation. */
+  async drop(match, reason) {
+    const rows = (await this.store.list()).filter(match);
+    if (rows.length === 0) return [];
+    await this.store.remove(rows.map((r) => r.key));
+    const by = new Map();
+    for (const r of rows) {
+      const d = by.get(r.dictationId) ?? { dictationId: r.dictationId, reason, parts: new Set(), bytes: 0 };
+      d.parts.add(r.part);
+      d.bytes += r.bytes ?? 0;
+      by.set(r.dictationId, d);
+    }
+    const list = [...by.values()].map((d) => ({ ...d, parts: d.parts.size }));
+    for (const dropped of list) this.onDropped(dropped);
+    return list;
+  }
+}
+
+/** The parts an event of the hub says are finished, so their kept sound may go. */
+export function finishedParts(event) {
+  switch (event?.kind) {
+    case "phrase":
+      return [event.phrase.part];
+    case "notHeard":
+      return [event.notHeard.part];
+    case "discarded":
+      return [event.part];
+    case "missing": {
+      const { part, last } = event.missing;
+      const parts = [];
+      for (let p = part; p <= last && parts.length < 10_000; p++) parts.push(p);
+      return parts;
+    }
+    default:
+      return [];
+  }
+}
