@@ -4,6 +4,12 @@
 /** The default `gapMs`: past softMaxMs the pause that ends a part shrinks to this by hardMaxMs. */
 export const GAP_MS_DEFAULT = 200;
 
+/**
+ * The default `lookBackMarginMs`: the look-back passes over the frames that end less than this
+ * before hardMaxMs, so a quiet last frame does not leave the cut at the hard limit.
+ */
+export const LOOK_BACK_MARGIN_MS_DEFAULT = 60;
+
 /** Bounds of a cut policy, by field, as the crate checks them. */
 export function checkCutPolicy(policy) {
   const problems = [];
@@ -23,6 +29,8 @@ export function checkCutPolicy(policy) {
   if (!(Number.isSafeInteger(back) && back >= 0 && back <= 1000 && back <= policy.hardMaxMs - policy.minPartMs)) {
     problems.push("lookBackMs out of bounds");
   }
+  const margin = policy.lookBackMarginMs ?? LOOK_BACK_MARGIN_MS_DEFAULT;
+  if (!(Number.isSafeInteger(margin) && margin >= 0 && margin <= 1000)) problems.push("lookBackMarginMs out of bounds");
   return problems;
 }
 
@@ -58,7 +66,7 @@ export class Cutter {
     const problems = checkCutPolicy(policy);
     if (problems.length > 0) throw new RangeError(problems.join("; "));
     if (!(rate >= 8_000 && rate <= 192_000)) throw new RangeError("sampleRate out of bounds");
-    this.policy = { gapMs: GAP_MS_DEFAULT, lookBackMs: 0, ...policy };
+    this.policy = { gapMs: GAP_MS_DEFAULT, lookBackMs: 0, lookBackMarginMs: LOOK_BACK_MARGIN_MS_DEFAULT, ...policy };
     /** The last lookBackMs of frames: [level, voice]. */
     this.recent = [];
     this.detector = new Detector(detector);
@@ -137,10 +145,15 @@ export class Cutter {
     while (this.recent.length > kept) this.recent.shift();
   }
 
-  /** The hard cut moved back to the end of the quietest recent frame (the earliest of equals). */
+  /**
+   * The hard cut moved back to the end of the quietest recent frame (the earliest of equals) that
+   * ends at least lookBackMarginMs before the hard limit; any recent frame when the margin leaves none.
+   */
   cutBack() {
+    const excluded = Math.ceil(this.policy.lookBackMarginMs / 20);
+    const searched = this.recent.length > excluded ? this.recent.length - excluded : this.recent.length;
     let quietest = 0;
-    for (let i = 1; i < this.recent.length; i++) if (this.recent[i][0] < this.recent[quietest][0]) quietest = i;
+    for (let i = 1; i < searched; i++) if (this.recent[i][0] < this.recent[quietest][0]) quietest = i;
     const after = this.recent.slice(quietest + 1);
     const carried = after.length * this.frame;
     this.partSamples -= carried;

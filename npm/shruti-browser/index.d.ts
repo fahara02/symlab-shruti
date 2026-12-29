@@ -36,6 +36,20 @@ export interface CutPolicy {
   softMaxMs: number;
   /** A part is cut here even mid-word; the profile's longest part bounds it. */
   hardMaxMs: number;
+  /** Past `softMaxMs` the pause that ends a part shrinks from `breathMs` to this (default 200). */
+  gapMs?: number;
+  /**
+   * A part that reaches `hardMaxMs` is cut instead at the end of the quietest 20 ms frame within
+   * this much before it (the earliest of equals); the frames after it begin the next part. 0 (the
+   * default): cut at `hardMaxMs`. At most 1000 and at most `hardMaxMs - minPartMs`.
+   */
+  lookBackMs?: number;
+  /**
+   * The look-back passes over frames that end less than this before `hardMaxMs`, so a quiet last
+   * frame does not leave the cut at the hard limit (default 60, at most 1000). When it leaves no
+   * frame (it is at least `lookBackMs`) every frame of the look-back is searched, as with 0.
+   */
+  lookBackMarginMs?: number;
 }
 
 /** How much sound the device may keep while the hub does not have it yet. */

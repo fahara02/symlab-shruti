@@ -6,7 +6,8 @@
 //!   quiet frames. Whole numbers only, so every machine gives the same answer.
 //! - [`CutPolicy`]: when a part ends. Never before `min_part_ms`; at a long pause after that;
 //!   past `soft_max_ms`, at a pause that shrinks from a breath to a gap between words by
-//!   `hard_max_ms`; at `hard_max_ms` whatever is said.
+//!   `hard_max_ms`; at `hard_max_ms` whatever is said, or with `look_back_ms` set at the end of
+//!   the quietest frame shortly before it that ends at least `look_back_margin_ms` before it.
 //! - [`Cutter`]: takes samples in pieces of any size and gives each [`Cut`] as it falls, with
 //!   whether a voice was heard in the part and why it ended. The same samples always give the
 //!   same cuts, however they were split.
@@ -20,7 +21,7 @@ mod detector;
 mod policy;
 
 pub use detector::{Detector, DetectorSettings};
-pub use policy::{CutPolicy, PolicyError};
+pub use policy::{CutPolicy, LOOK_BACK_MARGIN_MS_DEFAULT, PolicyError};
 
 /// Why a part ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -184,15 +185,10 @@ impl Cutter {
         }
     }
 
-    /// A cut at the hard limit moved back to the end of the quietest recent frame (the earliest
-    /// of equals): the frames after it begin the next part.
+    /// A cut at the hard limit moved back to the end of the quietest recent frame that ends at
+    /// least `look_back_margin_ms` before it: the frames after it begin the next part.
     fn cut_back(&mut self) -> Cut {
-        let quietest = self
-            .recent
-            .iter()
-            .enumerate()
-            .min_by_key(|(index, (level, _voice))| (*level, *index))
-            .map_or(0, |(index, _)| index);
+        let quietest = self.quietest();
         let after: Vec<(u32, bool)> = self
             .recent
             .iter()
@@ -215,6 +211,25 @@ impl Cutter {
         self.silence_samples = u64::try_from(quiet_tail).unwrap_or(0).saturating_mul(frame);
         self.recent = after.into_iter().collect();
         cut
+    }
+
+    /// The index of the quietest recent frame, the earliest of equals, among those that end at
+    /// least `look_back_margin_ms` before the hard limit (the end of the last); among all of them
+    /// when the margin leaves none.
+    fn quietest(&self) -> usize {
+        let margin = self.policy.look_back_margin_ms.div_ceil(20);
+        let excluded = usize::try_from(margin).unwrap_or(usize::MAX);
+        let count = self.recent.len();
+        let searched = match count.checked_sub(excluded) {
+            Some(left) if left > 0 => left,
+            _ => count,
+        };
+        self.recent
+            .iter()
+            .take(searched)
+            .enumerate()
+            .min_by_key(|(index, (level, _voice))| (*level, *index))
+            .map_or(0, |(index, _)| index)
     }
 
     fn cut(&mut self, why: CutWhy) -> Cut {
