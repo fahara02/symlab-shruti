@@ -134,7 +134,9 @@ impl Pump {
         let going_on = matches!(last, Outgoing::Synced(_));
         let flow = match last {
             Outgoing::Problem(_) => Flow::Going,
-            Outgoing::Message(_) | Outgoing::Synced(_) => self.drain(settings).await,
+            Outgoing::Message(_) | Outgoing::Marked(..) | Outgoing::Synced(_) => {
+                self.drain(settings).await
+            }
         };
         if flow == Flow::Done {
             return Flow::Done;
