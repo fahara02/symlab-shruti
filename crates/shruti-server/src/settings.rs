@@ -112,6 +112,9 @@ pub struct HubSettings {
     pub speaker_takeover: bool,
     /// Who may take the speaker from a speaker who is there (when `speaker_takeover` is false).
     pub takeover: Takeover,
+    /// How long an ended or expired dictation is kept while the host has not acked all its
+    /// events ([`crate::Hub::ack`]); 0: not kept, as in 1.0.
+    pub commit_hold_ms: u64,
     /// The profiles a client may open, by name.
     pub profiles: BTreeMap<String, Profile>,
     /// Where clients should cut their sound.
@@ -159,6 +162,7 @@ impl Default for HubSettings {
             resume_seconds: RESUME_SECONDS_DEFAULT,
             speaker_takeover: false,
             takeover: Takeover::SameCaller,
+            commit_hold_ms: 0,
             profiles: BTreeMap::new(),
             cutting: CuttingHints {
                 pause_ms: 600,

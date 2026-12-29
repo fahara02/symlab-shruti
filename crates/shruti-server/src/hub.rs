@@ -103,6 +103,8 @@ pub(crate) struct Shared {
     pub(crate) settings: HubSettings,
     /// Live sessions of each principal.
     pub(crate) sessions_by_principal: Mutex<BTreeMap<String, u64>>,
+    /// Dictations that went before the host acked them, for [`Hub::take_lost`].
+    pub(crate) lost: Mutex<Vec<crate::commits::Lost>>,
 }
 
 /// One session counted against its principal's `sessions_per_principal_max`; dropping it gives
@@ -155,7 +157,7 @@ const ID_TRIES_MAX: u32 = 4;
 /// The hub. Clones share it.
 #[derive(Clone)]
 pub struct Hub {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl Hub {
@@ -180,6 +182,7 @@ impl Hub {
             ids: Mutex::new(parts.ids),
             settings: parts.settings,
             sessions_by_principal: Mutex::new(BTreeMap::new()),
+            lost: Mutex::new(Vec::new()),
         });
         let recovery = recover(&shared);
         Ok((Hub { shared }, recovery))
@@ -270,7 +273,7 @@ impl Hub {
 
     /// Puts a started dictation into the registry, checking the totals again (another may have
     /// opened meanwhile); a refusal ends it and deletes its journal.
-    fn register(&self, id: &DictationId, entry: Entry) -> Result<(), Refusal> {
+    pub(crate) fn register(&self, id: &DictationId, entry: Entry) -> Result<(), Refusal> {
         let shared = &self.shared;
         let mut registry = lock(&shared.registry);
         let owner = entry.owner.as_deref().unwrap_or_default();
@@ -353,13 +356,18 @@ impl Hub {
             if expired && room.ended().is_none() {
                 room.end(CloseReason::Expired);
             }
-            if room.ended().is_some() {
+            // An ended dictation waits for the host's acks, within the hold.
+            if room.ended().is_some() && room.may_go(now, shared.settings.commit_hold_ms) {
                 gone.push(id);
             }
         }
-        let mut registry = lock(&shared.registry);
         for id in gone {
-            let _removed = registry.remove(&id);
+            let removed = lock(&shared.registry).remove(&id);
+            if let Some(entry) = removed {
+                if shared.settings.commit_hold_ms > 0 {
+                    self.note_lost(&id, &room::lock(&entry.room), entry.owner.clone());
+                }
+            }
             shared.forget_journal(&id);
         }
     }
@@ -444,7 +452,10 @@ impl Hub {
     }
 
     /// A new id that no dictation here has.
-    fn new_id(&self, registry: &BTreeMap<DictationId, Entry>) -> Result<DictationId, Refusal> {
+    pub(crate) fn new_id(
+        &self,
+        registry: &BTreeMap<DictationId, Entry>,
+    ) -> Result<DictationId, Refusal> {
         let mut ids = lock(&self.shared.ids);
         for _try in 0..ID_TRIES_MAX {
             match ids.next_id() {
@@ -484,7 +495,7 @@ impl Shared {
 }
 
 /// Refuses a dictation over the hub's totals or over its opener's own.
-fn check_totals(
+pub(crate) fn check_totals(
     registry: &BTreeMap<DictationId, Entry>,
     sound_ms: u64,
     settings: &HubSettings,

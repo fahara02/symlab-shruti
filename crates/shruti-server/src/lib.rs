@@ -36,6 +36,7 @@
 #![forbid(unsafe_code)]
 
 mod clock;
+mod commits;
 #[cfg(feature = "contract")]
 pub mod contract;
 mod hub;
@@ -51,6 +52,7 @@ mod session;
 mod settings;
 
 pub use clock::{SharedClock, WallClock};
+pub use commits::{DictationStatus, Lost, PULL_EVENTS_MAX};
 pub use hub::{Hub, HubParts, Worlds};
 #[cfg(feature = "random-ids")]
 pub use id::RandomIds;
