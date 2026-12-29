@@ -1,0 +1,230 @@
+//! The router's choices: order by language, failing over, the circuit, hedging, key-term
+//! limits and the budget.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use shruti_core::{DurationMs, SampleRate, Spoken};
+use shruti_hear::{HearFailure, Heard, Recognise, Request, SystemClock};
+use shruti_setu::{Provider, Router, RouterSettings};
+
+/// A provider that waits, then answers its own name or fails; it notes what it was given.
+struct Fake {
+    name: &'static str,
+    waits: Duration,
+    fails: Option<HearFailure>,
+    keyterms_max: usize,
+    languages: Option<Vec<String>>,
+    seen: Arc<Mutex<Vec<(usize, u64)>>>,
+}
+
+impl Fake {
+    fn new(name: &'static str) -> Fake {
+        Fake {
+            name,
+            waits: Duration::ZERO,
+            fails: None,
+            keyterms_max: 100,
+            languages: None,
+            seen: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+    fn waiting(mut self, ms: u64) -> Fake {
+        self.waits = Duration::from_millis(ms);
+        self
+    }
+    fn failing(mut self, why: HearFailure) -> Fake {
+        self.fails = Some(why);
+        self
+    }
+}
+
+impl Recognise for Fake {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        self.seen
+            .lock()
+            .unwrap()
+            .push((request.words.len(), request.budget.0));
+        std::thread::sleep(self.waits.min(Duration::from_millis(request.budget.0)));
+        if let Some(why) = self.fails {
+            return Err(why);
+        }
+        Ok(Heard {
+            text: Spoken::new(self.name.to_owned()),
+            confidence: None,
+        })
+    }
+}
+
+impl Provider for Fake {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn keyterms_max(&self) -> usize {
+        self.keyterms_max
+    }
+    fn languages(&self) -> Option<&[String]> {
+        self.languages.as_deref()
+    }
+}
+
+const SOUND: [i16; 1600] = [100; 1600];
+
+fn router(providers: Vec<Fake>, settings: RouterSettings) -> Router {
+    let boxed = providers
+        .into_iter()
+        .map(|fake| Box::new(fake) as Box<dyn Provider>)
+        .collect();
+    Router::new(boxed, settings, Box::new(SystemClock::new())).unwrap()
+}
+
+fn hear(
+    router: &mut Router,
+    language: &str,
+    budget: u64,
+    words: &[String],
+) -> Result<String, HearFailure> {
+    let mut request = Request::new(&SOUND, SampleRate(16_000), language, DurationMs(budget));
+    request.words = words;
+    router
+        .hear(&request)
+        .map(|heard| heard.text.as_str().to_owned())
+}
+
+// covers: REQ-SETU-001
+#[test]
+fn the_first_provider_named_for_the_language_answers_and_any_other_language_takes_the_star() {
+    let settings = RouterSettings::in_order(&["a"]).for_language("bn", &["b", "a"]);
+    let mut router = router(vec![Fake::new("a"), Fake::new("b")], settings);
+    assert_eq!(hear(&mut router, "bn", 2_000, &[]).unwrap(), "b");
+    assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "a");
+}
+
+// covers: REQ-SETU-002
+#[test]
+fn a_failure_passes_the_clip_to_the_next_and_a_refusal_is_not_held_against_the_provider() {
+    let mut router = router(
+        vec![
+            Fake::new("a").failing(HearFailure::Unavailable),
+            Fake::new("b"),
+        ],
+        RouterSettings::in_order(&["a", "b"]),
+    );
+    assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "b");
+    assert_eq!(router.health("a").unwrap().failures_in_row, 1);
+    assert_eq!(router.last_answered().unwrap().provider, "b");
+    let mut refusing = Router::new(
+        vec![Box::new(Fake::new("r").failing(HearFailure::Refused))],
+        RouterSettings::in_order(&["r"]),
+        Box::new(SystemClock::new()),
+    )
+    .unwrap();
+    assert_eq!(
+        hear(&mut refusing, "en", 2_000, &[]),
+        Err(HearFailure::Refused)
+    );
+    assert_eq!(refusing.health("r").unwrap().failures_in_row, 0);
+}
+
+// covers: REQ-SETU-003
+#[test]
+fn failures_in_a_row_open_the_circuit_and_an_open_provider_is_not_asked() {
+    let a = Fake::new("a").failing(HearFailure::Crashed);
+    let seen = Arc::clone(&a.seen);
+    let settings = RouterSettings::in_order(&["a", "b"]).opening_after(2, 30_000);
+    let mut router = router(vec![a, Fake::new("b")], settings);
+    for _ in 0..2 {
+        assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "b");
+    }
+    assert!(router.health("a").unwrap().open_until.is_some());
+    assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "b");
+    assert_eq!(seen.lock().unwrap().len(), 2, "not asked while open");
+}
+
+// covers: REQ-SETU-004
+#[test]
+fn a_slow_first_provider_is_hedged_and_the_first_answer_wins() {
+    let settings = RouterSettings::in_order(&["slow", "fast"]).hedging_after(100);
+    let mut router = router(
+        vec![Fake::new("slow").waiting(1_500), Fake::new("fast")],
+        settings,
+    );
+    let started = Instant::now();
+    assert_eq!(hear(&mut router, "en", 3_000, &[]).unwrap(), "fast");
+    assert!(
+        started.elapsed() < Duration::from_millis(1_000),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(router.last_answered().unwrap().hedge);
+    assert_eq!(router.health("slow").unwrap().hedged, 1);
+}
+
+// covers: REQ-SETU-005
+#[test]
+fn key_terms_are_cut_to_each_provider_limit_and_the_budget_is_never_passed() {
+    let mut small = Fake::new("small");
+    small.keyterms_max = 2;
+    let seen = Arc::clone(&small.seen);
+    let mut router = router(vec![small], RouterSettings::in_order(&["small"]));
+    let words: Vec<String> = (0..5).map(|n| format!("term{n}")).collect();
+    hear(&mut router, "en", 2_000, &words).unwrap();
+    let (count, budget) = seen.lock().unwrap()[0];
+    assert_eq!(count, 2);
+    assert!(budget <= 2_000);
+    let mut slow = router_of_slow();
+    let started = Instant::now();
+    assert_eq!(hear(&mut slow, "en", 500, &[]), Err(HearFailure::TimedOut));
+    assert!(
+        started.elapsed() < Duration::from_millis(800),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+fn router_of_slow() -> Router {
+    struct Stuck;
+    impl Recognise for Stuck {
+        fn hear(&mut self, _request: &Request<'_>) -> Result<Heard, HearFailure> {
+            std::thread::sleep(Duration::from_millis(3_000));
+            Err(HearFailure::TimedOut)
+        }
+    }
+    impl Provider for Stuck {
+        fn name(&self) -> &str {
+            "stuck"
+        }
+    }
+    Router::new(
+        vec![Box::new(Stuck)],
+        RouterSettings::in_order(&["stuck"]),
+        Box::new(SystemClock::new()),
+    )
+    .unwrap()
+}
+
+// covers: REQ-SETU-006
+#[test]
+fn a_provider_that_does_not_hear_the_language_is_never_asked_and_bad_settings_are_refused() {
+    let mut only_bn = Fake::new("bn-only");
+    only_bn.languages = Some(vec!["bn".to_owned()]);
+    let mut router = router(
+        vec![only_bn, Fake::new("any")],
+        RouterSettings::in_order(&["bn-only", "any"]),
+    );
+    assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "any");
+    assert_eq!(hear(&mut router, "bn", 2_000, &[]).unwrap(), "bn-only");
+    let unknown = Router::new(
+        vec![Box::new(Fake::new("a"))],
+        RouterSettings::in_order(&["a", "ghost"]),
+        Box::new(SystemClock::new()),
+    );
+    assert!(unknown.is_err());
+    let twice = Router::new(
+        vec![Box::new(Fake::new("a")), Box::new(Fake::new("a"))],
+        RouterSettings::in_order(&["a"]),
+        Box::new(SystemClock::new()),
+    );
+    assert!(twice.is_err());
+}

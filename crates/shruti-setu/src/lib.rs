@@ -4,7 +4,7 @@
 //! `shruti_hear::Recognise`, so a Shruti hub uses them like one recogniser.
 //!
 //! - [`Provider`]: one service (batch HTTP, streaming socket, local sidecar), hearing one
-//!   [`Clip`] and answering with Shruti's own types.
+//!   clip through Shruti's own `Recognise`.
 //! - The router (`router`): per-language order of providers, health scoring, hedged requests
 //!   within the clip's budget, key-term limits per provider, and answers recorded to replay.
 //! - Providers (`providers`): the services Setu speaks to.
@@ -15,5 +15,10 @@
 
 mod provider;
 pub mod providers;
+mod router;
 
-pub use provider::{Clip, Provider};
+pub use provider::Provider;
+pub use router::{
+    Answered, BUDGET_MIN_MS, COOL_DOWN_DEFAULT_MS, Health, OPEN_AFTER_DEFAULT, Router, RouterError,
+    RouterSettings,
+};

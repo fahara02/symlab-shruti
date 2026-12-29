@@ -445,3 +445,14 @@ language. See [bench.md](bench.md).
 | REQ-CUT-001 | The same samples give the same cuts however they are split into pieces, and every sample belongs to exactly one part, the parts following on without a gap or an overlap. |
 | REQ-CUT-002 | A part ends at `hard_max_ms` whatever is said; before that, once past `soft_max_ms`, at a pause that shrinks steadily from `breath_ms` to `gap_ms` by `hard_max_ms` (so a part ends at a gap between words rather than at the hard limit), or at a pause of `long_pause_ms` once past `min_part_ms`; never before `min_part_ms` except at the end of the sound. With `look_back_ms` set, a part that reaches `hard_max_ms` is cut instead at the end of the quietest frame within that much before it, and the frames after it begin the next part. Each cut says whether a voice was heard in its part, and a room alone is never a voice. |
 | REQ-CUT-003 | The expected cuts of a set of sounds are kept in `crates/shruti-cut/tests/vectors.json`, written from the crate, so a port to another language is checked against the same cuts. |
+
+## Setu, the recogniser router (shruti-setu)
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-SETU-001 | The router asks the providers named for the clip's language, in order; a language not named takes the `*` order. | `the_first_provider_named_for_the_language_answers_and_any_other_language_takes_the_star` |
+| REQ-SETU-002 | A provider's failure passes the clip to the next while the budget lasts; a refusal or an empty clip is not counted against the provider's health. | `a_failure_passes_the_clip_to_the_next_and_a_refusal_is_not_held_against_the_provider` |
+| REQ-SETU-003 | `open_after` failures in a row open a provider's circuit for `cool_down_ms`; an open provider is not asked; an answer closes it. | `failures_in_a_row_open_the_circuit_and_an_open_provider_is_not_asked` |
+| REQ-SETU-004 | With `hedge_after_ms`, a provider that has not answered by then is hedged: the next is asked as well and the first answer is taken. | `a_slow_first_provider_is_hedged_and_the_first_answer_wins` |
+| REQ-SETU-005 | Each provider is given at most its `keyterms_max` key terms and at most what is left of the clip's budget; the router answers within the budget. | `key_terms_are_cut_to_each_provider_limit_and_the_budget_is_never_passed` |
+| REQ-SETU-006 | A provider that names its languages is never asked another; settings naming an unknown provider, or two providers sharing a name, are refused. | `a_provider_that_does_not_hear_the_language_is_never_asked_and_bad_settings_are_refused` |
