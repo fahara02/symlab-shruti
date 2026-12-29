@@ -462,13 +462,40 @@ layout = { fields = [{ id = "notes" }] }
         );
     }
 
+    /// A router before the stand-in.
+    const ROUTER: &str = r#"[recognisers.best]
+kind = "setu"
+order = { bn = ["other", "stand-in"], "*" = ["stand-in"] }
+hedge_ms = 2500
+keyterms_max = { other = 20 }
+
+[recognisers.other]
+kind = "scripted"
+text = "one"
+
+[recognisers.stand-in]"#;
+
+    /// Three providers before the stand-in.
+    const PROVIDERS: &str = r#"[recognisers.scribe]
+kind = "scribe"
+key_env = "SCRIBE_KEY"
+
+[recognisers.scribe-or]
+kind = "openrouter"
+mode = "transcription"
+model = "vendor/model-2"
+key_env = "ROUTE_KEY"
+
+[recognisers.dg]
+kind = "deepgram"
+key_env = "DG_KEY"
+
+[recognisers.stand-in]"#;
+
     // covers: REQ-SERVE-042
     #[test]
     fn a_setu_recogniser_routes_between_the_recognisers_of_the_file() {
-        let routed = GOOD.replace(
-            "[recognisers.stand-in]",
-            "[recognisers.best]\nkind = \"setu\"\norder = { bn = [\"other\", \"stand-in\"], \"*\" = [\"stand-in\"] }\nhedge_ms = 2500\nkeyterms_max = { other = 20 }\n\n[recognisers.other]\nkind = \"scripted\"\ntext = \"one\"\n\n[recognisers.stand-in]",
-        );
+        let routed = GOOD.replace("[recognisers.stand-in]", ROUTER);
         let plan = check(&routed, &environment).unwrap();
         let Some(MakerPlan::Setu(setu, false)) = plan.recognisers.get("best") else {
             panic!("no router");
@@ -507,10 +534,7 @@ layout = { fields = [{ id = "notes" }] }
     // covers: REQ-SERVE-044
     #[test]
     fn setu_providers_are_recognisers_of_the_file_with_keys_from_the_environment() {
-        let file = GOOD.replace(
-            "[recognisers.stand-in]",
-            "[recognisers.scribe]\nkind = \"scribe\"\nkey_env = \"SCRIBE_KEY\"\n\n[recognisers.scribe-or]\nkind = \"openrouter\"\nmode = \"transcription\"\nmodel = \"vendor/model-2\"\nkey_env = \"ROUTE_KEY\"\n\n[recognisers.dg]\nkind = \"deepgram\"\nkey_env = \"DG_KEY\"\n\n[recognisers.stand-in]",
-        );
+        let file = GOOD.replace("[recognisers.stand-in]", PROVIDERS);
         let keys = |name: &str| match name {
             "SCRIBE_KEY" | "ROUTE_KEY" | "DG_KEY" => Some("key-of-the-test-0123".to_owned()),
             other => environment(other),

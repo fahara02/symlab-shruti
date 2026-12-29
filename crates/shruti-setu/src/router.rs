@@ -18,6 +18,9 @@ use shruti_hear::{Clock, HearFailure, Heard, HeardTimed, Recognise, Request, ref
 use crate::provider::Provider;
 use crate::spend::SpendBook;
 
+/// One member's answer to a call: the member's place in the call's order, and what it heard.
+type MemberAnswer = (usize, Result<HeardTimed, HearFailure>);
+
 /// Failures in a row that open a provider's circuit, by default.
 pub const OPEN_AFTER_DEFAULT: u32 = 3;
 /// How long an open circuit stays open, by default.
@@ -354,15 +357,11 @@ impl Router {
     }
 
     /// A call for this clip, with the channel its answers come on.
-    #[allow(clippy::type_complexity)]
     fn call<'r, 'a>(
         &self,
         request: &'r Request<'a>,
         key: u64,
-    ) -> (
-        Call<'r, 'a>,
-        mpsc::Receiver<(usize, Result<HeardTimed, HearFailure>)>,
-    ) {
+    ) -> (Call<'r, 'a>, mpsc::Receiver<MemberAnswer>) {
         let started = self.clock.now();
         let (sender, receiver) = mpsc::channel();
         let (mut queue, budget_blocked) =
@@ -460,7 +459,7 @@ struct Call<'r, 'a> {
     first: Option<usize>,
     failure: HearFailure,
     hedged: bool,
-    sender: mpsc::Sender<(usize, Result<HeardTimed, HearFailure>)>,
+    sender: mpsc::Sender<MemberAnswer>,
 }
 
 impl Call<'_, '_> {

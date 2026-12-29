@@ -169,17 +169,18 @@ fn limits_of(
     Ok(limits)
 }
 
-/// A router for one dictation over its members' recognisers, spending for `tenant`.
+/// A router for one dictation over its members' recognisers (each made by `make_member`),
+/// spending for `tenant`.
 pub fn make(
     router: &SetuMaker,
     tenant: Option<&str>,
-    make: &dyn Fn(&Maker) -> Box<dyn Recognise + Send>,
+    make_member: &dyn Fn(&Maker) -> Box<dyn Recognise + Send>,
 ) -> Option<Box<dyn Recognise + Send>> {
     let providers: Vec<Box<dyn Provider>> = router
         .members
         .iter()
         .map(|(name, keyterms, maker)| -> Box<dyn Provider> {
-            Box::new(Named::new(name, *keyterms, make(maker)))
+            Box::new(Named::new(name, *keyterms, make_member(maker)))
         })
         .collect();
     let clock = Box::new(shruti_hear::SystemClock::new());
