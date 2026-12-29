@@ -134,6 +134,7 @@ test("one speaker per dictation: a second tab is refused, then takes over cleanl
   await call("b", { t: "speak", dictationId: "v1", port: portB, steal: true });
   assert.equal(stateOf("a", "v1").kind, "replaced");
   assert.equal(stateOf("b", "v1").kind, "speaking");
+  portA.onEvent?.({ type: "end", samples: 0 });
   assert.ok(portA.closed, "the old capture is told to stop");
   assert.ok(tabs.a.some((m) => m.t === "stopCapture" && m.why === "replaced"));
 });
@@ -222,7 +223,9 @@ test("a revoke ends every tab with the host's reason and drops the device's rows
   await tick();
   await tick();
   assert.deepEqual(stateOf("b", "v1"), { kind: "ended", reason: "revoked", detail: "consentWithdrawn" });
+  await until(() => dropped.length > 0);
   assert.deepEqual(dropped.map((d) => [d.dictationId, d.reason]), [["v1", "revoked"]]);
+  port.onEvent?.({ type: "end", samples: 0 });
   assert.ok(port.closed);
 });
 
@@ -237,6 +240,7 @@ test("a speaker whose sound stops (a frozen page that keeps its lock) is treated
   await coordinator.checkSpeakers();
   await until(() => stateOf("b", "v1")?.kind === "speakerGone");
   assert.equal(stateOf("b", "v1").kind, "speakerGone");
+  port.onEvent?.({ type: "end", samples: 0 });
   assert.ok(port.closed, "its capture is stopped");
   await call("b", { t: "speak", dictationId: "v1", port: {} });
   assert.equal(stateOf("b", "v1").kind, "speaking");
@@ -302,6 +306,7 @@ test("a speaker lock taken by another worker stops this capture as replaced", as
   lost();
   await until(() => stateOf("a", "v1")?.kind === "replaced");
   assert.equal(stateOf("a", "v1").kind, "replaced");
+  port.onEvent?.({ type: "end", samples: 0 });
   assert.ok(port.closed);
 });
 
@@ -378,7 +383,7 @@ test("a capture error that is not the microphone's ends the capture without sayi
   assert.equal(stateOf("a", "v1").kind, "speaking", "it may speak again");
 });
 
-test("speaking again from the same tab replaces the capture; a scrap of a tail is cut as silence", async () => {
+test("speaking again from the same tab replaces the capture; a scrap of a tail is dropped", async () => {
   const { call, hub, stateOf } = await setup();
   await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
   const first = {};
@@ -386,11 +391,13 @@ test("speaking again from the same tab replaces the capture; a scrap of a tail i
   speakFor(first, 100);
   const second = {};
   await call("a", { t: "speak", dictationId: "v1", port: second });
+  first.onEvent?.({ type: "end", samples: 0 });
   assert.ok(first.closed, "the old capture is stopped");
   assert.equal(stateOf("a", "v1").kind, "speaking");
-  await until(() => hub.dictations.get("v1").commands.some((c) => c.kind === "cut"));
-  const tail = hub.dictations.get("v1").commands.find((c) => c.kind === "cut");
-  assert.equal(tail.voiced, false, "100 ms is too short to hold words");
+  await until(() => hub.dictations.get("v1").commands.some((c) => c.kind === "discard"));
+  const commands = hub.dictations.get("v1").commands;
+  assert.ok(commands.some((c) => c.kind === "discard" && c.part === 0), "100 ms is too short to hold words: dropped");
+  assert.ok(!commands.some((c) => c.kind === "cut" && c.part === 0), "and never sent to be heard");
 });
 
 test("a tab whose speaker lock another tab took sees speakerGone once that tab's lock is free", async () => {
@@ -409,4 +416,15 @@ test("a tab whose speaker lock another tab took sees speakerGone once that tab's
   free();
   await until(() => stateOf("a", "v1")?.kind === "speakerGone");
   assert.equal(stateOf("a", "v1").kind, "speakerGone");
+});
+
+test("a part without a voice leaves nothing on the device once the hub took its cut", async () => {
+  const { call, coordinator } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 1_000, 50); // the room only
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await until(async () => (await coordinator.env.journal.kept()).length === 0);
+  assert.deepEqual(await coordinator.env.journal.kept(), [], "no orphan rows");
 });

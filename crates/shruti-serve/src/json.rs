@@ -45,7 +45,12 @@ impl Greeting {
     /// The caller the transport named, acting for the person this hello names.
     #[must_use]
     pub fn caller(&self, caller: shruti_server::Caller) -> shruti_server::Caller {
-        caller.acting_for(self.on_behalf_of.as_deref())
+        // A hello without `onBehalfOf` keeps the person the transport's identify named (the
+        // host's hooks may name one); a hello that names one acts for that person.
+        match self.on_behalf_of.as_deref() {
+            Some(person) => caller.acting_for(Some(person)),
+            None => caller,
+        }
     }
 }
 

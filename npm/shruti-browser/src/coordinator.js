@@ -80,7 +80,7 @@ export class Coordinator {
       case "attach":
         return this.attach(tabId, m.dictationId, m.role, m.onBehalfOf);
       case "speak":
-        return this.dictation(m.dictationId).speak(tabId, (onEvent) => this.env.consume(m.port, onEvent), m.steal === true, m.source ?? "mic");
+        return this.dictation(m.dictationId).speak(tabId, (onEvent) => this.env.consume(m.port, onEvent), m.steal === true, m.source ?? "mic", m.captureId ?? null);
       case "stopSpeaking":
         return this.speakerOnly(tabId, m.dictationId).stopCapture("stopped");
       case "pause":
@@ -169,6 +169,8 @@ export class Coordinator {
     }
     d.tabs.set(tabId, { role, replaced: false });
     await d.ensureSession(onBehalfOf ? { kind: "attach", dictationId, role, receivedSeq: 0, onBehalfOf } : undefined);
+    // With a worker per tab, another tab may already speak into it: its speaker lock says so.
+    if (role === "speaker" && !d.capture && (await this.env.speakerHeld?.(dictationId))) d.watchForSpeakerGone();
     d.changed();
     return { dictationId, role, state: d.stateFor(tabId) };
   }

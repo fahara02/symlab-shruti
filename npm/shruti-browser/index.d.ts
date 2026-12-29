@@ -236,6 +236,10 @@ export interface BrowserStats {
   bytesKept: number;
   lastAckAtMs: number | null;
   reconnects: number;
+  /** Dictations whose kept sound moved to the host's new one after `gone`. */
+  rehomes: number;
+  /** Errors in the worker's own handling of sound (never sound or text). */
+  workerErrors: number;
   previewsShed: number;
 }
 

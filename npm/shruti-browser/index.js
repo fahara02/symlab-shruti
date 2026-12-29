@@ -232,8 +232,9 @@ class Handle {
     this.role = role;
     this.current = state;
     this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set(), stop: new Set() };
-    /** The page's own stop for the capture it handed over (`speak(sink, { stop })`). */
-    this.stopCapture = null;
+    /** The page's own stop for each capture it handed over (`speak(sink, { stop })`), by id. */
+    this.captures = new Map();
+    this.nextCapture = 1;
   }
 
   from(m) {
@@ -246,8 +247,8 @@ class Handle {
     else if (m.t === "stopCapture") {
       // The worker stopped taking this tab's sound (replaced, paused, gone): stop the capture
       // here at once, so the microphone is let go and Ison never waits on a sink that left.
-      const stop = this.stopCapture;
-      this.stopCapture = null;
+      const stop = this.captures.get(m.captureId);
+      this.captures.delete(m.captureId);
       try {
         stop?.();
       } catch {
@@ -279,12 +280,21 @@ class Handle {
     return this.on("resume", l);
   }
   speak(sink, options = {}) {
-    this.stopCapture = options.stop ?? null;
-    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, source: options.source }, [sink]);
+    return this.handOver(sink, options, false);
   }
   takeOver(sink, options = {}) {
-    this.stopCapture = options.stop ?? null;
-    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, steal: true, source: options.source }, [sink]);
+    return this.handOver(sink, options, true);
+  }
+  /** Hands a capture's port to the worker; its own stop is kept by its id, never another's. */
+  handOver(sink, options, steal) {
+    const captureId = this.nextCapture++;
+    if (options.stop) this.captures.set(captureId, options.stop);
+    return this.door
+      .call({ t: "speak", dictationId: this.dictationId, port: sink, steal, source: options.source, captureId }, [sink])
+      .catch((error) => {
+        this.captures.delete(captureId);
+        throw error;
+      });
   }
   /** The worker stopped taking this tab's sound; `why`: replaced, paused, gone, failed, stopped. */
   onCaptureStopped(l) {

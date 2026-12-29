@@ -33,6 +33,11 @@ function exclusive(name, steal, lost) {
 const micLock = (steal, source, lost) => exclusive(`shruti:v1:mic:${source}`, steal, lost);
 /** Resolves when a dictation's speaker lock is free (its holder went); takes and frees it at once. */
 const watchSpeaker = (dictationId) => navigator.locks.request(`shruti:v1:speaker:${dictationId}`, () => undefined);
+/** Whether another worker holds a dictation's speaker lock now. */
+const speakerHeld = async (dictationId) => {
+  const { held = [] } = await navigator.locks.query();
+  return held.some((lock) => lock.name === `shruti:v1:speaker:${dictationId}`);
+};
 const speakerLock = (dictationId, steal, lost) => exclusive(`shruti:v1:speaker:${dictationId}`, steal, lost);
 
 /** Resolves when the tab's own lock comes free: the tab closed or crashed. */
@@ -67,6 +72,7 @@ function start(config) {
     micLock,
     speakerLock,
     watchSpeaker,
+    speakerHeld,
     tabGone,
     consume: (port, onEvent) => consumeCapture(port, onEvent),
     now: () => performance.now(),

@@ -10,6 +10,8 @@ const RANK = { viewer: 0, editor: 1, speaker: 2 };
 const MIC_CODES = new Set(["INVALID_TRACK", "PERMISSION_DENIED", "NOT_ALLOWED", "DEVICE_LOST", "TRACK_ENDED"]);
 /** A last part shorter than this (a quarter second) is cut as silence: too short to hold words. */
 const TAIL_SAMPLES_MIN = 4_000;
+/** The longest Ison's port stays open after this side stopped taking its sound. */
+const CLOSE_BACKSTOP_MS = 6_000;
 const SENDS_OUT_MAX = 32;
 const LEVEL_EVERY_MS = 100;
 
@@ -156,6 +158,7 @@ export class Dictation {
       // Another device took the speaker: this browser's capture stops.
       if (this.speakerTab !== null) this.tabs.get(this.speakerTab).replaced = true;
       this.stopCapture("replaced").catch(() => {});
+      this.watchForSpeakerGone();
     } else if (reason === "revoked") this.end("revoked", detail);
     else if (reason === "expired") this.refused("gone").catch(() => {});
     else if (reason === "journalFailed") this.end("journalFailed", detail);
@@ -316,7 +319,18 @@ export class Dictation {
     this.pending.add(part);
     const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced, mark);
     this.env.stats.partsSent += 1;
-    this.enqueue((session) => session.send(cutCommand(part, partStart, length, voiced, mark)));
+    this.enqueue((session) =>
+      session.send(cutCommand(part, partStart, length, voiced, mark)).then((answer) => {
+        // A part without a voice ends quietly, with no event: once the hub took its cut, the
+        // device lets its sound go.
+        const took = answer?.kind === "taken" || answer?.kind === "alreadyHad";
+        if (!voiced && took) {
+          this.pending.delete(part);
+          kept?.then(() => this.env.journal?.finished(this.id, [part])).catch(() => {});
+        }
+        return answer;
+      }),
+    );
     await kept;
   }
 
@@ -343,7 +357,7 @@ export class Dictation {
    * Starts taking sound from `consume(onEvent) → stop` for tab `tabId`. `steal`: take the speaker
    * from another tab of this dictation.
    */
-  async speak(tabId, consume, steal, source = "mic") {
+  async speak(tabId, consume, steal, source = "mic", captureId = null) {
     if (this.ended) throw coded("ended", "the dictation ended");
     if (this.tabs.get(tabId)?.role !== "speaker") throw coded("notSpeaker", "this tab is not the speaker");
     if (this.capture && this.capture.tabId !== tabId) {
@@ -365,7 +379,14 @@ export class Dictation {
     }
     // Another tab's worker (no SharedWorker), or another worker after a deploy, may speak here:
     // the speaker is a Web Lock too. If it is taken from us, this capture stops as replaced.
-    const releaseSpeaker = this.env.speakerLock ? await this.env.speakerLock(this.id, steal, () => this.lostLock()) : () => {};
+    let releaseSpeaker = () => {};
+    if (this.env.speakerLock) {
+      try {
+        releaseSpeaker = await this.env.speakerLock(this.id, steal, () => this.lostLock());
+      } catch {
+        throw coded("speakerElsewhere", "another tab speaks into this dictation");
+      }
+    }
     let releaseMic;
     try {
       releaseMic = await this.env.holdMic(this, steal, source, () => this.lostLock());
@@ -386,8 +407,14 @@ export class Dictation {
     this.speakerTab = tabId;
     this.speakerGone = null;
     this.tabs.get(tabId).replaced = false;
-    this.capture = { tabId, cutter, part: this.nextPart, release, stop: () => {}, lastFrameAt: this.env.now(), live: !this.feeding, label: null, saidAtMs: null };
-    this.capture.stop = consume((event) => this.fromCapture(event));
+    const capture = { tabId, captureId, cutter, part: this.nextPart, release, close: () => {}, lastFrameAt: this.env.now(), live: !this.feeding, label: null, saidAtMs: null };
+    this.capture = capture;
+    // Ison's port stays open until Ison ends the capture (it drains then), even after this side
+    // stopped taking its sound; only then, or after a backstop, is the port closed.
+    capture.close = consume((event) => {
+      if (this.capture === capture) this.fromCapture(event);
+      else if (event.type === "end" || event.type === "error") capture.closeNow?.();
+    });
     this.changed();
   }
 
@@ -488,17 +515,28 @@ export class Dictation {
     const capture = this.capture;
     if (!capture) return;
     this.capture = null;
-    try {
-      capture.stop();
-    } catch {
-      // the port is already closed
-    }
-    this.env.post(capture.tabId, { t: "stopCapture", dictationId: this.id, why });
+    let closed = false;
+    capture.closeNow = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        capture.close();
+      } catch {
+        // the port is already closed
+      }
+    };
+    setTimeout(capture.closeNow, CLOSE_BACKSTOP_MS).unref?.();
+    this.env.post(capture.tabId, { t: "stopCapture", dictationId: this.id, why, captureId: capture.captureId });
     const last = capture.cutter.end();
     let kept = Promise.resolve();
-    if (last) {
-      const voiced = last.voiced && last.length >= TAIL_SAMPLES_MIN;
-      kept = this.cut(capture.part, last.partStart, last.length, voiced, this.markOf(capture));
+    if (last && last.length < TAIL_SAMPLES_MIN) {
+      // A scrap too short to hold words: dropped, so no recogniser is asked about it.
+      const part = capture.part;
+      this.enqueue((s) => s.send({ kind: "discard", part }));
+      this.env.journal?.finished(this.id, [part]).catch(() => {});
+      capture.part += 1;
+    } else if (last) {
+      kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
       capture.part += 1;
     }
     this.nextPart = capture.part;
@@ -535,11 +573,23 @@ export class Dictation {
     const tab = this.tabs.get(this.capture.tabId);
     if (tab) tab.replaced = true;
     this.stopCapture("replaced").catch(() => {});
-    // When the speaker that took over goes (its tab closes or crashes), its lock comes free:
-    // this tab then sees speakerGone and may take over again.
-    this.env.watchSpeaker?.(this.id).then(() => {
+    this.watchForSpeakerGone();
+  }
+
+  /**
+   * Another tab's worker holds this dictation's speaker: when its lock comes free (that tab closed
+   * or crashed), this tab sees speakerGone and may take over again. Once at a time.
+   */
+  watchForSpeakerGone() {
+    if (!this.env.watchSpeaker || this.watching) return;
+    this.watching = true;
+    this.lockElsewhere = true;
+    this.env.watchSpeaker(this.id).then(() => {
+      this.watching = false;
+      this.lockElsewhere = false;
       if (this.ended || this.capture) return;
       for (const each of this.tabs.values()) each.replaced = false;
+      this.hubSpeakerElsewhere = false;
       this.speakerGone = { part: this.nextPart, offset: 0 };
       this.changed();
     });
@@ -578,7 +628,7 @@ export class Dictation {
     if (this.speakerGone) return { kind: "speakerGone", ...this.speakerGone };
     if (this.paused) return { kind: "paused", ...this.paused };
     if (tab.role === "speaker") {
-      if (this.capture || this.hubSpeakerElsewhere) return { kind: "speakerElsewhere" };
+      if (this.capture || this.hubSpeakerElsewhere || this.lockElsewhere) return { kind: "speakerElsewhere" };
       const holder = this.env.micHolder?.();
       if (holder && holder !== this) return { kind: "micElsewhere", dictationId: holder.id };
       return { kind: "editing" };
