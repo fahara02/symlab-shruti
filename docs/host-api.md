@@ -1,4 +1,4 @@
-# Host API: hooks, admin and committer (1.1, draft)
+# Host API: hooks, admin and committer (1.1)
 
 A host runs `shruti-server` beside its own server. The hub asks the host who a caller is and what they may do, over
 HTTP. The host opens and ends dictations, grants and revokes rights, and stores the committed text, through an admin
@@ -139,7 +139,7 @@ POST /v1/admin/commits/ack
 - `ack` is idempotent; an ack below the current one changes nothing.
 - A phrase event already carries its `language` and `confidence` (permille), as in `docs/javascript.md`.
 
-## Sound to the host (opt-in per profile)
+## Sound to the host (opt-in per profile; from 1.1.0-rc.3)
 
 The hub keeps no recording. A host that must keep each part's sound, with the person's consent, asks for it per
 profile:
@@ -158,6 +158,8 @@ Shruti-Dictation: …
 Shruti-Part: 4
 Shruti-Part-Start: 412800                     # samples from the dictation's start
 Shruti-Sha256: <hex of the WAV body>
+Shruti-Tenant: tenant-3                       # when the dictation's caller named one
+Shruti-OnBehalfOf: person-4711
 Authorization: Bearer <token_env>
 
 2xx: taken
@@ -174,10 +176,12 @@ The post never holds the dictation up, and the sound is kept until the host has 
 - Sound waiting to be forwarded counts against the dictation's own sound room (`keptSoundMsMax`). When it is full, new
   sound is refused typed (`overLimit`, limit `kept_sound_ms_max`), never dropped silently.
 
-## Coming next (1.1, after the above)
+## Coming next (1.1.0-rc.3)
 
 - **A label on a part:** an optional `label` (up to 32 letters, digits, `-` or `_`) on `cut`, kept in the journal and
   echoed in the part's phrase event. The host defines what a label means.
+- **When a part was said:** an optional `saidAtMs` on `cut`, the wall time of the part's first sample as the client
+  measured it (shruti-browser sends it from Ison's `firstSampleAtMs`), kept and echoed in the phrase event.
 - **Speaker turns from the recogniser:** with `diarize = true` on a recogniser that tells speakers apart, the phrase
   event carries `turns: [{ fromWord, toWord, label, confidence? }]` as the recogniser gave them. Shruti does not
   diarise itself.
