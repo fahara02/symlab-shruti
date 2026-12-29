@@ -1,10 +1,10 @@
 {
   "rate": 16000,
-  "policy": { "minPartMs": 4000, "breathMs": 650, "longPauseMs": 1000, "softMaxMs": 6500, "hardMaxMs": 8000 },
+  "policy": { "minPartMs": 4000, "breathMs": 650, "longPauseMs": 1000, "softMaxMs": 6500, "hardMaxMs": 8000, "gapMs": 200 },
   "detector": { "ratioPercent": 300, "levelMin": 300 },
   "cases": [
     { "name": "a long pause after the shortest part", "seed": 1, "stretches": [[false, 500], [true, 4500], [false, 1200], [true, 2000]], "cuts": [[0, 96000, true, "longPause"], [96000, 35200, true, "end"]] },
-    { "name": "a breath past the soft longest", "seed": 2, "stretches": [[true, 7000], [false, 700], [true, 1000]], "cuts": [[0, 122560, true, "breath"], [122560, 16640, true, "end"]] },
+    { "name": "a breath past the soft longest", "seed": 2, "stretches": [[true, 7000], [false, 700], [true, 1000]], "cuts": [[0, 118400, true, "breath"], [118400, 20800, true, "end"]] },
     { "name": "the hard longest mid-word", "seed": 3, "stretches": [[true, 9000]], "cuts": [[0, 128000, true, "hardMax"], [128000, 16000, true, "end"]] },
     { "name": "a short pause before the shortest part does not cut", "seed": 4, "stretches": [[true, 1000], [false, 1500], [true, 4000]], "cuts": [[0, 104000, true, "end"]] },
     { "name": "only the room", "seed": 5, "stretches": [[false, 3000]], "cuts": [[0, 48000, false, "end"]] }

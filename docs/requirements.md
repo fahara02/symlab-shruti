@@ -443,5 +443,5 @@ language. See [bench.md](bench.md).
 | ID | Requirement |
 |---|---|
 | REQ-CUT-001 | The same samples give the same cuts however they are split into pieces, and every sample belongs to exactly one part, the parts following on without a gap or an overlap. |
-| REQ-CUT-002 | A part ends at `hard_max_ms` whatever is said; before that, at a pause of `breath_ms` once past `soft_max_ms`, or of `long_pause_ms` once past `min_part_ms`; never before `min_part_ms` except at the end of the sound. Each cut says whether a voice was heard in its part, and a room alone is never a voice. |
+| REQ-CUT-002 | A part ends at `hard_max_ms` whatever is said; before that, once past `soft_max_ms`, at a pause that shrinks steadily from `breath_ms` to `gap_ms` by `hard_max_ms` (so a part ends at a gap between words rather than at the hard limit), or at a pause of `long_pause_ms` once past `min_part_ms`; never before `min_part_ms` except at the end of the sound. Each cut says whether a voice was heard in its part, and a room alone is never a voice. |
 | REQ-CUT-003 | The expected cuts of a set of sounds are kept in `crates/shruti-cut/tests/vectors.json`, written from the crate, so a port to another language is checked against the same cuts. |

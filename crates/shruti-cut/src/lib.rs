@@ -4,8 +4,9 @@
 //!
 //! - [`Detector`]: is this 20 ms frame a voice? Its level against a floor it learns from the
 //!   quiet frames. Whole numbers only, so every machine gives the same answer.
-//! - [`CutPolicy`]: when a part ends. Never before `min_part_ms`; at a long pause after that; at
-//!   a breath once past `soft_max_ms`; at `hard_max_ms` whatever is said.
+//! - [`CutPolicy`]: when a part ends. Never before `min_part_ms`; at a long pause after that;
+//!   past `soft_max_ms`, at a pause that shrinks from a breath to a gap between words by
+//!   `hard_max_ms`; at `hard_max_ms` whatever is said.
 //! - [`Cutter`]: takes samples in pieces of any size and gives each [`Cut`] as it falls, with
 //!   whether a voice was heard in the part and why it ended. The same samples always give the
 //!   same cuts, however they were split.
@@ -152,7 +153,7 @@ impl Cutter {
         let policy = self.policy;
         let why = if part_ms >= policy.hard_max_ms {
             Some(CutWhy::HardMax)
-        } else if part_ms >= policy.soft_max_ms && pause_ms >= policy.breath_ms {
+        } else if part_ms >= policy.soft_max_ms && pause_ms >= policy.pause_needed(part_ms) {
             Some(CutWhy::Breath)
         } else if part_ms >= policy.min_part_ms && pause_ms >= policy.long_pause_ms {
             Some(CutWhy::LongPause)

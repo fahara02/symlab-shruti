@@ -1,6 +1,9 @@
 // Where to cut live sound into parts: a port of the shruti-cut crate, kept exact by the shared
 // vectors (crates/shruti-cut/tests/vectors.json). Whole numbers only, as in Rust.
 
+/** The default `gapMs`: past softMaxMs the pause that ends a part shrinks to this by hardMaxMs. */
+export const GAP_MS_DEFAULT = 200;
+
 /** Bounds of a cut policy, by field, as the crate checks them. */
 export function checkCutPolicy(policy) {
   const problems = [];
@@ -14,6 +17,8 @@ export function checkCutPolicy(policy) {
   if (policy.longPauseMs < policy.breathMs) problems.push("longPauseMs shorter than breathMs");
   if (policy.softMaxMs < policy.minPartMs) problems.push("softMaxMs under minPartMs");
   if (policy.hardMaxMs < policy.softMaxMs || policy.hardMaxMs > 120_000) problems.push("hardMaxMs out of bounds");
+  const gap = policy.gapMs ?? GAP_MS_DEFAULT;
+  if (!(Number.isSafeInteger(gap) && gap >= 40 && gap <= policy.breathMs)) problems.push("gapMs out of bounds");
   return problems;
 }
 
@@ -49,7 +54,7 @@ export class Cutter {
     const problems = checkCutPolicy(policy);
     if (problems.length > 0) throw new RangeError(problems.join("; "));
     if (!(rate >= 8_000 && rate <= 192_000)) throw new RangeError("sampleRate out of bounds");
-    this.policy = { ...policy };
+    this.policy = { gapMs: GAP_MS_DEFAULT, ...policy };
     this.detector = new Detector(detector);
     this.rate = rate;
     this.frame = Math.max(1, Math.floor(rate / 50));
@@ -112,9 +117,19 @@ export class Cutter {
     const p = this.policy;
     let why = null;
     if (partMs >= p.hardMaxMs) why = "hardMax";
-    else if (partMs >= p.softMaxMs && pauseMs >= p.breathMs) why = "breath";
+    else if (partMs >= p.softMaxMs && pauseMs >= this.pauseNeeded(partMs)) why = "breath";
     else if (partMs >= p.minPartMs && pauseMs >= p.longPauseMs) why = "longPause";
     return why ? this.cut(why) : null;
+  }
+
+  /** Past softMaxMs: the pause that ends a part, from breathMs down to gapMs at hardMaxMs. */
+  pauseNeeded(partMs) {
+    const p = this.policy;
+    const span = Math.max(0, p.hardMaxMs - p.softMaxMs);
+    const past = Math.max(0, partMs - p.softMaxMs);
+    const drop = Math.max(0, p.breathMs - p.gapMs);
+    const shrink = span === 0 ? drop : Math.floor((drop * past) / span);
+    return Math.max(0, p.breathMs - shrink);
   }
 
   cut(why) {

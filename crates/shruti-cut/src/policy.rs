@@ -15,6 +15,9 @@ pub struct CutPolicy {
     pub soft_max_ms: u64,
     /// The part ends here, whatever is said.
     pub hard_max_ms: u64,
+    /// Past `soft_max_ms` the pause that ends a part shrinks steadily from `breath_ms` to this at
+    /// `hard_max_ms`, so a part ends at a gap between words rather than at the hard limit.
+    pub gap_ms: u64,
 }
 
 /// The longest part any policy may allow.
@@ -34,6 +37,8 @@ pub enum PolicyError {
     SoftMax,
     /// `hard_max_ms` under `soft_max_ms`, or over [`HARD_MAX_LIMIT_MS`].
     HardMax,
+    /// `gap_ms` under 40, or over `breath_ms`.
+    Gap,
     /// The detector's ratio is under 101 percent or over 10,000.
     Ratio,
     /// The detector's least level is over 32,767.
@@ -52,6 +57,7 @@ impl PolicyError {
             PolicyError::LongPause => "longPauseMs",
             PolicyError::SoftMax => "softMaxMs",
             PolicyError::HardMax => "hardMaxMs",
+            PolicyError::Gap => "gapMs",
             PolicyError::Ratio => "ratioPercent",
             PolicyError::LevelMin => "levelMin",
             PolicyError::SampleRate => "sampleRate",
@@ -89,6 +95,23 @@ impl CutPolicy {
         if self.hard_max_ms < self.soft_max_ms || self.hard_max_ms > HARD_MAX_LIMIT_MS {
             return Err(PolicyError::HardMax);
         }
+        if self.gap_ms < 40 || self.gap_ms > self.breath_ms {
+            return Err(PolicyError::Gap);
+        }
         Ok(())
+    }
+
+    /// The pause that ends a part this long, past `soft_max_ms`: from `breath_ms` down to
+    /// `gap_ms` at `hard_max_ms`, in whole milliseconds.
+    #[must_use]
+    pub const fn pause_needed(&self, part_ms: u64) -> u64 {
+        let span = self.hard_max_ms.saturating_sub(self.soft_max_ms);
+        let past = part_ms.saturating_sub(self.soft_max_ms);
+        let drop = self.breath_ms.saturating_sub(self.gap_ms);
+        let shrink = match drop.saturating_mul(past).checked_div(span) {
+            Some(shrink) => shrink,
+            None => drop,
+        };
+        self.breath_ms.saturating_sub(shrink)
     }
 }
