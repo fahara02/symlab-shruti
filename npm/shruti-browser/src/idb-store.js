@@ -8,7 +8,8 @@ function done(request) {
 }
 
 export class IdbStore {
-  constructor(name = "symlab-shruti-journal") {
+  /** The name carries the rows' schema: a later schema gets a database of its own. */
+  constructor(name = "symlab-shruti-journal-v1") {
     this.name = name;
     this.db = null;
   }
@@ -43,6 +44,11 @@ export class IdbStore {
     return this.tx("readwrite", (store) => {
       for (const key of keys) store.delete(key);
     });
+  }
+
+  async get(key) {
+    const db = await this.open();
+    return done(db.transaction("rows", "readonly").objectStore("rows").get(key));
   }
 
   async list() {

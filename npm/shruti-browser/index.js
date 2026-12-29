@@ -31,36 +31,85 @@ function check(options) {
 export async function openShrutiBrowser(options) {
   check(options);
   if (!globalThis.navigator?.locks) throw new ShrutiBrowserError("NO_LOCKS", "Web Locks are missing: one speaker per device cannot be promised");
-  if (typeof SharedWorker !== "function") throw new ShrutiBrowserError("NO_WORKER", "SharedWorker is missing in this browser");
-  const tabId = crypto.randomUUID();
-  // Held for the tab's life: when it is free, the tab is gone.
-  await new Promise((granted) => {
-    navigator.locks.request(`shruti:tab:${tabId}`, () => {
-      granted();
-      return new Promise(() => {});
-    });
-  });
+  if (typeof SharedWorker !== "function" && typeof Worker !== "function") throw new ShrutiBrowserError("NO_WORKER", "no worker in this browser");
+  if (options.journal) reportStorage(options.onStorage);
   const journal = options.journal ? { owner: options.journal.owner, bytesMax: options.journal.bytesMax ?? 200_000_000, ageMaxMs: options.journal.ageMaxMs ?? 7 * 86_400_000, name: options.journal.name } : false;
   const key = options.journal ? await options.journal.key() : null;
-  const worker = new SharedWorker(options.workerUrl ?? new URL("./src/worker.js", import.meta.url), { type: "module", name: "symlab-shruti" });
-  const door = new Door(worker.port, options);
-  worker.port.start();
-  const ready = door.wait("ready");
-  worker.port.postMessage({ t: "init", tabId, config: { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key } });
-  await ready;
+  // One shared worker per profile; where there is none (Chrome on Android), a dedicated worker per
+  // tab, the speaker and microphone kept single by Web Locks. The name carries the journal's
+  // schema, so workers of two schemas never share one journal.
+  const url = options.workerUrl ?? new URL("./src/worker.js", import.meta.url);
+  const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
+  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, speakerSilentMs: options.speakerSilentMs };
+  const door = new Door(port, options, config);
+  port.start?.();
+  await door.join();
+  // A page frozen in the back/forward cache must not keep the speaker: it leaves as it is hidden
+  // and joins again, with its dictations, when it is shown.
+  globalThis.addEventListener?.("pagehide", () => door.hide());
+  globalThis.addEventListener?.("pageshow", (event) => {
+    if (event.persisted) door.join().catch(() => {});
+  });
   return door.api();
 }
 
+/** Asks the browser to keep the journal's storage, and says how it stands. */
+async function reportStorage(onStorage) {
+  try {
+    const persisted = (await navigator.storage?.persist?.()) ?? false;
+    const { usage = 0, quota = 0 } = (await navigator.storage?.estimate?.()) ?? {};
+    const risk = !persisted ? "notPersisted" : quota > 0 && usage / quota > 0.8 ? "low" : "none";
+    onStorage?.({ risk, persisted, usageBytes: usage, quotaBytes: quota });
+  } catch {
+    onStorage?.({ risk: "unknown", persisted: false, usageBytes: 0, quotaBytes: 0 });
+  }
+}
+
+/** Takes a fresh tab lock, held until released (or the tab dies); resolves once it is held. */
+async function holdTabLock(tabId) {
+  let release;
+  await new Promise((granted) => {
+    navigator.locks.request(`shruti:v1:tab:${tabId}`, () => {
+      granted();
+      return new Promise((done) => {
+        release = done;
+      });
+    });
+  });
+  return () => release();
+}
+
 class Door {
-  constructor(port, options) {
+  constructor(port, options, config) {
     this.port = port;
     this.options = options;
+    this.config = config;
+    this.release = null;
     this.req = 0;
     this.replies = new Map();
     this.waits = new Map();
     this.handles = new Map();
     this.listListeners = new Set();
     port.onmessage = ({ data }) => this.from(data);
+  }
+
+  /** Joins the worker as a new tab (at start, and when shown again after the cache). */
+  async join() {
+    const tabId = crypto.randomUUID();
+    this.release = await holdTabLock(tabId);
+    const ready = this.wait("ready");
+    this.port.postMessage({ t: "init", tabId, config: this.config });
+    await ready;
+    for (const handle of this.handles.values()) {
+      const r = await this.call({ t: "attach", dictationId: handle.dictationId, role: handle.role });
+      handle.from({ t: "state", state: r.state });
+    }
+  }
+
+  /** The page is hidden (it may be frozen): its lock goes, so the worker treats it as gone. */
+  hide() {
+    this.release?.();
+    this.release = null;
   }
 
   wait(t) {
@@ -91,6 +140,18 @@ class Door {
       case "tokenWanted":
         this.token(m);
         break;
+      case "goneWanted":
+        this.gone(m);
+        break;
+      case "renamed": {
+        const handle = this.handles.get(m.from);
+        if (handle) {
+          this.handles.delete(m.from);
+          handle.dictationId = m.to;
+          this.handles.set(m.to, handle);
+        }
+        break;
+      }
       case "state":
       case "message":
       case "level":
@@ -104,6 +165,9 @@ class Door {
       case "dropped":
         this.options.onDropped?.(m.dropped);
         break;
+      case "storage":
+        this.options.onStorage?.(m.status);
+        break;
     }
   }
 
@@ -115,6 +179,17 @@ class Door {
       token = undefined;
     }
     this.port.postMessage({ t: "token", ask, token });
+  }
+
+  /** The dictation ended before the hub had all its sound: the host names the one in its place. */
+  async gone({ ask, dictationId }) {
+    let replacement;
+    try {
+      replacement = await this.options.onGone?.(dictationId);
+    } catch {
+      replacement = undefined;
+    }
+    this.port.postMessage({ t: "gone", ask, dictationId: replacement });
   }
 
   handle(dictationId, role, state) {
@@ -189,11 +264,11 @@ class Handle {
   onResumeWanted(l) {
     return this.on("resume", l);
   }
-  speak(sink) {
-    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink }, [sink]);
+  speak(sink, options = {}) {
+    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, source: options.source }, [sink]);
   }
-  takeOver(sink) {
-    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, steal: true }, [sink]);
+  takeOver(sink, options = {}) {
+    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, steal: true, source: options.source }, [sink]);
   }
   stopSpeaking() {
     return this.door.call({ t: "stopSpeaking", dictationId: this.dictationId });

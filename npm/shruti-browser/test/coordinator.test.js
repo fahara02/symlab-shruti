@@ -66,7 +66,7 @@ async function setup({ journal = true } = {}) {
   const hub = fakeHub();
   const gone = new Map();
   const dropped = [];
-  let micHeld = false;
+  const micHeld = new Set();
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   const j = journal ? new Journal(new MemoryStore(), { owner: "ann", key: async () => key, bytesMax: 50_000_000, ageMaxMs: 3_600_000 }, { onDropped: (d) => dropped.push(d), chunkSamples: 1_600 }) : null;
   const coordinator = new Coordinator({
@@ -76,11 +76,11 @@ async function setup({ journal = true } = {}) {
     cutting: POLICY,
     detector: {},
     journal: j,
-    micLock: async (steal) => {
-      if (micHeld && !steal) throw new Error("held");
-      micHeld = true;
+    micLock: async (steal, source = "mic") => {
+      if (micHeld.has(source) && !steal) throw new Error("held");
+      micHeld.add(source);
       return () => {
-        micHeld = false;
+        micHeld.delete(source);
       };
     },
     tabGone: (tabId) => new Promise((resolve) => gone.set(tabId, resolve)),
@@ -166,6 +166,7 @@ test("a speaking tab that crashes pauses the dictation at its sample; another ta
   assert.deepEqual(commands.slice(-2).map((c) => c.kind), ["cut", "pause"]);
   assert.equal(commands.at(-2).length, 32_000);
   assert.equal(coordinator.mic, null, "the microphone is free");
+  assert.equal(coordinator.mics.size, 0);
   await call("b", { t: "speak", dictationId: "v1", port: {} });
   assert.equal(stateOf("b", "v1").kind, "speaking");
   assert.equal(commands.at(-1).kind, "unpause");
@@ -219,5 +220,84 @@ test("a revoke ends every tab with the host's reason and drops the device's rows
   await tick();
   assert.deepEqual(stateOf("b", "v1"), { kind: "ended", reason: "revoked", detail: "consentWithdrawn" });
   assert.deepEqual(dropped.map((d) => [d.dictationId, d.reason]), [["v1", "revoked"]]);
+  assert.ok(port.closed);
+});
+
+test("a speaker whose sound stops (a frozen page that keeps its lock) is treated as gone", async () => {
+  const { call, stateOf, coordinator } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 1_000);
+  coordinator.dictations.get("v1").capture.lastFrameAt -= 4_000;
+  await coordinator.checkSpeakers();
+  await until(() => stateOf("b", "v1")?.kind === "speakerGone");
+  assert.equal(stateOf("b", "v1").kind, "speakerGone");
+  assert.ok(port.closed, "its capture is stopped");
+  await call("b", { t: "speak", dictationId: "v1", port: {} });
+  assert.equal(stateOf("b", "v1").kind, "speaking");
+});
+
+test("a dictation gone while offline loses nothing: its kept parts go to the host's new one, from part 0", async () => {
+  const { call, hub, coordinator, tabs, dropped } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 9_000);
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await coordinator.env.journal.queue;
+  const d = coordinator.dictations.get("v1");
+  // The tab answers the host's question with a new dictation.
+  const answer = (m) => m.t === "goneWanted" && coordinator.fromTab("a", { t: "gone", ask: m.ask, dictationId: "v2" });
+  const seen = tabs.a.length;
+  d.fromHub({ kind: "refusal", refusal: { kind: "gone" } });
+  await until(() => tabs.a.slice(seen).some((m) => m.t === "goneWanted"));
+  answer(tabs.a.slice(seen).find((m) => m.t === "goneWanted"));
+  await until(() => hub.covered("v2", 0) === 128_000 && hub.covered("v2", 1) === 16_000);
+  assert.equal(hub.covered("v2", 0), 128_000);
+  assert.deepEqual(hub.dictations.get("v2").commands.filter((c) => c.kind === "cut").map((c) => [c.part, c.partStart, c.length]), [[0, 0, 128_000], [1, 128_000, 16_000]]);
+  assert.deepEqual(dropped, [], "nothing dropped");
+  assert.ok(coordinator.dictations.has("v2") && !coordinator.dictations.has("v1"));
+});
+
+test("a refusal is never a reason to drop kept sound; only a revoke is", async () => {
+  const { call, coordinator, dropped, stateOf } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 1_000);
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  coordinator.dictations.get("v1").fromHub({ kind: "refusal", refusal: { kind: "unknownProfile" } });
+  await until(() => stateOf("a", "v1")?.kind === "ended");
+  assert.deepEqual(stateOf("a", "v1"), { kind: "ended", reason: "refused", detail: "unknownProfile" });
+  await coordinator.env.journal.queue;
+  assert.deepEqual(dropped, []);
+  assert.equal((await coordinator.env.journal.kept()).length, 1, "the sound stays on the device");
+});
+
+test("a remote track is its own source: it captures beside the microphone, not instead of it", async () => {
+  const { call, stateOf } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "c1", role: "speaker" });
+  await call("a", { t: "speak", dictationId: "v1", port: {} });
+  await call("b", { t: "speak", dictationId: "c1", port: {}, source: "remote" });
+  assert.equal(stateOf("a", "v1").kind, "speaking");
+  assert.equal(stateOf("b", "c1").kind, "speaking");
+});
+
+test("a speaker lock taken by another worker stops this capture as replaced", async () => {
+  const { call, stateOf, coordinator } = await setup();
+  let lost = null;
+  coordinator.env.speakerLock = async (id, steal, onLost) => {
+    lost = onLost;
+    return () => {};
+  };
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  lost();
+  await until(() => stateOf("a", "v1")?.kind === "replaced");
+  assert.equal(stateOf("a", "v1").kind, "replaced");
   assert.ok(port.closed);
 });

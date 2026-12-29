@@ -17,10 +17,22 @@ export class Coordinator {
     this.env = env;
     this.tabs = new Map(); // tabId -> { post(message) }
     this.dictations = new Map(); // dictationId -> Dictation
-    this.mic = null; // the Dictation that holds the device's microphone
+    this.mics = new Map(); // source ("mic", "mic:<device>", "remote") -> the Dictation that holds it
     this.tokenAsks = new Map();
     this.ask = 0;
     this.stats = { partsSent: 0, partsResent: 0, partsDropped: 0, reconnects: 0, previewsShed: 0, lastAckAtMs: null };
+    this.speakerSilentMs = env.speakerSilentMs ?? 3_000;
+    this.heartbeat = env.every?.(1_000, () => this.checkSpeakers()) ?? null;
+  }
+
+  /** The heartbeat: each speaker's sound must keep coming. */
+  async checkSpeakers() {
+    for (const d of this.dictations.values()) await d.checkSpeaker(this.speakerSilentMs);
+  }
+
+  /** Tells every tab about the device journal's storage (persisted, room, a failed write). */
+  storage(status) {
+    for (const tabId of this.tabs.keys()) this.post(tabId, { t: "storage", status });
   }
 
   // ---- tabs ----------------------------------------------------------------------------
@@ -48,7 +60,7 @@ export class Coordinator {
 
   /** A message from a tab; requests are answered with `{ t: "reply", req, ok, value | error }`. */
   async fromTab(tabId, message) {
-    if (message.t === "token") {
+    if (message.t === "token" || message.t === "gone") {
       this.tokenAsks.get(message.ask)?.(message);
       this.tokenAsks.delete(message.ask);
       return;
@@ -68,7 +80,7 @@ export class Coordinator {
       case "attach":
         return this.attach(tabId, m.dictationId, m.role, m.onBehalfOf);
       case "speak":
-        return this.dictation(m.dictationId).speak(tabId, (onEvent) => this.env.consume(m.port, onEvent), m.steal === true);
+        return this.dictation(m.dictationId).speak(tabId, (onEvent) => this.env.consume(m.port, onEvent), m.steal === true, m.source ?? "mic");
       case "stopSpeaking":
         return this.speakerOnly(tabId, m.dictationId).stopCapture("stopped");
       case "pause":
@@ -135,7 +147,13 @@ export class Coordinator {
       stats: this.stats,
       post: (tabId, message) => this.post(tabId, message),
       token: (id) => this.token(id),
-      holdMic: (d, steal) => this.holdMic(d, steal),
+      gone: (id) => this.askTabs("goneWanted", id, "dictationId"),
+      renamed: (oldId, newId, d) => {
+        this.dictations.delete(oldId);
+        this.dictations.set(newId, d);
+        for (const tabId of d.tabs.keys()) this.post(tabId, { t: "renamed", from: oldId, to: newId });
+      },
+      holdMic: (d, steal, source, lost) => this.holdMic(d, steal, source, lost),
       micHolder: () => this.mic,
       onChange: () => this.listChanged(),
     };
@@ -211,33 +229,46 @@ export class Coordinator {
   // ---- the microphone ------------------------------------------------------------------
 
   /**
-   * The device's one microphone for dictation `d`. Held by another dictation: refused, unless
-   * `steal`, which pauses that one at its exact sample. A Web Lock guards other workers too.
+   * A capture source of the device (the microphone, or a remote track beside it) for dictation
+   * `d`. Held by another dictation: refused, unless `steal`, which pauses that one at its exact
+   * sample. A Web Lock per source guards other workers and tabs too; if another takes it, this
+   * one's capture stops (`lost`).
    */
-  async holdMic(d, steal) {
-    if (this.mic && this.mic !== d) {
+  async holdMic(d, steal, source = "mic", lost = () => {}) {
+    const holder = this.mics.get(source);
+    if (holder && holder !== d) {
       if (!steal) throw coded("micElsewhere", "the microphone is with another dictation");
-      await this.mic.pause();
+      await holder.pause();
     }
     let release;
     try {
-      release = await this.env.micLock(steal);
+      release = await this.env.micLock(steal, source, lost);
     } catch {
       throw coded("micElsewhere", "the microphone is held elsewhere on this device");
     }
-    this.mic = d;
+    this.mics.set(source, d);
     for (const other of this.dictations.values()) if (other !== d) other.changed();
     return () => {
-      if (this.mic === d) this.mic = null;
+      if (this.mics.get(source) === d) this.mics.delete(source);
       release();
       for (const other of this.dictations.values()) if (other !== d) other.changed();
     };
+  }
+
+  /** The dictation holding the device's main microphone, if any. */
+  get mic() {
+    return this.mics.get("mic") ?? null;
   }
 
   // ---- tokens --------------------------------------------------------------------------
 
   /** Asks a tab (the first that answers) for a token for this dictation. */
   token(dictationId) {
+    return this.askTabs("tokenWanted", dictationId, "token");
+  }
+
+  /** Asks the tabs a question for the host (`tokenWanted`, `goneWanted`); the first answer wins. */
+  askTabs(question, dictationId, field) {
     if (this.tabs.size === 0) return Promise.resolve(undefined);
     this.ask += 1;
     const ask = this.ask;
@@ -248,9 +279,9 @@ export class Coordinator {
       }, TOKEN_WAIT_MS);
       this.tokenAsks.set(ask, (answer) => {
         clearTimeout(timer);
-        resolve(answer.token ?? undefined);
+        resolve(answer[field] ?? undefined);
       });
-      for (const tabId of this.tabs.keys()) this.post(tabId, { t: "tokenWanted", ask, dictationId });
+      for (const tabId of this.tabs.keys()) this.post(tabId, { t: question, ask, dictationId });
     });
   }
 

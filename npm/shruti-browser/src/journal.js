@@ -19,6 +19,9 @@ export class MemoryStore {
   async remove(keys) {
     for (const key of keys) this.rows.delete(key);
   }
+  async get(key) {
+    return this.rows.get(key);
+  }
   async list() {
     return [...this.rows.values()];
   }
@@ -47,7 +50,7 @@ export class JournalError extends Error {
  * bytesMax, ageMaxMs }. `onDropped(dropped)` hears of every row dropped.
  */
 export class Journal {
-  constructor(store, limits, { onDropped = () => {}, now = () => Date.now(), chunkSamples = 16_000 } = {}) {
+  constructor(store, limits, { onDropped = () => {}, onWriteFailed = () => {}, now = () => Date.now(), chunkSamples = 16_000 } = {}) {
     if (typeof limits?.owner !== "string" || limits.owner === "") throw new JournalError("INVALID_OPTIONS", "journal.owner must be a non-empty string");
     if (typeof limits.key !== "function") throw new JournalError("INVALID_OPTIONS", "journal.key must be a function returning a CryptoKey");
     if (!(Number.isSafeInteger(limits.bytesMax) && limits.bytesMax >= 1_000_000)) throw new JournalError("INVALID_OPTIONS", "journal.bytesMax must be at least 1000000");
@@ -58,17 +61,49 @@ export class Journal {
     this.bytesMax = limits.bytesMax;
     this.ageMaxMs = limits.ageMaxMs;
     this.onDropped = onDropped;
+    this.onWriteFailed = onWriteFailed;
     this.now = now;
     this.chunkSamples = chunkSamples;
     /** Unwritten sound by dictation and part: { partStart, offset, samples: Int16Array[] , length }. */
     this.open = new Map();
     this.key = null;
     this.queue = Promise.resolve();
+    /** Every row's metadata (no sound), loaded once: no scan of the stored sound on a tick. */
+    this.index = null;
+  }
+
+  /**
+   * The metadata index, loaded from the store the first time. `fresh`: read again, for the rare
+   * work that must see rows other workers wrote (a resend after another tab's crash, the kept
+   * list, a purge); writes on every tick use the index as it is.
+   */
+  async meta(fresh = false) {
+    if (this.index === null || fresh) {
+      this.index = new Map();
+      for (const row of await this.store.list()) this.index.set(row.key, strip(row));
+    }
+    return [...this.index.values()];
+  }
+
+  async putRow(row) {
+    await this.meta();
+    await this.store.put(row);
+    this.index.set(row.key, strip(row));
+  }
+
+  async removeRows(keys) {
+    await this.meta();
+    await this.store.remove(keys);
+    for (const key of keys) this.index.delete(key);
   }
 
   /** One write at a time, in order. */
   serial(work) {
-    const run = this.queue.then(work);
+    const run = this.queue.then(work).catch((error) => {
+      // A write the browser refused (no room left, the store evicted): reported, never silent.
+      this.onWriteFailed({ code: error?.name === "QuotaExceededError" ? "quota" : error?.code ?? "write", message: String(error?.message ?? error) });
+      throw error;
+    });
     this.queue = run.catch(() => {});
     return run;
   }
@@ -82,7 +117,8 @@ export class Journal {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
     const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(row) }, await this.cryptoKey(), data);
-    return { ...row, iv, sealed: new Uint8Array(sealed), bytes: sealed.byteLength + 12 };
+    // Raw ArrayBuffers, not Blobs or views: they persist the same in every browser.
+    return { ...row, iv: iv.buffer, sealed, bytes: sealed.byteLength + 12 };
   }
 
   async unseal(row) {
@@ -118,8 +154,8 @@ export class Journal {
     return this.serial(async () => {
       const row = { owner: this.owner, dictationId: open.dictationId, part: open.part, partStart: open.partStart, offset: open.offset, kind: "sound", atMs: this.now() };
       row.key = rowKey(row.owner, row.dictationId, row.part, row.offset, row.kind);
-      await this.make_room(pcm.byteLength + 28);
-      await this.store.put(await this.seal(row, pcm));
+      await this.make_room(pcm.byteLength + 28, open.dictationId);
+      await this.putRow(await this.seal(row, pcm));
     });
   }
 
@@ -138,7 +174,7 @@ export class Journal {
     return this.serial(async () => {
       const row = { owner: this.owner, dictationId, part, partStart, offset: length, kind: "cut", voiced, atMs: this.now(), bytes: 64 };
       row.key = rowKey(row.owner, dictationId, part, length, "cut");
-      await this.store.put(row);
+      await this.putRow(row);
     });
   }
 
@@ -146,8 +182,8 @@ export class Journal {
   finished(dictationId, parts) {
     const wanted = new Set(parts);
     return this.serial(async () => {
-      const rows = (await this.store.list()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && wanted.has(r.part));
-      await this.store.remove(rows.map((r) => r.key));
+      const rows = (await this.meta()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && wanted.has(r.part));
+      await this.removeRows(rows.map((r) => r.key));
     });
   }
 
@@ -157,13 +193,13 @@ export class Journal {
    */
   async from(dictationId, part, offset) {
     await this.queue;
-    const rows = (await this.store.list())
+    const rows = (await this.meta(true))
       .filter((r) => r.owner === this.owner && r.dictationId === dictationId && (r.part > part || (r.part === part && (r.kind === "cut" || r.offset >= offset))))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const out = [];
     for (const row of rows) {
       if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced });
-      else out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: await this.unseal(row) });
+      else out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: await this.unseal(await this.store.get(row.key)) });
     }
     return out;
   }
@@ -172,7 +208,7 @@ export class Journal {
   async kept(owner = this.owner) {
     await this.queue;
     const by = new Map();
-    for (const row of await this.store.list()) {
+    for (const row of await this.meta(true)) {
       if (row.owner !== owner) continue;
       const k = by.get(row.dictationId) ?? { dictationId: row.dictationId, parts: new Set(), bytes: 0, oldestAtMs: row.atMs };
       k.parts.add(row.part);
@@ -200,26 +236,54 @@ export class Journal {
     return this.serial(() => this.drop((r) => r.atMs < oldest, "age"));
   }
 
-  /** Before writing `bytes`: drops whole dictations, oldest first, until they fit. */
-  async make_room(bytes) {
-    const rows = await this.store.list();
+  /**
+   * Before writing `bytes`: drops this owner's whole dictations, oldest first, until they fit
+   * (never the open one, never another person's). If they still do not fit, the write is refused.
+   */
+  async make_room(bytes, writing) {
+    const rows = await this.meta();
     let total = rows.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
     if (total + bytes <= this.bytesMax) return;
     const ages = new Map();
-    for (const r of rows) ages.set(r.dictationId, Math.min(ages.get(r.dictationId) ?? Infinity, r.atMs));
+    for (const r of rows) {
+      if (r.owner !== this.owner || r.dictationId === writing) continue;
+      ages.set(r.dictationId, Math.min(ages.get(r.dictationId) ?? Infinity, r.atMs));
+    }
     for (const [dictationId] of [...ages].sort((a, b) => a[1] - b[1])) {
       if (total + bytes <= this.bytesMax) return;
-      const [dropped] = await this.drop((r) => r.dictationId === dictationId, "room");
+      const [dropped] = await this.drop((r) => r.owner === this.owner && r.dictationId === dictationId, "room");
       total -= dropped?.bytes ?? 0;
     }
-    if (total + bytes > this.bytesMax) throw new JournalError("journalFailed", "a chunk larger than the journal's room");
+    if (total + bytes > this.bytesMax) throw new JournalError("room", "no room left in the device journal for this person");
+  }
+
+  /**
+   * A dictation ended (`gone`) before the hub had all its sound: its rows move to the dictation the
+   * host made in its place, sealed again (the seal binds the dictation), with the same parts.
+   */
+  rehome(fromId, toId) {
+    return this.serial(async () => {
+      const rows = (await this.meta(true)).filter((r) => r.owner === this.owner && r.dictationId === fromId);
+      // The new dictation starts at part 0 and sample 0: the kept parts are numbered from there.
+      const firstPart = Math.min(...rows.map((r) => r.part));
+      const firstStart = Math.min(...rows.map((r) => r.partStart));
+      for (const meta of rows) {
+        const stored = await this.store.get(meta.key);
+        const moved = { ...meta, dictationId: toId, part: meta.part - firstPart, partStart: meta.partStart - firstStart };
+        moved.key = rowKey(moved.owner, toId, moved.part, moved.offset, moved.kind);
+        if (meta.kind === "sound") await this.putRow(await this.seal(moved, await this.unseal(stored)));
+        else await this.putRow({ ...stored, dictationId: toId, part: moved.part, partStart: moved.partStart, key: moved.key });
+      }
+      await this.removeRows(rows.map((r) => r.key));
+      return rows.length === 0 ? { rows: 0, partShift: 0, startShift: 0 } : { rows: rows.length, partShift: firstPart, startShift: firstStart };
+    });
   }
 
   /** Removes the rows that match; reports one Dropped per dictation. */
   async drop(match, reason) {
-    const rows = (await this.store.list()).filter(match);
+    const rows = (await this.meta(true)).filter(match);
     if (rows.length === 0) return [];
-    await this.store.remove(rows.map((r) => r.key));
+    await this.removeRows(rows.map((r) => r.key));
     const by = new Map();
     for (const r of rows) {
       const d = by.get(r.dictationId) ?? { dictationId: r.dictationId, reason, parts: new Set(), bytes: 0 };
@@ -231,6 +295,12 @@ export class Journal {
     for (const dropped of list) this.onDropped(dropped);
     return list;
   }
+}
+
+/** A row without its sound, for the index. */
+function strip(row) {
+  const { sealed, iv, ...meta } = row;
+  return meta;
 }
 
 /** The parts an event of the hub says are finished, so their kept sound may go. */

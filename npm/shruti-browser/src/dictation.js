@@ -94,7 +94,7 @@ export class Dictation {
         if (message.note?.kind === "sendAgainFrom") this.replay(message.note.part, message.note.offset).catch(() => {});
         break;
       case "refusal":
-        this.end(message.refusal?.kind === "gone" ? "gone" : "refused", message.refusal?.kind);
+        this.refused(message.refusal?.kind).catch(() => {});
         break;
       case "closed":
         this.fromClosed(message);
@@ -125,8 +125,51 @@ export class Dictation {
       if (this.speakerTab !== null) this.tabs.get(this.speakerTab).replaced = true;
       this.stopCapture("replaced").catch(() => {});
     } else if (reason === "revoked") this.end("revoked", detail);
-    else if (reason === "expired") this.end("gone", "expired");
+    else if (reason === "expired") this.refused("gone").catch(() => {});
     else if (reason === "journalFailed") this.end("journalFailed", detail);
+  }
+
+  /**
+   * A hello refused. Kept sound is deleted only on an explicit revoke: `gone` (ended after its
+   * resume time with no tab) moves it to a dictation the host makes for the same target; a
+   * refusal that a fresh token may pass is tried once more; any other ends the dictation and
+   * keeps its sound until its age (reported).
+   */
+  async refused(kind) {
+    if (this.ended || this.rehoming) return;
+    if (kind === "gone") return this.rehome();
+    if (kind === "notAllowed" && !this.retried) {
+      this.retried = true;
+      this.session = null;
+      return this.ensureSession();
+    }
+    this.end("refused", kind);
+  }
+
+  /** Asks the host for the dictation that takes this one's place, and sends the kept sound there. */
+  async rehome() {
+    this.rehoming = true;
+    const oldId = this.id;
+    const newId = await this.env.gone(oldId);
+    if (typeof newId !== "string" || newId === "") {
+      this.rehoming = false;
+      this.end("gone", "no dictation in its place");
+      return;
+    }
+    const moved = (await this.env.journal?.rehome(oldId, newId)) ?? { partShift: 0, startShift: 0 };
+    this.nextPart = Math.max(0, this.nextPart - moved.partShift);
+    this.nextStart = Math.max(0, this.nextStart - moved.startShift);
+    if (this.capture) {
+      this.capture.part = Math.max(0, this.capture.part - moved.partShift);
+      this.capture.cutter.partStart = Math.max(0, this.capture.cutter.partStart - moved.startShift);
+    }
+    this.id = newId;
+    this.env.renamed?.(oldId, newId, this);
+    this.session = null;
+    this.rehoming = false;
+    await this.ensureSession({ kind: "attach", dictationId: newId, role: this.wantedRole(), receivedSeq: 0 });
+    await this.replayAll();
+    this.changed();
   }
 
   end(reason, detail) {
@@ -134,7 +177,8 @@ export class Dictation {
     this.ended = { reason, detail };
     this.link = "ended";
     this.stopCapture("ended").catch(() => {});
-    if (reason === "revoked" || reason === "gone" || reason === "refused") this.env.journal?.purge(this.id, reason).catch(() => {});
+    // Only an explicit revoke deletes the device's kept sound.
+    if (reason === "revoked") this.env.journal?.purge(this.id, reason).catch(() => {});
     this.session?.close().catch(() => {});
     this.changed();
   }
@@ -208,7 +252,7 @@ export class Dictation {
    * Starts taking sound from `consume(onEvent) → stop` for tab `tabId`. `steal`: take the speaker
    * from another tab of this dictation.
    */
-  async speak(tabId, consume, steal) {
+  async speak(tabId, consume, steal, source = "mic") {
     if (this.ended) throw coded("ended", "the dictation ended");
     if (this.tabs.get(tabId)?.role !== "speaker") throw coded("notSpeaker", "this tab is not the speaker");
     if (this.capture && this.capture.tabId !== tabId) {
@@ -217,7 +261,20 @@ export class Dictation {
       await this.stopCapture("replaced");
     }
     if (this.capture) return;
-    const release = await this.env.holdMic(this, steal);
+    // Another tab's worker (no SharedWorker), or another worker after a deploy, may speak here:
+    // the speaker is a Web Lock too. If it is taken from us, this capture stops as replaced.
+    const releaseSpeaker = this.env.speakerLock ? await this.env.speakerLock(this.id, steal, () => this.lostLock()) : () => {};
+    let releaseMic;
+    try {
+      releaseMic = await this.env.holdMic(this, steal, source, () => this.lostLock());
+    } catch (error) {
+      releaseSpeaker();
+      throw error;
+    }
+    const release = () => {
+      releaseMic();
+      releaseSpeaker();
+    };
     if (this.paused) {
       this.enqueue((s) => s.send({ kind: "unpause" }));
       this.paused = null;
@@ -227,14 +284,17 @@ export class Dictation {
     this.speakerTab = tabId;
     this.speakerGone = null;
     this.tabs.get(tabId).replaced = false;
-    this.capture = { tabId, cutter, part: this.nextPart, release, stop: () => {} };
+    this.capture = { tabId, cutter, part: this.nextPart, release, stop: () => {}, lastFrameAt: this.env.now() };
     this.capture.stop = consume((event) => this.fromCapture(event));
     this.changed();
   }
 
   fromCapture(event) {
     if (!this.capture) return;
-    if (event.type === "frame") this.take(new Int16Array(event.pcm, 0, event.samples).slice());
+    if (event.type === "frame") {
+      this.capture.lastFrameAt = this.env.now();
+      this.take(new Int16Array(event.pcm, 0, event.samples).slice());
+    }
     else if (event.type === "end") this.stopCapture("stopped").catch(() => {});
     else if (event.type === "error") {
       this.micFailed = event.code;
@@ -314,10 +374,28 @@ export class Dictation {
     this.changed();
   }
 
+  /**
+   * The heartbeat: a speaker whose sound stopped coming for `silentMs` (a page frozen in the
+   * back/forward cache still holds its lock, for instance) is treated as gone.
+   */
+  checkSpeaker(silentMs) {
+    const capture = this.capture;
+    if (capture && this.env.now() - capture.lastFrameAt > silentMs) return this.tabGone(capture.tabId, true);
+    return Promise.resolve();
+  }
+
+  /** Another worker took the speaker or the microphone: this capture stops, its tab replaced. */
+  lostLock() {
+    if (!this.capture) return;
+    const tab = this.tabs.get(this.capture.tabId);
+    if (tab) tab.replaced = true;
+    this.stopCapture("replaced").catch(() => {});
+  }
+
   /** The speaking tab closed or crashed: pause at the exact sample; any tab may take over. */
-  async tabGone(tabId) {
+  async tabGone(tabId, keepTab = false) {
     const wasSpeaker = this.capture?.tabId === tabId;
-    this.tabs.delete(tabId);
+    if (!keepTab) this.tabs.delete(tabId);
     if (wasSpeaker) {
       await this.stopCapture("gone");
       this.speakerGone = { part: this.nextPart, offset: 0 };

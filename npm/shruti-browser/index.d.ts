@@ -69,8 +69,30 @@ export interface BrowserOptions {
   cutting: Cutting;
   /** Rows dropped from the device journal: never silent. */
   onDropped?: (dropped: Dropped) => void;
+  /**
+   * A dictation ended before the hub had all its sound (`gone`: no tab for its resume time). Make
+   * one for the same target and return its id: the kept parts are sent there, numbered from 0.
+   * Return nothing to end it; its sound stays on the device until its age, reported.
+   */
+  onGone?: (dictationId: string) => Promise<string | undefined>;
+  /** How the journal's storage stands: asked at start, and told again when a write fails. */
+  onStorage?: (status: StorageStatus) => void;
+  /** A speaker whose sound stops coming this long is treated as gone (default 3000). */
+  speakerSilentMs?: number;
   /** No sound shed while Ison's buffers climb: past this many out, live previews stop first. */
   shedPreviewsAtBuffers?: number;
+}
+
+/**
+ * The device journal's storage. `notPersisted`: the browser may evict it under pressure; `low`:
+ * over 80% of the quota used; `writeFailed`: a write was refused (`code` "quota" when out of room).
+ */
+export interface StorageStatus {
+  risk: "none" | "notPersisted" | "low" | "writeFailed" | "unknown";
+  persisted?: boolean;
+  usageBytes?: number;
+  quotaBytes?: number;
+  code?: string;
 }
 
 /** Why the device journal dropped a dictation's kept sound. */
@@ -133,17 +155,19 @@ export interface DictationHandle {
   /** Every hub message for the dictation: events, snapshots, live words, readiness, notes. */
   onMessage(listener: (message: ServerMessage) => void): () => void;
   /**
-   * Start speaking here with Ison's sink port (`startCapture({ sink })`). Resolves once this tab
+   * Start speaking here with Ison's sink port (`startCapture({ sink })`). `source` names the capture
+   * source: "mic" (default; one per device), "mic:<deviceId>" for another microphone, "remote" for
+   * a remote party's track, captured beside the microphone. Resolves once this tab
    * holds the microphone lock; when another tab holds it, rejects with `speakerElsewhere` and
    * changes nothing (call `takeOver` for "Use it here").
    */
-  speak(sink: MessagePort): Promise<void>;
+  speak(sink: MessagePort, options?: { source?: string }): Promise<void>;
   /**
    * "Use it here": the speaker moves to this tab, and the device's microphone to this dictation.
    * The old speaker is closed as `replaced`; a dictation that held the microphone pauses at its
    * exact sample.
    */
-  takeOver(sink: MessagePort): Promise<void>;
+  takeOver(sink: MessagePort, options?: { source?: string }): Promise<void>;
   /** Resolves once the open part is cut AND kept in the device journal; `synced` is separate. */
   stopSpeaking(): Promise<void>;
   /**
