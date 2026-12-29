@@ -296,6 +296,9 @@ impl Router {
                 asked.words = &words;
                 asked.part = part;
                 let heard = provider.hear_keyed(&asked, key);
+                // Free before answering: the next clip must find the provider free once its
+                // answer is known.
+                drop(provider);
                 let _gone = sender.send((index, heard));
             });
         spawned.is_ok()
