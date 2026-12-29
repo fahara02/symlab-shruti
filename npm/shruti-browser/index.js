@@ -270,6 +270,10 @@ class Handle {
   takeOver(sink, options = {}) {
     return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, steal: true, source: options.source }, [sink]);
   }
+  /** A host label from now on: the open part is cut, and the parts after it carry the label. */
+  label(label) {
+    return this.door.call({ t: "label", dictationId: this.dictationId, label });
+  }
   stopSpeaking() {
     return this.door.call({ t: "stopSpeaking", dictationId: this.dictationId });
   }

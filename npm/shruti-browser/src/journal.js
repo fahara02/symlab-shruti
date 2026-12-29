@@ -167,12 +167,12 @@ export class Journal {
   }
 
   /** The part is complete: its last sound and its cut are written. Resolves once both are kept. */
-  async cut(dictationId, part, partStart, length, voiced) {
+  async cut(dictationId, part, partStart, length, voiced, mark = {}) {
     const id = `${dictationId}\u0000${part}`;
     await this.flush(id);
     this.open.delete(id);
     return this.serial(async () => {
-      const row = { owner: this.owner, dictationId, part, partStart, offset: length, kind: "cut", voiced, atMs: this.now(), bytes: 64 };
+      const row = { owner: this.owner, dictationId, part, partStart, offset: length, kind: "cut", voiced, mark, atMs: this.now(), bytes: 64 };
       row.key = rowKey(row.owner, dictationId, part, length, "cut");
       await this.putRow(row);
     });
@@ -198,7 +198,7 @@ export class Journal {
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const out = [];
     for (const row of rows) {
-      if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced });
+      if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced, mark: row.mark ?? {} });
       else out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: await this.unseal(await this.store.get(row.key)) });
     }
     return out;

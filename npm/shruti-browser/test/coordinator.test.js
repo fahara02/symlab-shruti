@@ -301,3 +301,19 @@ test("a speaker lock taken by another worker stops this capture as replaced", as
   assert.equal(stateOf("a", "v1").kind, "replaced");
   assert.ok(port.closed);
 });
+
+test("a label cuts the open part and marks the parts after it; every cut says when it was said", async () => {
+  const { call, hub } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 1_000);
+  await call("a", { t: "label", dictationId: "v1", label: "guest" });
+  speakFor(port, 1_000);
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await until(() => hub.dictations.get("v1").commands.filter((c) => c.kind === "cut").length === 2);
+  const cuts = hub.dictations.get("v1").commands.filter((c) => c.kind === "cut");
+  assert.equal(cuts[0].label, undefined, "the part before the label has none");
+  assert.equal(cuts[1].label, "guest");
+  for (const cut of cuts) assert.ok(Number.isSafeInteger(cut.saidAtMs) && Math.abs(cut.saidAtMs - Date.now()) < 60_000);
+});

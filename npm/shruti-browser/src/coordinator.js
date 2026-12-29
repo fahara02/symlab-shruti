@@ -101,6 +101,8 @@ export class Coordinator {
       }
       case "feed":
         return this.feed(tabId, m.dictationId, m.pcm);
+      case "label":
+        return this.speakerOnly(tabId, m.dictationId).label(m.label);
       case "kept":
         return this.env.journal ? this.env.journal.kept(m.owner) : [];
       case "purge":
@@ -212,6 +214,7 @@ export class Coordinator {
   async feed(tabId, id, pcm) {
     const d = this.dictation(id);
     let frames = null;
+    d.feeding = true;
     await d.speak(tabId, (onEvent) => {
       frames = onEvent;
       return () => {};
@@ -223,6 +226,7 @@ export class Coordinator {
       if (at % (frame * 50) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
     await d.stopCapture("stopped");
+    d.feeding = false;
     return null;
   }
 

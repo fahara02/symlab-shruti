@@ -158,6 +158,7 @@ pub(crate) async fn start_stream(
         control: control_in,
         out,
         shutdown: served.shutdown.clone(),
+        marks: std::sync::Arc::clone(&served.marks),
     };
     let pumping = tokio::spawn(pump.run(served.pump_settings(false)));
     let streaming = Streaming {
@@ -221,6 +222,16 @@ fn sse(outgoing: Outgoing) -> Event {
                 event
             }
         }
+        Outgoing::Marked(message, mark) => {
+            let mut value = server_json(&message);
+            crate::marks::add(&mut value, &mark);
+            let event = Event::default().data(value.to_string());
+            if let ServerMessage::Event(happened) = &message {
+                event.id(happened.seq.0.to_string())
+            } else {
+                event
+            }
+        }
         Outgoing::Synced(ask) => Event::default().data(synced_json(ask).to_string()),
         Outgoing::Problem(problem) => Event::default().data(problem),
     }
@@ -236,11 +247,28 @@ pub async fn command(
     let Some(session) = find(&served, caller.as_ref(), &id) else {
         return gone();
     };
-    match frame(&body) {
-        Ok(ClientFrame::Command(message)) => send(&served, &id, &session, message).await,
-        Ok(ClientFrame::Sync(ask)) => sync(&session, ask).await,
-        Ok(ClientFrame::Hello(_)) => problem("message.kind", "a session has one hello"),
+    match frame_marked(&body) {
+        Ok((ClientFrame::Command(message), mark)) => {
+            if let Some(mark) = mark {
+                keep_mark(&served, &session, mark).await;
+            }
+            send(&served, &id, &session, message).await
+        }
+        Ok((ClientFrame::Sync(ask), _)) => sync(&session, ask).await,
+        Ok((ClientFrame::Hello(_), _)) => problem("message.kind", "a session has one hello"),
         Err(response) => response,
+    }
+}
+
+/// Keeps what a `cut` said about its part, for the dictation of the session.
+async fn keep_mark(served: &Served, session: &HttpSession, mark: crate::marks::PartMark) {
+    let link = session.link.lock().await.clone();
+    if let Some(dictation) = link
+        .as_ref()
+        .and_then(Link::session)
+        .map(|hub_session| hub_session.dictation().as_str().to_owned())
+    {
+        served.marks.keep(&dictation, mark);
     }
 }
 
@@ -335,6 +363,14 @@ async fn sync(session: &HttpSession, ask: u64) -> Response {
 /// the whole caller of its hello, the person it acts for included.
 fn find(served: &Served, caller: Option<&Caller>, id: &str) -> Option<Arc<HttpSession>> {
     served.sessions.find(id, &caller?.principal)
+}
+
+/// Reads a request's body as one client message, with what a `cut` says about its part.
+fn frame_marked(body: &Bytes) -> Result<(ClientFrame, Option<crate::marks::PartMark>), Response> {
+    let text =
+        std::str::from_utf8(body).map_err(|_bad| problem("message", "expected UTF-8 text"))?;
+    crate::json::read_client_frame_marked(text)
+        .map_err(|wrong| reply(StatusCode::BAD_REQUEST, &problem_json(&wrong)))
 }
 
 /// Reads a request's body as one client message.

@@ -412,9 +412,13 @@ fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
         }
         let room = max.saturating_sub(found.len());
         for event in hub.events_after(&id, Seq(0), room).unwrap_or_default() {
+            let mut value = event_json(&event);
+            if let Some(mark) = state.served.marks.of_event(id.as_str(), &event) {
+                crate::marks::add_to_event(&mut value, &mark);
+            }
             found.push(json!({
                 "dictationId": id.as_str(), "tenant": owner_tenant, "onBehalfOf": person,
-                "seq": event.seq.0, "event": event_json(&event),
+                "seq": event.seq.0, "event": value,
             }));
         }
     }

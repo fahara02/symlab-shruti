@@ -60,6 +60,7 @@ pub mod link;
 pub mod listen;
 #[doc(hidden)]
 pub mod log;
+pub mod marks;
 pub mod metrics;
 #[doc(hidden)]
 pub mod pages;

@@ -118,7 +118,8 @@ fn start(served: Arc<Served>, link: Link, stream: Streaming<ClientEnvelope>) -> 
         let _no_one_waits = left.send(());
     }));
     let messages = ReceiverStream::new(out).map(|outgoing| match outgoing {
-        Outgoing::Message(message) => Ok(envelope(&message)),
+        // gRPC's messages have no place for marks yet: the phrase goes as it is.
+        Outgoing::Message(message) | Outgoing::Marked(message, _) => Ok(envelope(&message)),
         Outgoing::Synced(ask) => Ok(synced(ask)),
         Outgoing::Problem(problem) => Err(Status::invalid_argument(problem)),
     });

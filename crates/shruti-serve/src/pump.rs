@@ -32,6 +32,8 @@ pub enum Control {
 pub enum Outgoing {
     /// A message of the hub.
     Message(ServerMessage),
+    /// A phrase event with what its client said about the part (`label`, `saidAtMs`).
+    Marked(ServerMessage, crate::marks::PartMark),
     /// The answer to a sync.
     Synced(u64),
     /// What did not fit in the client's last message; the stream ends after it.
@@ -58,6 +60,8 @@ pub struct Pump {
     pub out: mpsc::Sender<Outgoing>,
     /// Becomes true when the server shuts down.
     pub shutdown: watch::Receiver<bool>,
+    /// What clients said about parts, added to their phrases.
+    pub marks: std::sync::Arc<crate::marks::Marks>,
 }
 
 /// Whether the pump goes on after a batch.
@@ -153,7 +157,7 @@ impl Pump {
                 ServerMessage::Answer { .. } | ServerMessage::NotAllowed { .. }
             );
             if (settings.answers || !answer)
-                && self.put(Outgoing::Message(message), settings).await == Flow::Done
+                && self.put(self.marked(message), settings).await == Flow::Done
             {
                 return Flow::Done;
             }
@@ -162,6 +166,24 @@ impl Pump {
             }
         }
         Flow::Going
+    }
+
+    /// A message as it goes out: a phrase with its part's marks, when the client gave some.
+    fn marked(&self, message: ServerMessage) -> Outgoing {
+        let dictation = self
+            .link
+            .session()
+            .map(|session| session.dictation().as_str().to_owned());
+        let mark = match (&message, dictation) {
+            (ServerMessage::Event(event), Some(dictation)) => {
+                self.marks.of_event(&dictation, event)
+            }
+            _ => None,
+        };
+        match mark {
+            Some(mark) => Outgoing::Marked(message, mark),
+            None => Outgoing::Message(message),
+        }
     }
 
     /// Puts one thing into the channel, within the time limit.
@@ -237,6 +259,7 @@ mod tests {
             control,
             out,
             shutdown,
+            marks: std::sync::Arc::default(),
         };
         let settings = PumpSettings {
             send_timeout: Duration::from_millis(50),

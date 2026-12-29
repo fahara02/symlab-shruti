@@ -79,6 +79,8 @@ pub struct Served {
     pub options: ServeOptions,
     /// The sessions of the HTTP transport.
     pub(crate) sessions: HttpSessions,
+    /// What clients said about parts (`label`, `saidAtMs`), added to their phrases.
+    pub marks: Arc<crate::marks::Marks>,
 }
 
 impl Served {
@@ -93,6 +95,7 @@ impl Served {
             shutdown: parts.shutdown,
             ticker: parts.ticker,
             metrics: parts.metrics,
+            marks: Arc::new(crate::marks::Marks::default()),
             options: parts.options,
             sessions,
         })

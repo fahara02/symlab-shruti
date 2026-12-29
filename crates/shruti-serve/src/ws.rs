@@ -28,8 +28,8 @@ use crate::connection::{Busy, ConnectionActivity};
 use crate::duplex::{self, Duplex, Read};
 use crate::guard;
 use crate::json::{
-    ClientFrame, Greeting, problem_json, read_binary_sound, read_client_frame, refusal_json,
-    server_json, synced_json,
+    ClientFrame, Greeting, problem_json, read_binary_sound, read_client_frame,
+    read_client_frame_marked, refusal_json, server_json, synced_json,
 };
 use crate::link::{ConnectError, Link};
 use crate::pump::Outgoing;
@@ -88,9 +88,17 @@ async fn session(served: Arc<Served>, caller: Caller, socket: WebSocket) {
     let Duplex { pump, control, out } = Duplex::new(&served, &link);
     let heard = Arc::new(AtomicBool::new(true));
     let writing = tokio::spawn(write(Arc::clone(&served), sink, out, Arc::clone(&heard)));
+    let marks = Arc::clone(&served.marks);
+    let dictation = link
+        .session()
+        .map(|session| session.dictation().as_str().to_owned());
     let reads = stream.map(move |message| {
         heard.store(true, Ordering::Relaxed);
-        read(message)
+        let (read, mark) = read(message);
+        if let (Some(mark), Some(dictation)) = (mark, &dictation) {
+            marks.keep(dictation, mark);
+        }
+        read
     });
     duplex::run(Arc::clone(&served), link, (pump, control), reads).await;
     // The socket closes only once the client is detached, so a client that saw it close may
@@ -150,12 +158,12 @@ fn problem_text(path: &str, problem: &str) -> String {
 }
 
 /// One message of the socket, as the reading half sees it.
-fn read(message: Result<Message, axum::Error>) -> Read {
-    match message {
-        Ok(Message::Text(text)) => match read_client_frame(text.as_str()) {
-            Ok(ClientFrame::Command(command)) => Read::Command(command),
-            Ok(ClientFrame::Sync(ask)) => Read::Sync(ask),
-            Ok(ClientFrame::Hello(_)) => {
+fn read(message: Result<Message, axum::Error>) -> (Read, Option<crate::marks::PartMark>) {
+    let read = match message {
+        Ok(Message::Text(text)) => match read_client_frame_marked(text.as_str()) {
+            Ok((ClientFrame::Command(command), mark)) => return (Read::Command(command), mark),
+            Ok((ClientFrame::Sync(ask), _)) => Read::Sync(ask),
+            Ok((ClientFrame::Hello(_), _)) => {
                 Read::Problem(problem_text("message.kind", "a session has one hello"))
             }
             Err(problem) => Read::Problem(problem_json(&problem).to_string()),
@@ -166,7 +174,8 @@ fn read(message: Result<Message, axum::Error>) -> Read {
         },
         Ok(Message::Ping(_) | Message::Pong(_)) => Read::Nothing,
         Ok(Message::Close(_)) | Err(_) => Read::Leave,
-    }
+    };
+    (read, None)
 }
 
 /// Writes what the pump gives as text messages, each within the send limit, and pings the client
@@ -234,6 +243,11 @@ async fn ping(served: &Served, sink: &mut Sink, heard: &AtomicBool) -> Option<u1
 async fn forward(served: &Served, sink: &mut Sink, outgoing: Outgoing) -> Option<u16> {
     let (text, code) = match outgoing {
         Outgoing::Message(message) => (server_json(&message).to_string(), CLOSE_NORMAL),
+        Outgoing::Marked(message, mark) => {
+            let mut value = server_json(&message);
+            crate::marks::add(&mut value, &mark);
+            (value.to_string(), CLOSE_NORMAL)
+        }
         Outgoing::Synced(ask) => (synced_json(ask).to_string(), CLOSE_NORMAL),
         Outgoing::Problem(problem) => (problem, CLOSE_INVALID),
     };

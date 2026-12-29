@@ -228,10 +228,11 @@ export class Dictation {
     return kept;
   }
 
-  async cut(part, partStart, length, voiced) {
-    const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced);
+  /** A part is complete; `mark`: what is said about it (`label`, `saidAtMs`), when known. */
+  async cut(part, partStart, length, voiced, mark = {}) {
+    const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced, mark);
     this.env.stats.partsSent += 1;
-    this.enqueue((session) => session.send({ kind: "cut", part, partStart, length, voiced }));
+    this.enqueue((session) => session.send(cutCommand(part, partStart, length, voiced, mark)));
     await kept;
   }
 
@@ -242,7 +243,7 @@ export class Dictation {
     await journal.flushAll?.(this.id);
     for (const row of await journal.from(this.id, part, offset)) {
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
-      if (row.kind === "cut") this.enqueue((s) => s.send({ kind: "cut", part: row.part, partStart: row.partStart, length: row.length, voiced: row.voiced }));
+      if (row.kind === "cut") this.enqueue((s) => s.send(cutCommand(row.part, row.partStart, row.length, row.voiced, row.mark)));
       else this.enqueue((s) => s.sound({ part: row.part, partStart: row.partStart, offset: row.offset, pcm: row.pcm }).then((a) => ({ ...a, part: row.part })));
     }
   }
@@ -296,7 +297,7 @@ export class Dictation {
     this.speakerTab = tabId;
     this.speakerGone = null;
     this.tabs.get(tabId).replaced = false;
-    this.capture = { tabId, cutter, part: this.nextPart, release, stop: () => {}, lastFrameAt: this.env.now() };
+    this.capture = { tabId, cutter, part: this.nextPart, release, stop: () => {}, lastFrameAt: this.env.now(), live: !this.feeding, label: null, saidAtMs: null };
     this.capture.stop = consume((event) => this.fromCapture(event));
     this.changed();
   }
@@ -326,9 +327,10 @@ export class Dictation {
       const boundary = cut.partStart + cut.length - chunkStart;
       this.partSound(capture, cut.partStart, pcm.subarray(at, boundary));
       at = boundary;
-      this.cut(capture.part, cut.partStart, cut.length, cut.voiced).catch(() => {});
+      this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
       capture.part += 1;
       capture.sent = 0;
+      capture.saidAtMs = null;
       partStart = cut.partStart + cut.length;
     }
     this.partSound(capture, partStart, pcm.subarray(at));
@@ -338,8 +340,36 @@ export class Dictation {
   partSound(capture, partStart, pcm) {
     if (pcm.length === 0) return;
     capture.sent ??= 0;
+    // When the part's first sample was said: the wall time its first frame reached the worker.
+    if (capture.sent === 0 && capture.saidAtMs == null && capture.live) capture.saidAtMs = Date.now();
     this.sound(capture.part, partStart, capture.sent, pcm.slice());
     capture.sent += pcm.length;
+  }
+
+  /** What is said about the open part: its label and when it was said. */
+  markOf(capture) {
+    const mark = {};
+    if (capture.label) mark.label = capture.label;
+    if (capture.saidAtMs != null) mark.saidAtMs = capture.saidAtMs;
+    return mark;
+  }
+
+  /**
+   * A host label from now on (who speaks, say): the open part is cut where it stands, and the
+   * parts after it carry the label. `null` clears it.
+   */
+  async label(label) {
+    const capture = this.capture;
+    if (!capture) throw coded("notSpeaker", "nothing is being captured here");
+    const last = capture.cutter.end();
+    if (last) {
+      await this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
+      capture.part += 1;
+      capture.sent = 0;
+      capture.saidAtMs = null;
+      this.nextPart = capture.part;
+    }
+    capture.label = label ?? null;
   }
 
   level(cutter, voice) {
@@ -365,7 +395,7 @@ export class Dictation {
     const last = capture.cutter.end();
     let kept = Promise.resolve();
     if (last) {
-      kept = this.cut(capture.part, last.partStart, last.length, last.voiced);
+      kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
       capture.part += 1;
     }
     this.nextPart = capture.part;
@@ -453,4 +483,12 @@ export function coded(code, message) {
   const error = new Error(message);
   error.code = code;
   return error;
+}
+
+/** A cut command, with its mark's keys only when they are known. */
+function cutCommand(part, partStart, length, voiced, mark = {}) {
+  const command = { kind: "cut", part, partStart, length, voiced };
+  if (typeof mark.label === "string") command.label = mark.label;
+  if (Number.isSafeInteger(mark.saidAtMs)) command.saidAtMs = mark.saidAtMs;
+  return command;
 }

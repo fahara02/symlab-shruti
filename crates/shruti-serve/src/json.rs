@@ -61,17 +61,39 @@ pub const SOUND_HEADER_BYTES: usize = 28;
 ///
 /// Where the JSON does not fit the protocol.
 pub fn read_client_frame(text: &str) -> Result<ClientFrame, JsonProblem> {
-    let value = shruti_json::parse(text, "message")?;
-    match Object::kind_of(&value, "message")? {
-        "open" | "attach" => read_hello(&value).map(ClientFrame::Hello),
+    read_client_frame_marked(text).map(|(frame, _mark)| frame)
+}
+
+/// Reads a client's text message, with the marks a `cut` carries (`label`, `saidAtMs`).
+///
+/// # Errors
+///
+/// Where the JSON does not fit the protocol.
+pub fn read_client_frame_marked(
+    text: &str,
+) -> Result<(ClientFrame, Option<crate::marks::PartMark>), JsonProblem> {
+    let mut value = shruti_json::parse(text, "message")?;
+    let mark = match value.get_mut("command").and_then(Value::as_object_mut) {
+        Some(command) => crate::marks::take(command).map_err(|(key, problem)| {
+            JsonProblem::new(&format!("message.command.{key}"), problem)
+        })?,
+        None => None,
+    };
+    read_client_value(&value).map(|frame| (frame, mark))
+}
+
+/// Reads a client's message, parsed.
+fn read_client_value(value: &Value) -> Result<ClientFrame, JsonProblem> {
+    match Object::kind_of(value, "message")? {
+        "open" | "attach" => read_hello(value).map(ClientFrame::Hello),
         "command" => {
-            let object = Object::open(&value, "message", &["kind", "ask", "command"])?;
+            let object = Object::open(value, "message", &["kind", "ask", "command"])?;
             let ask = object.whole("ask")?;
             let command = read_client_command(object.required("command")?, "message.command")?;
             Ok(ClientFrame::Command(ClientMessage { ask, command }))
         }
         "sync" => {
-            let object = Object::open(&value, "message", &["kind", "ask"])?;
+            let object = Object::open(value, "message", &["kind", "ask"])?;
             object.whole("ask").map(ClientFrame::Sync)
         }
         _ => Err(JsonProblem::new(

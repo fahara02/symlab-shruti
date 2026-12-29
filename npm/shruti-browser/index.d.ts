@@ -168,6 +168,12 @@ export interface DictationHandle {
    * exact sample.
    */
   takeOver(sink: MessagePort, options?: { source?: string }): Promise<void>;
+  /**
+   * A host-defined label from now on (1 to 32 letters, digits, - or _; who speaks, say): the open
+   * part is cut where it stands and the parts after it carry the label, echoed in their phrases.
+   * Every cut also carries `saidAtMs`, when its first sample was said. `null` clears the label.
+   */
+  label(label: string | null): Promise<void>;
   /** Resolves once the open part is cut AND kept in the device journal; `synced` is separate. */
   stopSpeaking(): Promise<void>;
   /**

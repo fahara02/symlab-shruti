@@ -62,6 +62,7 @@ impl Duplex {
             control: control_in,
             out,
             shutdown: served.shutdown.clone(),
+            marks: std::sync::Arc::clone(&served.marks),
         };
         Duplex {
             pump,

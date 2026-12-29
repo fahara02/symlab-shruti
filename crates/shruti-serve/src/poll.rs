@@ -74,9 +74,13 @@ pub(crate) async fn poll(
 fn note_delivered(session: &HttpSession, messages: &[Outgoing]) {
     for message in messages {
         let seq = match message {
-            Outgoing::Message(ServerMessage::Event(event)) => event.seq.0,
+            Outgoing::Message(ServerMessage::Event(event))
+            | Outgoing::Marked(ServerMessage::Event(event), _) => event.seq.0,
             Outgoing::Message(ServerMessage::Snapshot { latest, .. }) => latest.0,
-            Outgoing::Message(_) | Outgoing::Synced(_) | Outgoing::Problem(_) => continue,
+            Outgoing::Message(_)
+            | Outgoing::Marked(..)
+            | Outgoing::Synced(_)
+            | Outgoing::Problem(_) => continue,
         };
         session.delivered.store(seq, Ordering::Relaxed);
     }
@@ -144,6 +148,11 @@ async fn take(
 fn value(outgoing: &Outgoing) -> Value {
     match outgoing {
         Outgoing::Message(message) => server_json(message),
+        Outgoing::Marked(message, mark) => {
+            let mut value = server_json(message);
+            crate::marks::add(&mut value, mark);
+            value
+        }
         Outgoing::Synced(ask) => synced_json(*ask),
         Outgoing::Problem(problem) => serde_json::from_str(problem).unwrap_or(Value::Null),
     }
