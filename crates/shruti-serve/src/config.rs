@@ -251,13 +251,7 @@ pub fn check(
     let listeners = crate::server_limits::listeners(&file.server, &mut problems);
     let metrics_address = crate::server_limits::metrics_address(&file.server, &mut problems);
     let mut hub = hub_settings(&file, &mut problems);
-    if let Some(admin) = &file.admin {
-        let seconds = admin.commit_hold_seconds.unwrap_or(3_600);
-        if seconds > 7 * 86_400 {
-            problems.push("admin.commit_hold_seconds: expected at most 604800".to_owned());
-        }
-        hub.commit_hold_ms = seconds.min(7 * 86_400).saturating_mul(1_000);
-    }
+    hub.commit_hold_ms = commit_hold_ms(file.admin.as_ref(), &mut problems);
     let (checked, profiles) = profiles::profiles(&file.profiles, environment, &mut problems);
     hub.profiles = checked;
     let journal = journal(&file.journal, &mut problems);
@@ -583,6 +577,19 @@ fn takeover_of(
             default
         }
     }
+}
+
+/// How long an unacked dictation is kept: with `[admin]`, its `commit_hold_seconds` (an hour by
+/// default, a week at most); without, not at all.
+fn commit_hold_ms(admin: Option<&AdminSection>, problems: &mut Vec<String>) -> u64 {
+    let Some(admin) = admin else {
+        return 0;
+    };
+    let seconds = admin.commit_hold_seconds.unwrap_or(3_600);
+    if seconds > 604_800 {
+        problems.push("admin.commit_hold_seconds: expected at most 604800".to_owned());
+    }
+    seconds.min(604_800).saturating_mul(1_000)
 }
 
 /// The admin listener's plan.

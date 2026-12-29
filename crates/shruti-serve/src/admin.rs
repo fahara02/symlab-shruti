@@ -118,6 +118,21 @@ fn guard(state: &AdminState, headers: &HeaderMap, peer: Option<Peer>) -> Option<
     None
 }
 
+/// A request that passed the guard: from an allowed peer, with the admin token.
+pub struct Admitted;
+
+impl axum::extract::FromRequestParts<Arc<AdminState>> for Admitted {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<AdminState>,
+    ) -> Result<Admitted, Response> {
+        let peer = parts.extensions.get::<Peer>().copied();
+        guard(state, &parts.headers, peer).map_or(Ok(Admitted), Err)
+    }
+}
+
 /// The body as a JSON object, or the problem.
 fn body_of(body: &str) -> Result<serde_json::Map<String, Value>, Response> {
     match serde_json::from_str::<Value>(body) {
@@ -165,15 +180,7 @@ fn owner_parts(owner: Option<&str>) -> (Option<String>, Option<String>, Option<S
 }
 
 /// `POST /v1/admin/dictations`.
-async fn open(
-    State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
-    body: String,
-) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
+async fn open(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: String) -> Response {
     let opened = (|| {
         let object = body_of(&body)?;
         let profile = name(&object, "profile")?;
@@ -204,13 +211,9 @@ async fn open(
 /// `GET /v1/admin/dictations?onBehalfOf=&tenant=`.
 async fn list(
     State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
+    _admitted: Admitted,
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
     let hub = &state.served.hub;
     let labels = state
         .labels
@@ -244,14 +247,10 @@ async fn list(
 /// `POST /v1/admin/dictations/{id}/end`.
 async fn end(
     State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
+    _admitted: Admitted,
     Path(id): Path<String>,
     body: String,
 ) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
     let id = match dictation(&id, "id") {
         Ok(id) => id,
         Err(refused) => return refused,
@@ -274,13 +273,9 @@ async fn end(
 /// `POST /v1/admin/grants`.
 async fn grant(
     State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
+    _admitted: Admitted,
     body: String,
 ) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
     let granted = (|| {
         let hooks = state.hooks.as_ref().ok_or_else(|| {
             problem(
@@ -328,13 +323,9 @@ fn roles_of(object: &serde_json::Map<String, Value>) -> Result<Vec<Role>, Respon
 /// `DELETE /v1/admin/grants`: the person's sessions there end at once, with the reason.
 async fn ungrant(
     State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
+    _admitted: Admitted,
     body: String,
 ) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
     let taken = (|| {
         let object = body_of(&body)?;
         let id = name(&object, "dictationId")?;
@@ -357,13 +348,9 @@ async fn ungrant(
 /// dictation first; waits up to `waitMs` when there are none.
 async fn commits(
     State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
+    _admitted: Admitted,
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
     let number = |key: &str, default: u64| {
         query
             .get(key)
@@ -375,7 +362,8 @@ async fn commits(
         .clamp(1, PULL_MAX);
     let wait = Duration::from_millis(number("waitMs", 0).min(WAIT_MS_MAX));
     let tenant = query.get("tenant").cloned();
-    let until = tokio::time::Instant::now() + wait;
+    let start = tokio::time::Instant::now();
+    let until = start.checked_add(wait).unwrap_or(start);
     loop {
         let found = pull(&state, tenant.as_deref(), max);
         if !found.is_empty() || tokio::time::Instant::now() >= until {
@@ -432,15 +420,7 @@ fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
 }
 
 /// `POST /v1/admin/commits/ack`.
-async fn ack(
-    State(state): State<Arc<AdminState>>,
-    headers: HeaderMap,
-    peer: Option<axum::Extension<Peer>>,
-    body: String,
-) -> Response {
-    if let Some(refused) = guard(&state, &headers, peer.map(|p| p.0)) {
-        return refused;
-    }
+async fn ack(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: String) -> Response {
     let object = match body_of(&body) {
         Ok(object) => object,
         Err(refused) => return refused,
