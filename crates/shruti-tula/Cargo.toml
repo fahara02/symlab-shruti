@@ -1,0 +1,16 @@
+[package]
+name = "shruti-tula"
+description = "Tula, the scorer: deterministic word and character error rates over normalised text (Bangla and English alike), a fixed alignment, key-term accuracy apart, and corpus sums with the worst utterances. Pure, no dependencies; a JavaScript port is checked against shared vectors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[lints]
+workspace = true

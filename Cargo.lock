@@ -2310,6 +2310,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "shruti-tula"
+version = "1.0.0"
+
+[[package]]
 name = "shruti-wasm"
 version = "1.0.0"
 dependencies = [
