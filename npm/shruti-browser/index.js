@@ -1,0 +1,251 @@
+// @fhr-den/symlab-shruti-browser: the page's side. Each tab connects to one shared worker that
+// holds every dictation of the browser profile; the tab holds a Web Lock for its own life, so the
+// worker knows when it closes or crashes. See index.d.ts.
+
+import { checkCutPolicy } from "./src/cut.js";
+
+export { checkCutPolicy };
+
+export class ShrutiBrowserError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "ShrutiBrowserError";
+    this.code = code;
+  }
+}
+
+function check(options) {
+  if (typeof options?.url !== "string") throw new ShrutiBrowserError("INVALID_OPTIONS", "url is required");
+  if (options.cutting !== "engine") {
+    const problems = checkCutPolicy(options.cutting);
+    if (problems.length > 0) throw new ShrutiBrowserError("INVALID_OPTIONS", `cutting: ${problems.join("; ")}`);
+  }
+  const j = options.journal;
+  if (j !== undefined && j !== false) {
+    if (typeof j.owner !== "string" || j.owner === "") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.owner is required");
+    if (typeof j.key !== "function") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.key is required");
+  }
+}
+
+/** Opens this tab's door to the shared worker. */
+export async function openShrutiBrowser(options) {
+  check(options);
+  if (!globalThis.navigator?.locks) throw new ShrutiBrowserError("NO_LOCKS", "Web Locks are missing: one speaker per device cannot be promised");
+  if (typeof SharedWorker !== "function") throw new ShrutiBrowserError("NO_WORKER", "SharedWorker is missing in this browser");
+  const tabId = crypto.randomUUID();
+  // Held for the tab's life: when it is free, the tab is gone.
+  await new Promise((granted) => {
+    navigator.locks.request(`shruti:tab:${tabId}`, () => {
+      granted();
+      return new Promise(() => {});
+    });
+  });
+  const journal = options.journal ? { owner: options.journal.owner, bytesMax: options.journal.bytesMax ?? 200_000_000, ageMaxMs: options.journal.ageMaxMs ?? 7 * 86_400_000, name: options.journal.name } : false;
+  const key = options.journal ? await options.journal.key() : null;
+  const worker = new SharedWorker(options.workerUrl ?? new URL("./src/worker.js", import.meta.url), { type: "module", name: "symlab-shruti" });
+  const door = new Door(worker.port, options);
+  worker.port.start();
+  const ready = door.wait("ready");
+  worker.port.postMessage({ t: "init", tabId, config: { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key } });
+  await ready;
+  return door.api();
+}
+
+class Door {
+  constructor(port, options) {
+    this.port = port;
+    this.options = options;
+    this.req = 0;
+    this.replies = new Map();
+    this.waits = new Map();
+    this.handles = new Map();
+    this.listListeners = new Set();
+    port.onmessage = ({ data }) => this.from(data);
+  }
+
+  wait(t) {
+    return new Promise((resolve) => this.waits.set(t, resolve));
+  }
+
+  call(message, transfer = []) {
+    this.req += 1;
+    const req = this.req;
+    return new Promise((resolve, reject) => {
+      this.replies.set(req, { resolve, reject });
+      this.port.postMessage({ ...message, req }, transfer);
+    });
+  }
+
+  from(m) {
+    switch (m.t) {
+      case "ready":
+        this.waits.get("ready")?.();
+        break;
+      case "reply": {
+        const waiting = this.replies.get(m.req);
+        this.replies.delete(m.req);
+        if (m.ok) waiting?.resolve(m.value);
+        else waiting?.reject(new ShrutiBrowserError(m.error.code, m.error.message));
+        break;
+      }
+      case "tokenWanted":
+        this.token(m);
+        break;
+      case "state":
+      case "message":
+      case "level":
+      case "stopCapture":
+      case "resumeWanted":
+        this.handles.get(m.dictationId)?.from(m);
+        break;
+      case "dictations":
+        for (const listener of this.listListeners) listener(m.list);
+        break;
+      case "dropped":
+        this.options.onDropped?.(m.dropped);
+        break;
+    }
+  }
+
+  async token({ ask, dictationId }) {
+    let token;
+    try {
+      token = (await this.options.getToken?.(dictationId ?? undefined))?.token;
+    } catch {
+      token = undefined;
+    }
+    this.port.postMessage({ t: "token", ask, token });
+  }
+
+  handle(dictationId, role, state) {
+    const handle = new Handle(this, dictationId, role, state);
+    this.handles.set(dictationId, handle);
+    return handle;
+  }
+
+  api() {
+    return {
+      open: async (profile, role, o = {}) => {
+        const r = await this.call({ t: "open", profile, role, onBehalfOf: o.onBehalfOf });
+        return this.handle(r.dictationId, r.role, r.state);
+      },
+      attach: async (dictationId, role, o = {}) => {
+        const r = await this.call({ t: "attach", dictationId, role, onBehalfOf: o.onBehalfOf });
+        return this.handle(r.dictationId, r.role, r.state);
+      },
+      kept: (o = {}) => this.call({ t: "kept", owner: o.owner }),
+      purge: (dictationId) => this.call({ t: "purge", dictationId }),
+      purgeOwner: (owner) => this.call({ t: "purgeOwner", owner }),
+      dictations: () => this.call({ t: "dictations" }),
+      onDictations: (listener) => {
+        this.listListeners.add(listener);
+        return () => this.listListeners.delete(listener);
+      },
+      stats: () => this.call({ t: "stats" }),
+      close: async () => {
+        for (const id of this.handles.keys()) await this.call({ t: "leave", dictationId: id }).catch(() => {});
+        this.port.close();
+      },
+    };
+  }
+}
+
+class Handle {
+  constructor(door, dictationId, role, state) {
+    this.door = door;
+    this.dictationId = dictationId;
+    this.role = role;
+    this.current = state;
+    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set() };
+  }
+
+  from(m) {
+    if (m.t === "state") {
+      this.current = m.state;
+      for (const l of this.listeners.state) l(m.state);
+    } else if (m.t === "message") for (const l of this.listeners.message) l(m.message);
+    else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
+    else if (m.t === "resumeWanted") for (const l of this.listeners.resume) l();
+  }
+
+  on(kind, listener) {
+    this.listeners[kind].add(listener);
+    return () => this.listeners[kind].delete(listener);
+  }
+
+  state() {
+    return this.current;
+  }
+  onState(l) {
+    return this.on("state", l);
+  }
+  onMessage(l) {
+    return this.on("message", l);
+  }
+  onLevel(l) {
+    return this.on("level", l);
+  }
+  /** Another tab pressed "go on": this tab, the one that captures, should start its microphone. */
+  onResumeWanted(l) {
+    return this.on("resume", l);
+  }
+  speak(sink) {
+    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink }, [sink]);
+  }
+  takeOver(sink) {
+    return this.door.call({ t: "speak", dictationId: this.dictationId, port: sink, steal: true }, [sink]);
+  }
+  stopSpeaking() {
+    return this.door.call({ t: "stopSpeaking", dictationId: this.dictationId });
+  }
+  pause() {
+    return this.door.call({ t: "pause", dictationId: this.dictationId });
+  }
+  unpause() {
+    return this.door.call({ t: "unpause", dictationId: this.dictationId });
+  }
+  send(command) {
+    return this.door.call({ t: "send", dictationId: this.dictationId, command });
+  }
+  synced() {
+    return this.door.call({ t: "synced", dictationId: this.dictationId });
+  }
+  micFailed(code) {
+    this.door.port.postMessage({ t: "micFailed", req: 0, dictationId: this.dictationId, code });
+  }
+  feed(pcm) {
+    return this.door.call({ t: "feed", dictationId: this.dictationId, pcm }, [pcm.buffer]);
+  }
+  leave() {
+    this.door.handles.delete(this.dictationId);
+    return this.door.call({ t: "leave", dictationId: this.dictationId });
+  }
+}
+
+/** What the browser lets this page do with a microphone, before anyone speaks. */
+export async function micReadiness() {
+  if (!globalThis.navigator?.mediaDevices?.getUserMedia) return "unavailable";
+  try {
+    const status = await navigator.permissions.query({ name: "microphone" });
+    return status.state === "granted" || status.state === "denied" ? status.state : "prompt";
+  } catch {
+    return "prompt";
+  }
+}
+
+/** Decodes a recording (m4a, mp4, ogg, wav …) to mono 16 kHz samples, on the page. */
+export async function decodeToPcm16(file) {
+  const bytes = await file.arrayBuffer();
+  const context = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: 16_000 });
+  const audio = await context.decodeAudioData(bytes);
+  const out = new Int16Array(audio.length);
+  const channels = [];
+  for (let c = 0; c < audio.numberOfChannels; c++) channels.push(audio.getChannelData(c));
+  for (let i = 0; i < audio.length; i++) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i];
+    const value = Math.max(-1, Math.min(1, sum / channels.length));
+    out[i] = Math.round(value * 32767);
+  }
+  return out;
+}

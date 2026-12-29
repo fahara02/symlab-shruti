@@ -51,7 +51,9 @@ export function soundMessage(ask, { part, partStart, offset, pcm }) {
 class Session {
   constructor(options) {
     this.base = options.url.replace(/\/$/, "");
-    this.token = options.token ?? null;
+    // A token, or a function that gives one (sync or async), asked again before every connection.
+    this.tokenSource = options.token ?? null;
+    this.token = typeof this.tokenSource === "function" ? null : this.tokenSource;
     this.transport = options.transport ?? "ws";
     this.hello = options.hello;
     this.onMessage = options.onMessage ?? (() => {});
@@ -118,6 +120,7 @@ class Session {
 
   async open(hello) {
     this.onState("connecting");
+    if (typeof this.tokenSource === "function") this.token = (await this.tokenSource()) ?? null;
     if (this.transport === "ws") await this.openSocket(hello);
     else await this.openHttp(hello);
     // The attempts start again from the first pause only when a welcome arrives (`deliver`).

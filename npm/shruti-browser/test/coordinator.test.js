@@ -5,6 +5,10 @@ import { Journal, MemoryStore } from "../src/journal.js";
 
 const POLICY = { minPartMs: 4000, breathMs: 650, longPauseMs: 1000, softMaxMs: 6500, hardMaxMs: 8000 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** Waits until `ready()` holds (async work such as sealing takes its time on a busy machine). */
+async function until(ready, ms = 3_000) {
+  for (let waited = 0; waited < ms && !(await ready()); waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+}
 
 /** A fake hub: one record per dictation of the sound and commands that reached it. */
 function fakeHub() {
@@ -155,8 +159,9 @@ test("a speaking tab that crashes pauses the dictation at its sample; another ta
   await call("a", { t: "speak", dictationId: "v1", port });
   speakFor(port, 2_000);
   gone.get("a")();
-  await tick();
+  await until(() => stateOf("b", "v1")?.kind === "speakerGone");
   assert.equal(stateOf("b", "v1").kind, "speakerGone");
+  await until(() => hub.dictations.get("v1").commands.at(-1)?.kind === "pause");
   const commands = hub.dictations.get("v1").commands;
   assert.deepEqual(commands.slice(-2).map((c) => c.kind), ["cut", "pause"]);
   assert.equal(commands.at(-2).length, 32_000);
@@ -182,7 +187,7 @@ test("one microphone per device: another dictation is refused, then moved with i
 });
 
 test("sound taken while offline reaches the hub after the reconnect, from the device journal", async () => {
-  const { call, hub } = await setup();
+  const { call, hub, coordinator } = await setup();
   await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
   const port = {};
   await call("a", { t: "speak", dictationId: "v1", port });
@@ -192,11 +197,12 @@ test("sound taken while offline reaches the hub after the reconnect, from the de
   session.drop();
   speakFor(port, 2_000);
   await tick();
+  await coordinator.env.journal.queue;
   session.back();
-  await tick();
+  await until(() => hub.covered("v1", 0) >= 48_000);
   speakFor(port, 1_000);
   await call("a", { t: "stopSpeaking", dictationId: "v1" });
-  await tick();
+  await until(() => hub.covered("v1", 0) === 64_000);
   assert.equal(hub.covered("v1", 0), 64_000, "every sample, offline ones included");
 });
 

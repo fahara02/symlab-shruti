@@ -82,8 +82,11 @@ export interface Answer {
 export interface ConnectOptions {
   /** The server's base URL, such as `http://127.0.0.1:7700`. */
   url: string;
-  /** A bearer token; not needed for a server that lets this computer in. */
-  token?: string;
+  /**
+   * A bearer token; not needed for a server that lets this computer in. A function is asked again
+   * before every connection, so a short-lived token is renewed on each reconnect.
+   */
+  token?: string | (() => string | undefined | Promise<string | undefined>);
   /** `"ws"` (the default), `"sse"` or `"poll"`. */
   transport?: Transport;
   /** Open a new dictation or attach to one. */
