@@ -71,6 +71,7 @@ mod poll;
 #[doc(hidden)]
 pub mod profiles;
 pub mod proto;
+pub mod providers;
 #[doc(hidden)]
 pub mod pump;
 pub mod router;

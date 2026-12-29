@@ -162,6 +162,13 @@ enum RecogniserSection {
     /// Any server that takes a WAV file and answers JSON (`json_recogniser`).
     #[serde(rename = "http-json")]
     HttpJson(Box<crate::json_recogniser::HttpJsonSection>),
+    /// ElevenLabs Speech to Text (`providers`).
+    Scribe(Box<crate::providers::ProviderSection>),
+    /// Deepgram's pre-recorded transcription (`providers`).
+    Deepgram(Box<crate::providers::ProviderSection>),
+    /// A model through OpenRouter (`providers`).
+    #[serde(rename = "openrouter")]
+    OpenRouter(Box<crate::providers::ProviderSection>),
     /// Setu's router over other recognisers of the file (`setu`).
     Setu(Box<crate::setu::SetuSection>),
     Scripted {
@@ -446,7 +453,7 @@ fn recognisers(
         .iter()
         .partition(|(_name, section)| matches!(section, RecogniserSection::Setu(_)));
     for (name, section) in others {
-        match recogniser(section, environment) {
+        match recogniser((name, section), environment) {
             Ok(plan) => drop(plans.insert(name.clone(), plan)),
             Err(problem) => problems.push(format!("recognisers.{name}: {problem}")),
         }
@@ -470,10 +477,17 @@ fn recognisers(
 
 /// One recogniser.
 fn recogniser(
-    section: &RecogniserSection,
+    (name, section): (&str, &RecogniserSection),
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<MakerPlan, String> {
+    let provider = |kind: &str, provider: &crate::providers::ProviderSection| {
+        crate::providers::plan((kind, name), provider, environment)
+            .map(|plan| MakerPlan::Provider(Box::new(plan), provider.live))
+    };
     match section {
+        RecogniserSection::Scribe(section) => provider("scribe", section),
+        RecogniserSection::Deepgram(section) => provider("deepgram", section),
+        RecogniserSection::OpenRouter(section) => provider("openrouter", section),
         RecogniserSection::Native {
             worker,
             arguments,
@@ -653,5 +667,31 @@ layout = { fields = [{ id = "notes" }] }
         let no_star = routed.replace(", \"*\" = [\"stand-in\"]", "");
         let all = check(&no_star, &environment).err().unwrap().join("\n");
         assert!(all.contains("\"*\""), "{all}");
+    }
+
+    // covers: REQ-SERVE-044
+    #[test]
+    fn setu_providers_are_recognisers_of_the_file_with_keys_from_the_environment() {
+        let file = GOOD.replace(
+            "[recognisers.stand-in]",
+            "[recognisers.scribe]\nkind = \"scribe\"\nkey_env = \"SCRIBE_KEY\"\n\n[recognisers.scribe-or]\nkind = \"openrouter\"\nmode = \"transcription\"\nmodel = \"vendor/model-2\"\nkey_env = \"ROUTE_KEY\"\n\n[recognisers.dg]\nkind = \"deepgram\"\nkey_env = \"DG_KEY\"\n\n[recognisers.stand-in]",
+        );
+        let keys = |name: &str| match name {
+            "SCRIBE_KEY" | "ROUTE_KEY" | "DG_KEY" => Some("key-of-the-test-0123".to_owned()),
+            other => environment(other),
+        };
+        let plan = check(&file, &keys).unwrap();
+        for name in ["scribe", "scribe-or", "dg"] {
+            assert!(
+                matches!(plan.recognisers.get(name), Some(MakerPlan::Provider(..))),
+                "{name}"
+            );
+        }
+        let all = check(&file, &environment).err().unwrap().join("\n");
+        assert!(all.contains("SCRIBE_KEY is not set"), "{all}");
+        assert!(!all.contains("key-of-the-test"), "{all}");
+        let no_mode = file.replace("mode = \"transcription\"\n", "");
+        let all = check(&no_mode, &keys).err().unwrap().join("\n");
+        assert!(all.contains("recognisers.scribe-or: mode"), "{all}");
     }
 }

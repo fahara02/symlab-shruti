@@ -43,6 +43,8 @@ pub enum MakerPlan {
     Scripted(Vec<String>, bool),
     /// Setu's router over other recognisers.
     Setu(Box<crate::setu::SetuPlan>, bool),
+    /// One of Setu's providers (Scribe, Deepgram, OpenRouter).
+    Provider(Box<crate::providers::ProviderPlan>, bool),
 }
 
 impl MakerPlan {
@@ -66,7 +68,8 @@ impl MakerPlan {
             | MakerPlan::Http(_, live)
             | MakerPlan::HttpJson(_, live)
             | MakerPlan::Scripted(_, live)
-            | MakerPlan::Setu(_, live) => *live,
+            | MakerPlan::Setu(_, live)
+            | MakerPlan::Provider(_, live) => *live,
         }
     }
 
@@ -86,6 +89,7 @@ impl MakerPlan {
             MakerPlan::HttpJson(settings, _live) => Maker::HttpJson(settings.clone()),
             MakerPlan::Scripted(text, _live) => Maker::Scripted(text.clone()),
             MakerPlan::Setu(plan, _live) => Maker::Setu(Box::new(crate::setu::start(plan))),
+            MakerPlan::Provider(plan, _live) => Maker::Provider(plan.clone()),
         }
     }
 }
@@ -105,6 +109,8 @@ pub enum Maker {
     Scripted(Vec<String>),
     /// Setu's router: its members, started, how it chooses, and its spend book.
     Setu(Box<crate::setu::SetuMaker>),
+    /// One of Setu's providers; a recogniser per dictation.
+    Provider(Box<crate::providers::ProviderPlan>),
 }
 
 impl Maker {
@@ -117,7 +123,7 @@ impl Maker {
                     member.natives_into(found);
                 }
             }
-            Maker::Http(_) | Maker::HttpJson(_) | Maker::Scripted(_) => {}
+            Maker::Http(_) | Maker::HttpJson(_) | Maker::Scripted(_) | Maker::Provider(_) => {}
         }
     }
 
@@ -144,6 +150,7 @@ impl Maker {
                 let script = lines.iter().map(|line| Scripted::text(line)).collect();
                 Box::new(ScriptedRecogniser::new(script))
             }
+            Maker::Provider(plan) => plan.make(),
             Maker::Setu(router) => {
                 let each = |member: &Maker| member.make((dictation, tenant));
                 crate::setu::make(router, tenant, &each).unwrap_or_else(|| Box::new(Unavailable))
