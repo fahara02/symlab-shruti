@@ -206,11 +206,11 @@ pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
         .get("text")
         .and_then(Value::as_str)
         .ok_or(HearFailure::Broken)?;
-    let times = value
-        .get("words")
-        .and_then(Value::as_array)
-        .map(|words| word_times(words))
-        .unwrap_or_default();
+    let items = value.get("words").and_then(Value::as_array);
+    let times = items.map(|words| word_times(words)).unwrap_or_default();
+    // With the items given, the text is their words and spacing only: a sound event (a tag
+    // such as a cough or noise) is never heard as words, and a clip of only events is empty.
+    let text = items.map_or_else(|| text.to_owned(), |words| spoken_only(words));
     Ok(HeardTimed {
         heard: Heard {
             text: Spoken::new(text.trim().to_owned()),
@@ -219,6 +219,19 @@ pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
         times,
         provisional: false,
     })
+}
+
+/// The text of the items that are words or spacing, in order.
+fn spoken_only(items: &[Value]) -> String {
+    items
+        .iter()
+        .filter(|item| {
+            item.get("type")
+                .and_then(Value::as_str)
+                .is_none_or(|kind| kind == "word" || kind == "spacing")
+        })
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .collect()
 }
 
 /// The time of every item of type `word`, or none when one of them has no readable time.
@@ -279,6 +292,19 @@ fn whole_number(digits: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_sound_event_is_never_heard_as_words() {
+        let body = br#"{"text":"(engine hum) Stop","words":[
+            {"text":"(engine hum)","type":"audio_event","start":0.0,"end":0.4},
+            {"text":" ","type":"spacing","start":0.4,"end":0.41},
+            {"text":"Stop","type":"word","start":0.41,"end":0.8}]}"#;
+        let heard = heard_of(body).unwrap();
+        assert_eq!(heard.heard.text.as_str(), "Stop");
+        let only = br#"{"text":"(engine hum)","words":[
+            {"text":"(engine hum)","type":"audio_event","start":0.0,"end":0.36}]}"#;
+        assert_eq!(heard_of(only).unwrap().heard.text.as_str(), "");
+    }
     use super::*;
 
     #[test]
