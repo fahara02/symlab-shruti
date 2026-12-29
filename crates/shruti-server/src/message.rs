@@ -125,6 +125,37 @@ pub struct ClientMessage {
     pub command: ClientCommand,
 }
 
+/// What a hello may say besides its open or attach: whether it asks to take over the speaker,
+/// and the lease of the speaker it resumes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct JoinOptions {
+    /// Take the speaker from a speaker who is there (the hub's `Takeover` must allow it).
+    pub take_over: bool,
+    /// The lease a welcome gave this speaker, when it resumes.
+    pub lease: Option<String>,
+}
+
+impl JoinOptions {
+    /// Options that ask to take over.
+    #[must_use]
+    pub fn taking_over() -> JoinOptions {
+        JoinOptions {
+            take_over: true,
+            lease: None,
+        }
+    }
+
+    /// Options that resume the speaker of this lease.
+    #[must_use]
+    pub fn resuming(lease: String) -> JoinOptions {
+        JoinOptions {
+            take_over: false,
+            lease: Some(lease),
+        }
+    }
+}
+
 /// How a client begins a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -159,6 +190,9 @@ pub enum ServerMessage {
         role: Role,
         /// The number of the dictation's last event now.
         latest: Seq,
+        /// For a speaker: its lease. Given back in a later hello (`JoinOptions::lease`), it
+        /// resumes this speaker on a new connection, where nobody else may take over.
+        lease: Option<String>,
     },
     /// A numbered event. Every session gets every event of its dictation once, in order.
     Event(Event),

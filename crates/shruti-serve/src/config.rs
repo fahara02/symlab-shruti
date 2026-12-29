@@ -81,6 +81,7 @@ struct HubSection {
     queue_messages_max: Option<u64>,
     resume_events_max: Option<u64>,
     speaker_takeover: Option<bool>,
+    takeover: Option<String>,
     dictations_per_principal_max: Option<u64>,
     sessions_per_principal_max: Option<u64>,
 }
@@ -290,6 +291,7 @@ fn hub_settings(file: &File, problems: &mut Vec<String>) -> HubSettings {
         speaker_takeover: section
             .speaker_takeover
             .unwrap_or(defaults.speaker_takeover),
+        takeover: takeover_of(section.takeover.as_deref(), defaults.takeover, problems),
         dictations_per_principal_max: section
             .dictations_per_principal_max
             .unwrap_or(defaults.dictations_per_principal_max),
@@ -484,6 +486,25 @@ fn check_names(file: &File, hub: &HubSettings, problems: &mut Vec<String>) {
                     "profiles.{name}: no recogniser {missing} is configured"
                 ));
             }
+        }
+    }
+}
+
+/// `takeover = "never" | "explicit" | "sameCaller"`; left out, the default.
+fn takeover_of(
+    named: Option<&str>,
+    default: shruti_server::Takeover,
+    problems: &mut Vec<String>,
+) -> shruti_server::Takeover {
+    use shruti_server::Takeover;
+    match named {
+        None => default,
+        Some("never") => Takeover::Never,
+        Some("explicit") => Takeover::Explicit,
+        Some("sameCaller") => Takeover::SameCaller,
+        Some(_) => {
+            problems.push("hub.takeover: expected never, explicit or sameCaller".to_owned());
+            default
         }
     }
 }

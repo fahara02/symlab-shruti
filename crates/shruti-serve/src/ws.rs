@@ -112,7 +112,7 @@ async fn begin(
         Err(problem) => return refuse(served, sink, problem, CLOSE_INVALID).await,
     };
     let caller = greeting.caller(caller);
-    match Link::connect(&served.hub, caller, greeting.hello).await {
+    match Link::connect_with(&served.hub, caller, greeting.hello, greeting.join).await {
         Ok(link) => Some(link),
         Err(ConnectError::Refused(refusal)) => {
             let text = refusal_json(refusal).to_string();

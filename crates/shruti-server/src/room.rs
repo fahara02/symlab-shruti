@@ -18,7 +18,7 @@ use crate::message::{
 use crate::observe::{Observe, Observed};
 use crate::outbox::{self, Outbox, Pushed, SharedOutbox};
 use crate::role::{Caller, Role};
-use crate::settings::HubSettings;
+use crate::settings::{HubSettings, Takeover};
 
 /// What a room needs from the hub for one call.
 pub(crate) struct Context<'a> {
@@ -50,6 +50,11 @@ pub(crate) struct Room {
     ended: Option<CloseReason>,
     observe: Arc<dyn Observe>,
     readiness: Readiness,
+    /// The lease of the dictation's speaker: given in its welcome, it resumes that speaker.
+    lease: Option<String>,
+    /// Leases given so far; the next is numbered after them. A lease tells this speaker from a
+    /// stale connection of the same caller, so a number is enough: it is not a secret.
+    leases: u64,
 }
 
 /// A client that asks to attach.
@@ -61,6 +66,10 @@ pub(crate) struct Joining<'a> {
     pub(crate) role: Role,
     /// The last event it has.
     pub(crate) received: Seq,
+    /// It asks to take the speaker from a speaker who is there.
+    pub(crate) take_over: bool,
+    /// The lease of the speaker it resumes.
+    pub(crate) lease: Option<&'a str>,
 }
 
 /// A new session: its number in the room and its queue.
@@ -94,6 +103,8 @@ impl Room {
             ended: None,
             observe: Arc::clone(context.observe),
             readiness: Readiness::default(),
+            lease: None,
+            leases: 0,
         };
         room.resend = first
             .iter()
@@ -119,6 +130,7 @@ impl Room {
             caller,
             role,
             received,
+            ..
         } = joining;
         if self.ended.is_some() {
             return Err(Refusal::Gone);
@@ -128,7 +140,8 @@ impl Room {
         let outbox = Outbox::shared(capacity);
         {
             let mut queue = outbox::lock(&outbox);
-            for message in self.catch_up(role, received, context.settings) {
+            let lease = (role == Role::Speaker).then(|| self.lease_for(&joining));
+            for message in self.catch_up(role, received, context.settings, lease) {
                 let _queued = queue.push(message);
             }
         }
@@ -254,9 +267,24 @@ impl Room {
         self.ended
     }
 
-    /// Refuses a session over the limit, and a second speaker unless it may take over: when
-    /// the hub allows takeover, or when the same caller resumes (it has events, so its earlier
-    /// session belongs to a connection that is gone or going).
+    /// The speaker's lease after `joining` became the speaker: the one it resumed, or a fresh one.
+    fn lease_for(&mut self, joining: &Joining<'_>) -> String {
+        if let Some(resumed) = joining
+            .lease
+            .filter(|lease| self.lease.as_deref() == Some(*lease))
+        {
+            return resumed.to_owned();
+        }
+        self.leases = self.leases.saturating_add(1);
+        let lease = format!("{}.{}", self.id.as_str(), self.leases);
+        self.lease = Some(lease.clone());
+        lease
+    }
+
+    /// Refuses a session over the limit, and a second speaker unless it may take over: the
+    /// same speaker resuming with its lease; a hello that asks to take over, when the hub's
+    /// `Takeover` allows it; the same caller resuming without a lease, under
+    /// `Takeover::SameCaller` (1.0's rule); or any speaker, under 1.0's `speaker_takeover`.
     fn make_room_for(
         &mut self,
         joining: &Joining<'_>,
@@ -268,9 +296,17 @@ impl Room {
             .find(|(_number, member)| member.role == Role::Speaker)
             .map(|(number, member)| (*number, member.caller == *joining.caller));
         let resuming = joining.received > Seq(0);
+        let leased = joining
+            .lease
+            .is_some_and(|lease| self.lease.as_deref() == Some(lease));
+        let asked = joining.take_over && settings.takeover != Takeover::Never;
+        let same_caller = settings.takeover == Takeover::SameCaller && joining.lease.is_none();
         let replaced = match (joining.role, speaker) {
             (Role::Speaker, Some((speaker, same)))
-                if settings.speaker_takeover || (same && resuming) =>
+                if leased
+                    || asked
+                    || settings.speaker_takeover
+                    || (same_caller && same && resuming) =>
             {
                 Some(speaker)
             }
@@ -293,13 +329,20 @@ impl Room {
     }
 
     /// The first messages of a new session.
-    fn catch_up(&self, role: Role, received: Seq, settings: &HubSettings) -> Vec<ServerMessage> {
+    fn catch_up(
+        &self,
+        role: Role,
+        received: Seq,
+        settings: &HubSettings,
+        lease: Option<String>,
+    ) -> Vec<ServerMessage> {
         let dictation = self.driver.dictation();
         let latest = dictation.events().last().map_or(Seq(0), |event| event.seq);
         let mut messages = vec![ServerMessage::Welcome {
             dictation: self.id.clone(),
             role,
             latest,
+            lease,
         }];
         let after = dictation.events_after(received);
         let count = u64::try_from(after.len()).unwrap_or(u64::MAX);

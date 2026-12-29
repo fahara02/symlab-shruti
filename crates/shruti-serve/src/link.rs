@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use shruti_core::Answer;
 use shruti_server::{
-    Caller, ClientMessage, CloseReason, Hello, Hub, Refusal, SendError, ServerMessage, Session,
+    Caller, ClientMessage, CloseReason, Hello, Hub, JoinOptions, Refusal, SendError, ServerMessage,
+    Session,
 };
 use tokio::sync::Notify;
 
@@ -40,8 +41,23 @@ impl Link {
     ///
     /// The hub's refusal, or a call that broke.
     pub async fn connect(hub: &Hub, caller: Caller, hello: Hello) -> Result<Link, ConnectError> {
+        Link::connect_with(hub, caller, hello, JoinOptions::default()).await
+    }
+
+    /// Begins a session as the hello asks, with what else it said (`takeOver`, `lease`).
+    ///
+    /// # Errors
+    ///
+    /// The hub's refusal, or a call that broke.
+    pub async fn connect_with(
+        hub: &Hub,
+        caller: Caller,
+        hello: Hello,
+        options: JoinOptions,
+    ) -> Result<Link, ConnectError> {
         let hub = hub.clone();
-        let connected = tokio::task::spawn_blocking(move || hub.connect(&caller, &hello)).await;
+        let connected =
+            tokio::task::spawn_blocking(move || hub.connect_with(&caller, &hello, &options)).await;
         let session = match connected {
             Ok(Ok(session)) => session,
             Ok(Err(refusal)) => return Err(ConnectError::Refused(refusal)),

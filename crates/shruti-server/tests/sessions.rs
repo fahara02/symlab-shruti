@@ -23,7 +23,8 @@ use shruti_server::contract::fixture::{
 };
 use shruti_server::{
     Caller, ClientCommand, ClientMessage, CloseReason, CountingIds, DictationId, Hello, Hub,
-    HubParts, HubSettings, Refusal, Role, SendError, ServerMessage, Session, Worlds,
+    HubParts, HubSettings, JoinOptions, Refusal, Role, SendError, ServerMessage, Session, Takeover,
+    Worlds,
 };
 
 fn fixture() -> Fixture {
@@ -560,4 +561,65 @@ fn each_principal_has_its_own_dictations_and_sessions() {
         },
     );
     assert!(again.is_ok(), "a session that left gives its slot back");
+}
+
+/// The lease in a session's welcome (its first message).
+fn lease_of(session: &Session) -> String {
+    match session.pull_all().into_iter().next() {
+        Some(ServerMessage::Welcome {
+            lease: Some(lease), ..
+        }) => lease,
+        other => panic!("a welcome with a lease, not {other:?}"),
+    }
+}
+
+// covers: REQ-SERVER-028
+#[test]
+fn the_speaker_is_taken_only_when_asked_and_its_lease_resumes_it() {
+    let fixture = fixture_with(HubSettings {
+        takeover: Takeover::Explicit,
+        ..hub_settings()
+    });
+    let caller = as_role(Role::Speaker);
+    let first = open(&fixture);
+    let lease = lease_of(&first);
+    say(&first, 0).unwrap();
+    let hello = Hello::Attach {
+        dictation: first.dictation().clone(),
+        role: Role::Speaker,
+        received: Seq(1),
+    };
+    // A stale connection of the same caller, without the lease: refused; the speaker stays.
+    let stale = fixture.hub.connect(&caller, &hello);
+    assert_eq!(stale.err(), Some(Refusal::SpeakerPresent));
+    assert_eq!(first.closed(), None);
+    // The same speaker with its lease resumes; its old connection is replaced.
+    let again = JoinOptions::resuming(lease.clone());
+    let resumed = fixture.hub.connect_with(&caller, &hello, &again).unwrap();
+    assert_eq!(first.closed(), Some(CloseReason::Replaced));
+    assert_eq!(lease_of(&resumed), lease);
+    // Asked: it takes over with a new lease, and the old lease resumes nothing.
+    let taker = fixture
+        .hub
+        .connect_with(&caller, &hello, &JoinOptions::taking_over())
+        .unwrap();
+    assert_eq!(resumed.closed(), Some(CloseReason::Replaced));
+    assert_ne!(lease_of(&taker), lease);
+    let old = fixture.hub.connect_with(&caller, &hello, &again);
+    assert_eq!(old.err(), Some(Refusal::SpeakerPresent));
+    // Under `Never`, even asking is refused.
+    let never = fixture_with(HubSettings {
+        takeover: Takeover::Never,
+        ..hub_settings()
+    });
+    let first = open(&never);
+    let hello = Hello::Attach {
+        dictation: first.dictation().clone(),
+        role: Role::Speaker,
+        received: Seq(0),
+    };
+    let asked = never
+        .hub
+        .connect_with(&caller, &hello, &JoinOptions::taking_over());
+    assert_eq!(asked.err(), Some(Refusal::SpeakerPresent));
 }

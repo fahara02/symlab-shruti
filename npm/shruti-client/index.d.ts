@@ -14,7 +14,17 @@ export type Role = "speaker" | "editor" | "viewer";
  */
 export type Hello =
   | { kind: "open"; profile: string; role: Role; onBehalfOf?: string }
-  | { kind: "attach"; dictationId: string; role: Role; receivedSeq?: number; onBehalfOf?: string };
+  | {
+      kind: "attach";
+      dictationId: string;
+      role: Role;
+      receivedSeq?: number;
+      onBehalfOf?: string;
+      /** Take the speaker from a speaker who is there (a 1.1 hub, when its `takeover` allows). */
+      takeOver?: boolean;
+      /** The lease a welcome gave this speaker: resumes it (the client sends it on reconnects). */
+      lease?: string;
+    };
 
 /** A command a client sends (`cut`, `focus`, `answer`, `stop` …), without sound. */
 export interface Command {

@@ -37,6 +37,8 @@ pub struct Greeting {
     pub hello: Hello,
     /// The person a service acts for (`onBehalfOf`); the hook must allow it to delegate.
     pub on_behalf_of: Option<String>,
+    /// Whether it asks to take over the speaker (`takeOver`), and the lease it resumes (`lease`).
+    pub join: shruti_server::JoinOptions,
 }
 
 impl Greeting {
@@ -88,6 +90,8 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
         "role",
         "receivedSeq",
         "onBehalfOf",
+        "takeOver",
+        "lease",
     ];
     let object = Object::open(value, "message", &known)?;
     let on_behalf_of = object.optional_string("onBehalfOf")?;
@@ -97,9 +101,23 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
         return Err(JsonProblem::new(&object.path_of("onBehalfOf"), problem));
     }
     let hello = hello_of(value)?;
+    let mut join = shruti_server::JoinOptions::default();
+    join.take_over = object.bool_or("takeOver", false)?;
+    join.lease = object.optional_string("lease")?;
+    if join
+        .lease
+        .as_ref()
+        .is_some_and(|lease| lease.is_empty() || lease.chars().count() > 128)
+    {
+        return Err(JsonProblem::new(
+            &object.path_of("lease"),
+            "expected 1 to 128 characters",
+        ));
+    }
     Ok(Greeting {
         hello,
         on_behalf_of,
+        join,
     })
 }
 
@@ -107,13 +125,22 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
 /// `{ kind: "attach", dictationId, role, receivedSeq }`, each with an optional `onBehalfOf`.
 fn hello_of(value: &Value) -> Result<Hello, JsonProblem> {
     if Object::kind_of(value, "message")? == "open" {
-        let object = Object::open(value, "message", &["kind", "profile", "role", "onBehalfOf"])?;
+        let known = ["kind", "profile", "role", "onBehalfOf", "takeOver", "lease"];
+        let object = Object::open(value, "message", &known)?;
         return Ok(Hello::Open {
             profile: object.string("profile")?,
             role: read_role(&object)?,
         });
     }
-    let known = ["kind", "dictationId", "role", "receivedSeq", "onBehalfOf"];
+    let known = [
+        "kind",
+        "dictationId",
+        "role",
+        "receivedSeq",
+        "onBehalfOf",
+        "takeOver",
+        "lease",
+    ];
     let object = Object::open(value, "message", &known)?;
     let id = object.string("dictationId")?;
     let dictation = DictationId::parse(&id).ok_or_else(|| {
@@ -259,10 +286,17 @@ pub fn server_json(message: &ServerMessage) -> Value {
             dictation,
             role,
             latest,
-        } => json!({
-            "kind": "welcome", "dictationId": dictation.as_str(), "role": role.name(),
-            "latestSeq": latest.0,
-        }),
+            lease,
+        } => {
+            let mut welcome = json!({
+                "kind": "welcome", "dictationId": dictation.as_str(), "role": role.name(),
+                "latestSeq": latest.0,
+            });
+            if let (Some(lease), Some(object)) = (lease, welcome.as_object_mut()) {
+                let _old = object.insert("lease".to_owned(), Value::from(lease.as_str()));
+            }
+            welcome
+        }
         ServerMessage::Event(event) => json!({ "kind": "event", "event": event_json(event) }),
         ServerMessage::Snapshot {
             board,
@@ -394,6 +428,7 @@ mod tests {
         let greeting = Greeting {
             hello: expected,
             on_behalf_of: None,
+            join: shruti_server::JoinOptions::default(),
         };
         assert_eq!(
             read_client_frame(open).unwrap(),

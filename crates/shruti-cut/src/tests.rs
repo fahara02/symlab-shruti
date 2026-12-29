@@ -72,6 +72,7 @@ fn cases() -> Vec<(&'static str, Vec<(bool, u64)>, u32)> {
     ]
 }
 
+// covers: REQ-CUT-001
 #[test]
 fn the_same_sound_cuts_the_same_however_it_is_split() {
     for (name, stretches, seed) in cases() {
@@ -83,6 +84,7 @@ fn the_same_sound_cuts_the_same_however_it_is_split() {
     }
 }
 
+// covers: REQ-CUT-001, REQ-CUT-002
 #[test]
 fn parts_follow_the_policy() {
     let ms = |samples: u64| samples * 1_000 / u64::from(RATE);
@@ -120,6 +122,7 @@ fn parts_follow_the_policy() {
 }
 
 /// Writes or checks `tests/vectors.json`. With SHRUTI_CUT_WRITE=1 it writes them.
+// covers: REQ-CUT-003
 #[test]
 fn the_vectors_file_matches() {
     let mut text = String::from(

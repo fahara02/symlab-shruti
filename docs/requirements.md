@@ -303,6 +303,7 @@ The hub and its sessions, before any transport. Every transport runs the contrac
 | REQ-SERVER-025 | A dictation that is busy (a recogniser hearing one of its parts) holds up no other: the hub's tick skips it and its next deadline counts it as due 50 ms later; a dictation starts (and syncs its first journal record) without holding the registry. |
 | REQ-SERVER-026 | The `Debug` form of a dictation id shows only its first four characters. |
 | REQ-SERVER-027 | The file journal's folder is created private to its owner (mode 0700 on Unix). |
+| REQ-SERVER-028 | A speaker's welcome gives it a lease; a speaker resuming with that lease replaces its own earlier connection. Under `takeover = "explicit"` nobody else takes the speaker unless the hello asks to (`takeOver`), and a stale connection of the same caller without the lease is refused with "speaker present"; under `"never"` even asking is refused; `"sameCaller"` keeps 1.0's rule. A takeover gives a new lease, and the old one resumes nothing. |
 
 # Requirements of shruti-hear
 
@@ -434,3 +435,11 @@ language. See [bench.md](bench.md).
 | REQ-NODE-001 | `@fhr-den/symlab-shruti-node` has the same JavaScript API and the same `index.d.ts` as `@fhr-den/symlab-shruti`, so switching between them is one import: the tests of `npm/shruti` pass through both packages. |
 | REQ-NODE-002 | The native addon (`crates/shruti-node`) and the WebAssembly module (`crates/shruti-wasm`) wrap one engine, `shruti-engine-json`: the same commands at the same moments give the same JSON from both, at every step, and the same wrong input throws an `Error` with the same message. |
 | REQ-NODE-003 | The native package loads the prebuilt addon of its platform package on linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc, darwin-x64 and darwin-arm64; anywhere else, or when that package is missing, it throws an `Error` that names the platform, each place it tried and why, and the WebAssembly package as the way out. |
+
+## Cutting live sound (shruti-cut)
+
+| ID | Requirement |
+|---|---|
+| REQ-CUT-001 | The same samples give the same cuts however they are split into pieces, and every sample belongs to exactly one part, the parts following on without a gap or an overlap. |
+| REQ-CUT-002 | A part ends at `hard_max_ms` whatever is said; before that, at a pause of `breath_ms` once past `soft_max_ms`, or of `long_pause_ms` once past `min_part_ms`; never before `min_part_ms` except at the end of the sound. Each cut says whether a voice was heard in its part, and a room alone is never a voice. |
+| REQ-CUT-003 | The expected cuts of a set of sounds are kept in `crates/shruti-cut/tests/vectors.json`, written from the crate, so a port to another language is checked against the same cuts. |

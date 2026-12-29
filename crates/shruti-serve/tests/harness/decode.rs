@@ -53,6 +53,7 @@ pub fn json(value: &Value, known: &[Settings]) -> In {
             dictation: DictationId::parse(s(value, "dictationId")).unwrap(),
             role: role_named(s(value, "role")),
             latest: Seq(u(value, "latestSeq")),
+            lease: value["lease"].as_str().map(str::to_owned),
         },
         "event" => ServerMessage::Event(json_event(&value["event"], known)),
         "snapshot" => {
@@ -358,6 +359,7 @@ pub fn proto(envelope: wire::ServerEnvelope, known: &[Settings]) -> In {
             dictation: DictationId::parse(&welcome.dictation_id).unwrap(),
             role: proto_role(welcome.role),
             latest: Seq(welcome.latest_seq),
+            lease: None,
         },
         M::Event(event) => ServerMessage::Event(proto_event(event, known)),
         M::Snapshot(snapshot) => {

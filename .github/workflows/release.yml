@@ -103,13 +103,14 @@ jobs:
           set -eu
           cargo build --locked -p shruti-serve --bin shruti-server
           (cd npm/shruti-client && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
+          (cd npm/shruti-browser && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
       - name: Publish what is not yet published
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         run: |
           set -eu
-          for dir in npm/shruti npm/shruti-client; do
+          for dir in npm/shruti npm/shruti-client npm/shruti-browser; do
             [ -f "$dir/package.json" ] || continue
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")

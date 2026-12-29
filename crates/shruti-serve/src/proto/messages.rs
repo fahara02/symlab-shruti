@@ -22,6 +22,7 @@ pub fn envelope(message: &ServerMessage) -> wire::ServerEnvelope {
             dictation,
             role,
             latest,
+            ..
         } => Message::Welcome(wire::Welcome {
             dictation_id: dictation.as_str().to_owned(),
             role: role_of(*role).into(),
@@ -342,6 +343,7 @@ fn greeting_of(mut hello: wire::Hello) -> Result<Greeting, WireProblem> {
     Ok(Greeting {
         hello: hello_of(hello)?,
         on_behalf_of,
+        join: shruti_server::JoinOptions::default(),
     })
 }
 

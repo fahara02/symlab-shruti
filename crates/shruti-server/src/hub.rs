@@ -18,7 +18,7 @@ use shruti_hear::{Driver, World};
 use crate::clock::{DriverClock, SharedClock, WallClock};
 use crate::id::{DictationId, IdSource};
 use crate::journal::{Journal, MemoryJournal};
-use crate::message::{CloseReason, Hello, Refusal};
+use crate::message::{CloseReason, Hello, JoinOptions, Refusal};
 use crate::observe::{Observe, Unobserved};
 use crate::recovery::{Recovery, recover};
 use crate::role::{Ask, Authorise, Caller, DenyAll, Role};
@@ -191,6 +191,21 @@ impl Hub {
     ///
     /// Why no session was begun; nothing changed.
     pub fn connect(&self, caller: &Caller, hello: &Hello) -> Result<Session, Refusal> {
+        self.connect_with(caller, hello, &JoinOptions::default())
+    }
+
+    /// Begins a session as the hello asks, with what else it says: whether it asks to take over
+    /// the speaker, and the lease of the speaker it resumes (see [`crate::Takeover`]).
+    ///
+    /// # Errors
+    ///
+    /// Why no session was begun; nothing changed.
+    pub fn connect_with(
+        &self,
+        caller: &Caller,
+        hello: &Hello,
+        options: &JoinOptions,
+    ) -> Result<Session, Refusal> {
         match hello {
             Hello::Open { profile, role } => self.open(caller, profile, *role),
             Hello::Attach {
@@ -202,6 +217,8 @@ impl Hub {
                     caller,
                     role: *role,
                     received: *received,
+                    take_over: options.take_over,
+                    lease: options.lease.as_deref(),
                 };
                 self.attach(dictation, joining)
             }
@@ -235,6 +252,8 @@ impl Hub {
             caller,
             role,
             received: Seq(0),
+            take_over: false,
+            lease: None,
         };
         // Started outside the registry: its first records are synced to the journal.
         let (room, attached) = self.start_room(&id, settings, joining)?;

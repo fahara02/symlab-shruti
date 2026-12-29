@@ -70,6 +70,7 @@ class Session {
     this.attempt = 0;
     this.waiting = false;
     this.link = null;
+    this.lease = typeof this.hello.lease === "string" ? this.hello.lease : null;
   }
 
   /** The first connection: a refusal rejects. */
@@ -130,6 +131,9 @@ class Session {
   resumeHello() {
     const hello = { kind: "attach", dictationId: this.dictationId, role: this.role, receivedSeq: this.lastSeq };
     if (this.hello.onBehalfOf !== undefined) hello.onBehalfOf = this.hello.onBehalfOf;
+    // A speaker resumes with its lease (a 1.1 hub gives one), so a stale connection of the same
+    // person cannot take its place, and it never takes another's.
+    if (this.lease) hello.lease = this.lease;
     return hello;
   }
 
@@ -179,6 +183,7 @@ class Session {
       case "welcome":
         this.dictationId = value.dictationId;
         this.latestSeq = value.latestSeq;
+        if (typeof value.lease === "string") this.lease = value.lease;
         this.attempt = 0;
         break;
       case "event":

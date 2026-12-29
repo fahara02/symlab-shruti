@@ -67,7 +67,9 @@ pub async fn open(State(served): Shared, Who(caller): Who, body: Bytes) -> Respo
         Err(response) => return response,
     };
     let caller = greeting.caller(caller);
-    let link = match Link::connect(&served.hub, caller.clone(), greeting.hello).await {
+    let link = match Link::connect_with(&served.hub, caller.clone(), greeting.hello, greeting.join)
+        .await
+    {
         Ok(link) => link,
         Err(ConnectError::Refused(refusal)) => return refused(refusal),
         Err(ConnectError::Broken) => return broken(),

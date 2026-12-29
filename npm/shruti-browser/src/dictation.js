@@ -44,9 +44,9 @@ export class Dictation {
   }
 
   /** Opens or raises the hub session to the highest role a tab asks for. */
-  async ensureSession(hello) {
+  async ensureSession(hello, takeOver = false) {
     const role = this.wantedRole();
-    if (this.session && RANK[this.sessionRole] >= RANK[role]) return;
+    if (this.session && RANK[this.sessionRole] >= RANK[role] && !takeOver) return;
     const previous = this.session;
     const receivedSeq = previous?.lastSeq ?? 0;
     this.session = null;
@@ -55,7 +55,7 @@ export class Dictation {
     this.sessionRole = role;
     this.link = "connecting";
     this.changed();
-    const opening = hello ?? { kind: "attach", dictationId: this.id, role, receivedSeq };
+    const opening = hello ?? { kind: "attach", dictationId: this.id, role, receivedSeq, ...(takeOver ? { takeOver: true } : {}), ...(previous?.lease ? { lease: previous.lease } : {}) };
     const session = await env.connect({
       url: env.url,
       transport: env.transport,
@@ -138,6 +138,12 @@ export class Dictation {
   async refused(kind) {
     if (this.ended || this.rehoming) return;
     if (kind === "gone") return this.rehome();
+    if (kind === "speakerPresent") {
+      // Another device speaks: this browser views until "use it here".
+      this.hubSpeakerElsewhere = true;
+      this.changed();
+      return;
+    }
     if (kind === "notAllowed" && !this.retried) {
       this.retried = true;
       this.session = null;
@@ -261,6 +267,12 @@ export class Dictation {
       await this.stopCapture("replaced");
     }
     if (this.capture) return;
+    // The hub refused this browser the speaker (another device has it): "use it here" asks the
+    // hub to take it over explicitly.
+    if (steal && this.hubSpeakerElsewhere) {
+      this.hubSpeakerElsewhere = false;
+      await this.ensureSession(undefined, true);
+    }
     // Another tab's worker (no SharedWorker), or another worker after a deploy, may speak here:
     // the speaker is a Web Lock too. If it is taken from us, this capture stops as replaced.
     const releaseSpeaker = this.env.speakerLock ? await this.env.speakerLock(this.id, steal, () => this.lostLock()) : () => {};

@@ -58,6 +58,32 @@ pub struct CuttingHints {
     pub part_ms_soft_max: u64,
 }
 
+/// Who may take a dictation's speaker from a speaker who is there. A speaker resuming with the
+/// lease its welcome gave it always may: that is the same speaker, back on a new connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Takeover {
+    /// Nobody else: a second speaker is refused (`speakerPresent`).
+    Never,
+    /// Only a hello that asks to take over (`takeOver`), when the host's hook allows the role.
+    Explicit,
+    /// As in 1.0: also the same caller resuming (it has events) without a lease, and a hello that
+    /// asks to take over.
+    SameCaller,
+}
+
+impl Takeover {
+    /// Its name in a config file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Takeover::Never => "never",
+            Takeover::Explicit => "explicit",
+            Takeover::SameCaller => "sameCaller",
+        }
+    }
+}
+
 /// The hub's settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HubSettings {
@@ -80,7 +106,10 @@ pub struct HubSettings {
     /// How long a dictation with no client is kept, then ended and its journal deleted.
     pub resume_seconds: u64,
     /// A second speaker takes over and the first is closed as replaced; otherwise it is refused.
+    /// Kept from 1.0: `true` lets any second speaker take over silently; prefer `takeover`.
     pub speaker_takeover: bool,
+    /// Who may take the speaker from a speaker who is there (when `speaker_takeover` is false).
+    pub takeover: Takeover,
     /// The profiles a client may open, by name.
     pub profiles: BTreeMap<String, Profile>,
     /// Where clients should cut their sound.
@@ -127,6 +156,7 @@ impl Default for HubSettings {
             resume_events_max: RESUME_EVENTS_MAX_DEFAULT,
             resume_seconds: RESUME_SECONDS_DEFAULT,
             speaker_takeover: false,
+            takeover: Takeover::SameCaller,
             profiles: BTreeMap::new(),
             cutting: CuttingHints {
                 pause_ms: 600,
