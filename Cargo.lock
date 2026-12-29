@@ -2306,6 +2306,7 @@ dependencies = [
 name = "shruti-setu"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "rustls",
  "serde_json",
  "shruti-core",
