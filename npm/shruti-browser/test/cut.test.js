@@ -24,7 +24,8 @@ test("the port cuts exactly as the crate, however the sound is split", () => {
   for (const c of vectors.cases) {
     const samples = sound(c.stretches, c.seed, vectors.rate);
     for (const piece of [1, 7, 320, 333, 4096, samples.length]) {
-      const cutter = new Cutter(vectors.policy, vectors.detector, vectors.rate);
+      const policy = c.lookBackMarginMs === undefined ? vectors.policy : { ...vectors.policy, lookBackMarginMs: c.lookBackMarginMs };
+      const cutter = new Cutter(policy, vectors.detector, vectors.rate);
       const cuts = [];
       for (let at = 0; at < samples.length; at += piece) cuts.push(...cutter.push(samples.subarray(at, at + piece)));
       const last = cutter.end();
@@ -38,4 +39,6 @@ test("a policy out of bounds is named field by field", () => {
   assert.deepEqual(checkCutPolicy(vectors.policy), []);
   assert.ok(checkCutPolicy({ ...vectors.policy, hardMaxMs: 1000 }).some((p) => p.startsWith("hardMaxMs")));
   assert.ok(checkCutPolicy({ ...vectors.policy, breathMs: 2.5 }).some((p) => p.startsWith("breathMs")));
+  assert.ok(checkCutPolicy({ ...vectors.policy, lookBackMarginMs: 1001 }).some((p) => p.startsWith("lookBackMarginMs")));
+  assert.deepEqual(checkCutPolicy({ ...vectors.policy, lookBackMarginMs: 1000 }), []);
 });

@@ -18,11 +18,20 @@ pub struct CutPolicy {
     /// Past `soft_max_ms` the pause that ends a part shrinks steadily from `breath_ms` to this at
     /// `hard_max_ms`, so a part ends at a gap between words rather than at the hard limit.
     pub gap_ms: u64,
-    /// A part cut at `hard_max_ms` is cut instead at the quietest 20 ms frame within this much
+    /// A part cut at `hard_max_ms` is cut instead at the end of the quietest 20 ms frame within
+    /// this much before it (the earliest of equals) that ends at least `look_back_margin_ms`
     /// before it; the frames after that frame begin the next part. 0: cut at `hard_max_ms`.
     /// The sound of the last `look_back_ms` must not be sent before the cut is known.
     pub look_back_ms: u64,
+    /// The look-back passes over the frames that end less than this before `hard_max_ms`, so a
+    /// quiet last frame does not leave the cut at the hard limit. When it leaves no frame (it is
+    /// at least `look_back_ms`), every frame of the look-back is searched, as with 0.
+    /// [`LOOK_BACK_MARGIN_MS_DEFAULT`] unless a host has reason to change it.
+    pub look_back_margin_ms: u64,
 }
+
+/// The usual `look_back_margin_ms`: three 20 ms frames.
+pub const LOOK_BACK_MARGIN_MS_DEFAULT: u64 = 60;
 
 /// The longest part any policy may allow.
 pub const HARD_MAX_LIMIT_MS: u64 = 120_000;
@@ -45,6 +54,8 @@ pub enum PolicyError {
     Gap,
     /// `look_back_ms` over 1000, or over `hard_max_ms - min_part_ms`.
     LookBack,
+    /// `look_back_margin_ms` over 1000.
+    LookBackMargin,
     /// The detector's ratio is under 101 percent or over 10,000.
     Ratio,
     /// The detector's least level is over 32,767.
@@ -65,6 +76,7 @@ impl PolicyError {
             PolicyError::HardMax => "hardMaxMs",
             PolicyError::Gap => "gapMs",
             PolicyError::LookBack => "lookBackMs",
+            PolicyError::LookBackMargin => "lookBackMarginMs",
             PolicyError::Ratio => "ratioPercent",
             PolicyError::LevelMin => "levelMin",
             PolicyError::SampleRate => "sampleRate",
@@ -109,6 +121,9 @@ impl CutPolicy {
             || self.look_back_ms > self.hard_max_ms.saturating_sub(self.min_part_ms)
         {
             return Err(PolicyError::LookBack);
+        }
+        if self.look_back_margin_ms > 1_000 {
+            return Err(PolicyError::LookBackMargin);
         }
         Ok(())
     }

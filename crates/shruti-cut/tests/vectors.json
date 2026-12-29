@@ -7,6 +7,11 @@
     { "name": "a breath past the soft longest", "seed": 2, "stretches": [[true, 7000], [false, 700], [true, 1000]], "cuts": [[0, 118400, true, "breath"], [118400, 20800, true, "end"]] },
     { "name": "the hard longest mid-word", "seed": 3, "stretches": [[true, 9000]], "cuts": [[0, 125440, true, "hardMax"], [125440, 18560, true, "end"]] },
     { "name": "a short pause before the shortest part does not cut", "seed": 4, "stretches": [[true, 1000], [false, 1500], [true, 4000]], "cuts": [[0, 104000, true, "end"]] },
-    { "name": "only the room", "seed": 5, "stretches": [[false, 3000]], "cuts": [[0, 48000, false, "end"]] }
+    { "name": "only the room", "seed": 5, "stretches": [[false, 3000]], "cuts": [[0, 48000, false, "end"]] },
+    { "name": "the quietest frames at the hard longest are inside the margin", "seed": 6, "stretches": [[true, 7780], [false, 20], [true, 140], [false, 60], [true, 1000]], "cuts": [[0, 124800, true, "hardMax"], [124800, 19200, true, "end"]] },
+    { "name": "a quiet frame ending just at the margin is a candidate", "seed": 7, "stretches": [[true, 7920], [false, 20], [true, 1060]], "cuts": [[0, 127040, true, "hardMax"], [127040, 16960, true, "end"]] },
+    { "name": "a quiet frame ending just inside the margin is not", "seed": 8, "stretches": [[true, 7940], [false, 20], [true, 1040]], "cuts": [[0, 123840, true, "hardMax"], [123840, 20160, true, "end"]] },
+    { "name": "a margin as long as the look-back searches every frame", "seed": 6, "lookBackMarginMs": 300, "stretches": [[true, 7780], [false, 20], [true, 140], [false, 60], [true, 1000]], "cuts": [[0, 127680, true, "hardMax"], [127680, 16320, true, "end"]] },
+    { "name": "no margin searches every frame", "seed": 6, "lookBackMarginMs": 0, "stretches": [[true, 7780], [false, 20], [true, 140], [false, 60], [true, 1000]], "cuts": [[0, 127680, true, "hardMax"], [127680, 16320, true, "end"]] }
   ]
 }
