@@ -159,7 +159,9 @@ pub struct ListenerPlan {
     pub tls: Option<(PathBuf, PathBuf)>,
 }
 
-/// A checked config: everything the server needs, nothing started yet.
+/// A checked config: everything the server needs, nothing started yet. Made only by the
+/// config check, so a later release may add fields.
+#[non_exhaustive]
 pub struct Plan {
     /// The listeners.
     pub listeners: Vec<ListenerPlan>,

@@ -15,6 +15,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Upgrading
 
+- `shruti_serve::Plan` is now `#[non_exhaustive]` and gained the `admin` and `nadi` fields. It
+  was always made by the config check, never by hand; code that built or fully destructured it
+  must use the check instead.
 - Ship the hub before the browser package. A hub older than this release ends the session on
   the new `lostOnDevice` command (and refuses a cut carrying `rehomedFrom`). While older hubs are
   still in use, set `journal.reportLost: false` in the browser package: that is the bridge
