@@ -108,20 +108,33 @@ impl Kept {
     }
 }
 
+/// Whether a part's marks came from a cut (or a hearing): any of what a cut or the hub says.
+fn was_cut(mark: &PartMark) -> bool {
+    mark.label.is_some()
+        || mark.said_at_ms.is_some()
+        || mark.rehomed_from.is_some()
+        || mark.sound_sha256.is_some()
+}
+
 /// The marks of every dictation.
 #[derive(Debug, Default)]
 pub struct Marks(Mutex<Kept>);
 
 impl Marks {
-    /// Keeps what a cut said about its part; a digest the hub already has stays.
+    /// Keeps what a cut or a discard said about its part; a digest the hub already has stays.
+    /// A discard never replaces what a cut said: a part that was cut (and perhaps heard) keeps
+    /// its label, spoken time and origin, whatever a later discard of it claims.
     pub fn keep(&self, dictation: &str, mark: PartMark) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let key = (dictation.to_owned(), mark.part);
-        kept.put(key, |old| PartMark {
-            sound_sha256: mark
-                .sound_sha256
-                .or_else(|| old.and_then(|old| old.sound_sha256)),
-            ..mark
+        kept.put(key, |old| match old {
+            Some(old) if mark.why.is_some() && old.why.is_none() && was_cut(&old) => old,
+            _ => PartMark {
+                sound_sha256: mark
+                    .sound_sha256
+                    .or_else(|| old.and_then(|old| old.sound_sha256)),
+                ..mark
+            },
         });
     }
 
@@ -299,6 +312,49 @@ pub fn add_to_event(value: &mut Value, mark: &PartMark) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // covers: REQ-SERVE-056
+    #[test]
+    fn a_later_discard_never_replaces_what_a_cut_said() {
+        let marks = Marks::default();
+        let origin = RehomedFrom {
+            dictation: "first".to_owned(),
+            part: 3,
+        };
+        marks.keep(
+            "d",
+            PartMark {
+                part: 0,
+                label: Some("intro".to_owned()),
+                rehomed_from: Some(origin.clone()),
+                ..PartMark::default()
+            },
+        );
+        marks.keep(
+            "d",
+            PartMark {
+                part: 0,
+                length: Some(1_600),
+                why: Some(DiscardWhy::Silent),
+                ..PartMark::default()
+            },
+        );
+        let kept = marks.of("d", 0).unwrap();
+        assert_eq!(kept.rehomed_from, Some(origin));
+        assert_eq!(kept.label.as_deref(), Some("intro"));
+        assert_eq!(kept.why, None);
+        // A part only ever discarded keeps its discard's marks.
+        marks.keep(
+            "d",
+            PartMark {
+                part: 1,
+                length: Some(800),
+                why: Some(DiscardWhy::Short),
+                ..PartMark::default()
+            },
+        );
+        assert_eq!(marks.of("d", 1).unwrap().why, Some(DiscardWhy::Short));
+    }
 
     #[test]
     fn marks_come_off_a_cut_and_bad_ones_are_named() {
