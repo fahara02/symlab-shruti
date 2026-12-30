@@ -254,6 +254,72 @@ test("a speaker whose sound stops (a frozen page that keeps its lock) is treated
   assert.equal(stateOf("b", "v1").kind, "speaking");
 });
 
+// covers: REQ-SANCHAY-016
+test("a speaker tab frozen with its lock held (a crash through DevTools) is gone within the live watch, not the heartbeat", async () => {
+  const { call, stateOf, coordinator } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 1_000);
+  const d = coordinator.dictations.get("v1");
+  await coordinator.checkLive();
+  assert.equal(stateOf("b", "v1").kind, "speakerElsewhere", "frames just came");
+  // The tab's renderer froze 350 ms ago; its lock is still held (the tab is never removed).
+  d.capture.lastFrameAt -= 350;
+  await coordinator.checkSpeakers();
+  assert.equal(stateOf("b", "v1").kind, "speakerElsewhere", "the 3 s heartbeat alone would wait");
+  await coordinator.checkLive();
+  await until(() => stateOf("b", "v1")?.kind === "speakerGone");
+  assert.equal(stateOf("b", "v1").kind, "speakerGone");
+  assert.equal(d.capture, null, "its capture is stopped, the dictation paused");
+  port.onEvent?.({ type: "end", samples: 0 });
+  await tick();
+  assert.ok(port.closed);
+  await call("b", { t: "speak", dictationId: "v1", port: {} });
+  assert.equal(stateOf("b", "v1").kind, "speaking");
+});
+
+// covers: REQ-SANCHAY-016
+test("the live watch judges only a flowing capture: not before its first frame, not after micLost or a stopped context, never a pause", async () => {
+  const { call, stateOf, coordinator } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  const d = coordinator.dictations.get("v1");
+  const silentFor = async (ms) => {
+    d.capture.lastFrameAt = Date.now() - ms;
+    await coordinator.checkLive();
+    await tick();
+    return stateOf("b", "v1").kind;
+  };
+  // The microphone is still opening: no frame yet.
+  assert.equal(await silentFor(1_000), "speakerElsewhere", "no frame yet");
+  speakFor(port, 400);
+  port.onEvent({ type: "micLost", atSample: 6_400, segment: 1, why: "suspended" });
+  assert.equal(await silentFor(1_000), "speakerElsewhere", "the microphone is lost, the tab is there");
+  speakFor(port, 400);
+  port.onEvent({ type: "context", state: "interrupted" });
+  assert.equal(await silentFor(1_000), "speakerElsewhere", "the audio context stopped");
+  speakFor(port, 400);
+  port.onEvent({ type: "track", state: "muted" });
+  assert.equal(await silentFor(1_000), "speakerElsewhere", "a muted track");
+  speakFor(port, 400);
+  // This worker stalled (its look came late): the frames that waited get the heartbeat's span.
+  coordinator.lastLiveCheck = Date.now() - 1_000;
+  assert.equal(await silentFor(1_000), "speakerElsewhere", "a late look judges nothing");
+  assert.equal(await silentFor(1_000), "speakerElsewhere", "still within the grace");
+  d.capture.graceUntil = 0;
+  speakFor(port, 400);
+  assert.equal(await silentFor(100), "speakerElsewhere", "frames keep coming");
+  // A pause: no capture is left to judge.
+  await call("a", { t: "pause", dictationId: "v1" });
+  assert.equal(d.capture, null);
+  await coordinator.checkLive();
+  assert.equal(stateOf("b", "v1").kind, "paused");
+});
+
 test("a dictation gone while offline loses nothing: its kept parts go to the host's new one, from part 0", async () => {
   const { call, hub, coordinator, tabs, dropped } = await setup();
   await call("a", { t: "attach", dictationId: "v1", role: "speaker" });

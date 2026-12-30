@@ -113,7 +113,7 @@ A check that cannot be made is reported as `skipped(<reason>)`, never as ok.
 |---|---|---|
 | S3 back/forward cache | `pagehide` and `pageshow` (`persisted`) dispatched to the page; the capture gives no frames in between | a real freeze of the page's timers; whether the browser keeps a page with a live microphone in the cache at all |
 | S8 renderer crash | the tab's scope killed: its Web Locks let go at once, its timers, port and capture stop, no goodbye | the browser's own timing of releasing a crashed renderer's locks |
-| S8 renderer hang | the tab's scope frozen: nothing of the page runs, its locks stay held | a real hung renderer (its audio thread may go on) |
+| S8 renderer frozen, locks held | the tab's scope frozen: nothing of the page runs, its capture gives no frames, its locks stay held (a hang, or a crash through DevTools that is slow to let them go); the viewer must see `speakerGone` within 0.5 s | a real hung renderer (its audio thread may go on, and then its tab is not gone); a real `Page.crash` |
 | MR browser or OS restart | every scope killed, Web Locks gone, IndexedDB kept | a real restart, IndexedDB durability |
 | MS laptop sleep | the capture gives no frames and the network stalls; the page's timers go on | a real sleep freezes the timers too |
 | Microphones | Ison's capture contract on a `MessagePort`; S17 to S19 add Ison 1.4's marks (a device change, a microphone lost, a gap) at a chosen sample | real devices, unplugging, switching, and when a real Ison places its marks |

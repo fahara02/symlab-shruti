@@ -11,7 +11,9 @@ Not certified, not a medical device, no claim of compliance with any standard.
   when another dictation has the microphone). `takeOver` ("use it here") moves the speaker and the microphone
   cleanly. The old tab is told `replaced`; a dictation that loses the microphone pauses at its exact sample.
 - **A tab that closes or crashes** loses its Web Lock. The dictation pauses at the last sample it got, and every other
-  tab sees `speakerGone` and may take over.
+  tab sees `speakerGone` and may take over. A speaking tab whose capture stops sending frames for 250 ms, without a
+  `micLost` or a stopped audio context, counts as gone too, even while it still holds its lock (a frozen renderer, or a
+  crash through DevTools that is slow to let it go).
 - **The page never touches live sound.** The speaking tab hands [Ison](https://github.com/fahara02/symlab-ison)'s
   `sink` port to the worker, which cuts, keeps and sends the sound.
 - **Sound is kept on the device** until the hub has finished each part, in Sanchay, the device journal (below). It is

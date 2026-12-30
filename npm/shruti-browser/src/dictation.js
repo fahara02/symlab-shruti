@@ -702,6 +702,9 @@ export class Dictation {
     const lookBack = Math.floor(((this.env.cutting?.lookBackMs ?? 0) * 16_000) / 1000);
     const capture = {
       tabId, captureId, cutter, part: this.nextPart, release, close: () => {}, lastFrameAt: this.env.now(),
+      // Frames flow (the first came, no micLost or stopped audio context since): the live watch
+      // judges only a flowing capture; `graceUntil`: none before then (the worker stalled).
+      flowing: false, graceUntil: 0,
       live: !this.feeding, label: null, saidAtMs: null, queue: [], partStart: this.nextStart, lookBack, releaseWriter,
       // Ison's marks (1.4 on): samples taken, whether frames carry segments, the break the next
       // part says, the microphone lost since the last frame, processing the browser forced on.
@@ -732,8 +735,12 @@ export class Dictation {
   fromCaptureNow(event) {
     if (!this.capture) return;
     const capture = this.capture;
+    // The microphone went away (muted, ended, lost) or the audio context stopped: frames may stop
+    // until it is back, and the tab is not gone; the next frame says they flow again.
+    if (stopsFrames(event)) capture.flowing = false;
     if (event.type === "frame") {
       capture.lastFrameAt = this.env.now();
+      capture.flowing = true;
       this.nadi?.frame();
       // Ison 1.4 numbers each frame's segment: its marks may come, and it ends the capture itself.
       if (Number.isSafeInteger(event.segment)) capture.marked = true;
@@ -945,6 +952,25 @@ export class Dictation {
     return Promise.resolve();
   }
 
+  /**
+   * The live watch (see Coordinator.checkLive): a flowing live capture with no frame for
+   * `silentMs` means its tab is gone though it kept its lock (frozen, or crashed through
+   * DevTools); it goes as at the heartbeat. A capture not flowing (no frame yet, the microphone
+   * lost, the audio context stopped), a fed recording, a pause (no capture) or a grace after this
+   * worker stalled is never judged here; the heartbeat still is.
+   */
+  checkLive(now, silentMs) {
+    const capture = this.capture;
+    if (!capture || !capture.live || !capture.flowing || now < capture.graceUntil) return Promise.resolve();
+    if (now - capture.lastFrameAt <= silentMs) return Promise.resolve();
+    return this.tabGone(capture.tabId, true);
+  }
+
+  /** This worker stalled: the capture is not judged by the live watch until `until`. */
+  liveGrace(until) {
+    if (this.capture) this.capture.graceUntil = Math.max(this.capture.graceUntil, until);
+  }
+
   /** Another worker took the speaker or the microphone: this capture stops, its tab replaced. */
   lostLock() {
     if (!this.capture) return;
@@ -1029,6 +1055,13 @@ export class Dictation {
     for (const tabId of this.tabs.keys()) this.env.post(tabId, { t: "state", dictationId: this.id, state: this.stateFor(tabId) });
     this.env.onChange?.();
   }
+}
+
+/** Whether a capture event says frames may stop for a while with the tab still there. */
+function stopsFrames(event) {
+  if (event.type === "micLost") return true;
+  if (event.type === "context") return event.state !== "running";
+  return event.type === "track" && event.state !== "unmuted";
 }
 
 export function coded(code, message) {
