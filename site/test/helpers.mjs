@@ -28,6 +28,7 @@ const TYPES = {
   ".woff2": "font/woff2",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".mp3": "audio/mpeg",
 };
 
 /** Serves _site/ on a free port. */
@@ -83,12 +84,20 @@ async function fromCopy(route) {
  * A page of the lab in a fresh headless Chromium, with every request, console message and page error recorded.
  * @returns {Promise<{page, requests, problems, close}>}
  */
-export async function openLab(origin, path = "/", { fakeMicrophone = false } = {}) {
-  const args = ["--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"];
-  // Chromium's own fake microphone: a beep every second, so the microphone path runs without a person.
+export async function openLab(
+  origin,
+  path = "/",
+  { fakeMicrophone = false, audioFile, denyMicrophone = false, viewport = { width: 1280, height: 1000 }, autoplay = true } = {},
+) {
+  const args = [];
+  if (autoplay) args.push("--autoplay-policy=no-user-gesture-required");
+  // The browser's question about the microphone: answered yes, or refused, without a person.
+  args.push(denyMicrophone ? "--deny-permission-prompts" : "--use-fake-ui-for-media-stream");
+  // Chromium's own fake microphone: a beep every second, or the sound of a WAV file, played in a loop.
   if (fakeMicrophone) args.push("--use-fake-device-for-media-stream");
+  if (audioFile) args.push(`--use-file-for-fake-audio-capture=${audioFile}`);
   const browser = await chromium.launch({ args });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   if (fakeMicrophone) await context.grantPermissions(["microphone"]);
   const page = await context.newPage();
   const requests = [];
@@ -109,4 +118,24 @@ export async function openLab(origin, path = "/", { fakeMicrophone = false } = {
   await context.route("https://huggingface.co/**", fromCopy);
   await page.goto(`${origin}${path}`);
   return { page, requests, problems, close: () => browser.close() };
+}
+
+/** A 16 kHz mono 16-bit WAV file of these samples, for Chromium's fake microphone. */
+export function wavBytes(samples, rate = 16_000) {
+  const data = Buffer.alloc(samples.length * 2);
+  samples.forEach((value, index) => data.writeInt16LE(Math.max(-32768, Math.min(32767, value)), index * 2));
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
 }

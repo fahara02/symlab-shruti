@@ -60,12 +60,18 @@ export async function fetchPinned(file, onProgress) {
     }
     await cache?.delete(file.url);
   }
-  const response = await fetch(file.url, { credentials: "omit", referrerPolicy: "no-referrer" });
-  if (!response.ok) throw new Error(`${file.url} answered ${response.status}`);
+  const name = file.url.split("/").at(-1);
+  let response;
+  try {
+    response = await fetch(file.url, { credentials: "omit", referrerPolicy: "no-referrer" });
+  } catch {
+    throw new Error(`The file ${name} could not be downloaded: the connection failed or was blocked.`);
+  }
+  if (!response.ok) throw new Error(`The file ${name} could not be downloaded: its server answered ${response.status}.`);
   const bytes = await readWithProgress(response, file, onProgress);
   const found = await sha256Hex(bytes);
   if (found !== file.sha256) {
-    throw new Error(`${file.url.split("/").at(-1)} is not the pinned file: SHA-256 ${found.slice(0, 12)}…`);
+    throw new Error(`The file ${name} is not the pinned one (SHA-256 ${found.slice(0, 12)}…), so it was not used.`);
   }
   await cache?.put(file.url, new Response(bytes)).catch(() => undefined);
   return bytes;

@@ -1,14 +1,14 @@
 /**
- * The whole lab in headless Chromium: prepared audio through Ison, the local model, the engine and the placer, into
- * the form; typed hearings that differ and become a question; and a record of every network request, to prove that
- * none of them carries sound.
+ * The whole lab in headless Chromium: a synthesized voice through the fake microphone, Ison, the local model, the
+ * engine and the placer, onto the card; the synthesized samples; typing; a refused microphone; a second hearing; and
+ * a record of every network request, to prove that none of them carries sound.
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openLab, serveSite, shotsDir } from "./helpers.mjs";
-import { clips, models, runtime } from "../src/hearing/sources.js";
+import { openLab, serveSite, shotsDir, wavBytes } from "./helpers.mjs";
+import { models, runtime } from "../src/hearing/sources.js";
 
 let server;
 before(async () => {
@@ -23,11 +23,10 @@ const shot = (page, name) => page.screenshot({ path: join(shotsDir, `${name}.png
 const pinned = new Set([
   ...Object.values(runtime).map((file) => file.url),
   ...Object.values(models).flatMap((model) => Object.values(model.files).map((file) => file.url)),
-  ...clips.map((clip) => clip.url),
 ]);
 
 /** Paths of the page's own files. */
-const OWN = /^\/(|index\.html|main\.js|styles\.css|hearing-worker\.js|sources\.js|favicon\.ico|(fonts|assets|pkg|ison|docs)\/[\w./-]+)$/;
+const OWN = /^\/(|index\.html|main\.js|styles\.css|hearing-worker\.js|sources\.js|favicon\.ico|(fonts|assets|pkg|ison|docs|samples)\/[\w./-]+)$/;
 
 /** Every request is a GET of the page's own files or of a pinned file, with no body and no query. */
 function assertNoSoundLeaves(requests, origin) {
@@ -44,143 +43,82 @@ function assertNoSoundLeaves(requests, origin) {
   }
 }
 
-async function choose(page, name, value) {
-  await page.locator(`input[name="${name}"][value="${value}"]`).check({ force: true });
-}
-
-/** On a failure, says what the page showed: its problems, its status line and the engine's roll. */
+/** On a failure, says what the page showed: its problems, its status line, the card and the engine's roll. */
 async function diagnose(lab, name, error) {
-  const status = await lab.page.locator("#status").innerText().catch(() => "?");
-  const log = await lab.page.locator("#log").innerText().catch(() => "?");
-  const slips = await lab.page.locator("#slips").innerText().catch(() => "?");
-  console.log(`--- ${name} failed: ${error.message}\nproblems: ${JSON.stringify(lab.problems)}\nstatus: ${status}`);
-  console.log(`slips:\n${slips}\nlog:\n${log.split("\n").slice(-80).join("\n")}`);
+  const read = (selector) => lab.page.locator(selector).innerText().catch(() => "?");
+  console.log(`--- ${name} failed: ${error.message}\nproblems: ${JSON.stringify(lab.problems)}`);
+  console.log(`status: ${await read("#status")}\ncard: ${await read("#card")}\nslips:\n${await read("#slips")}`);
+  console.log(`log:\n${(await read("#log")).split("\n").slice(-60).join("\n")}`);
   await shot(lab.page, `failed-${name}`).catch(() => undefined);
   throw error;
 }
 
-const slipsIn = (page, field) => page.locator(`.field[data-field="${field}"] .slip`);
+const line = (page, field) => page.locator(`#${field}-body .words`);
+const lineText = async (page, field) => (await line(page, field).allInnerTexts()).join(" ").toLowerCase();
+const waitForLine = (page, field, pattern, timeout = 120_000) =>
+  page.waitForFunction(
+    ([id, source]) => new RegExp(source, "i").test([...document.querySelectorAll(`#${id}-body .words`)].map((node) => node.textContent).join(" ")),
+    [field, pattern.source],
+    { timeout },
+  );
 
-test("a prepared clip, through Ison and the local model, reaches the form", { timeout: 420_000 }, async () => {
-  const lab = await openLab(server.origin);
-  const { page } = lab;
+/** The sample as 16 kHz samples, decoded by the browser, with quiet before and after it. */
+async function voiceFile(name, { leadSeconds, tailSeconds }) {
+  const lab = await openLab(server.origin, "/blank");
   try {
-    await choose(page, "layout", "meeting");
-    await choose(page, "source", "clips");
-    await page.selectOption("#clip", "thoughts");
-    await page.locator("#audible").uncheck();
-    // The cursor in "notes": words with no heading go there, to be confirmed.
-    await page.locator('.field[data-field="notes"]').click();
-    await page.locator("#go").click();
-    await page.locator('.model[data-model="zipformer"][data-state="ready"]').waitFor({ timeout: 300_000 });
-    await page.locator("#slips li").first().waitFor({ timeout: 120_000 });
-    await slipsIn(page, "notes").first().waitFor({ timeout: 60_000 });
-    const heard = (await page.locator("#slips").innerText()).toLowerCase();
-    assert.match(heard, /thoughts/);
-    assert.match(heard, /apprehension/);
-    const placed = (await slipsIn(page, "notes").allInnerTexts()).join(" ").toLowerCase();
-    assert.match(placed, /hope/);
-    assert.equal(await page.locator('.field[data-field="notes"] .slip[data-certainty="toConfirm"]').count() > 0, true);
-    await page.locator("#stop").click();
-    await page.locator("#log li", { hasText: "finished" }).waitFor({ timeout: 60_000 });
-    await shot(page, "clip-meeting");
-    assert.deepEqual(lab.problems, []);
-    assertNoSoundLeaves(lab.requests, server.origin);
-  } catch (error) {
-    await diagnose(lab, "clip", error);
+    const samples = await lab.page.evaluate(async (url) => {
+      const bytes = await (await fetch(url)).arrayBuffer();
+      const audio = await new OfflineAudioContext(1, 16_000 * 30, 16_000).decodeAudioData(bytes);
+      return Array.from(audio.getChannelData(0), (value) => Math.round(value * 32767));
+    }, `/samples/${name}.mp3`);
+    const quiet = (seconds) => new Array(Math.round(seconds * 16_000)).fill(0);
+    const file = join(shotsDir, `voice-${name}.wav`);
+    writeFileSync(file, wavBytes([...quiet(leadSeconds), ...samples, ...quiet(tailSeconds)]));
+    return file;
   } finally {
     await lab.close();
   }
-});
+}
 
-test("typed hearings that differ in a side become a question; the answer settles it", { timeout: 120_000 }, async () => {
-  const lab = await openLab(server.origin);
-  const { page } = lab;
-  try {
-    await choose(page, "layout", "inspection");
-    await choose(page, "source", "typed");
-    const hear = async (first, second) => {
-      await page.fill("#typed-first", first);
-      await page.fill("#typed-second", second);
-      await page.locator("#typed-say").click();
-    };
-    await hear("location north stair", "location north stair");
-    await slipsIn(page, "location").first().waitFor();
-    await hear("side left", "side right");
-    const question = page.locator(".question").first();
-    await question.waitFor();
-    assert.match(await question.innerText(), /left/);
-    assert.match(await question.innerText(), /right/);
-    await hear("defects no crack seen", "defects no crack seen");
-    await slipsIn(page, "defects").first().waitFor();
-    await shot(page, "typed-question");
-    await question.getByRole("button", { name: "right", exact: true }).click();
-    await page.locator(".question").waitFor({ state: "detached" });
-    await page.waitForFunction(() =>
-      document.querySelector('.field[data-field="side"] .slip')?.textContent.includes("right"),
-    );
-    assert.match(await slipsIn(page, "defects").first().innerText(), /no crack seen/);
-    // The headings are instructions: shown as such and counted, never written in a field, none dropped.
-    assert.match(await page.locator("#unplaced .instructions").innerText(), /location/);
-    // A phrase models invent over silence is refused from both hearings; the part is reported, not lost.
-    await page.fill("#typed-first", "thank you");
-    await page.fill("#typed-second", "thank you");
-    await page.locator("#typed-say").click();
-    await page.locator("#slips li.refusal", { hasText: "invent over silence" }).first().waitFor();
-    await page.locator("#slips li", { hasText: "not heard: allFailed" }).waitFor();
-    await page.locator("#stop").click();
-    await page.locator("#log li", { hasText: "finished" }).waitFor();
-    await shot(page, "typed-answered");
-    assert.deepEqual(lab.problems, []);
-    assertNoSoundLeaves(lab.requests, server.origin);
-  } catch (error) {
-    await diagnose(lab, "typed", error);
-  } finally {
-    await lab.close();
-  }
-});
-
-test("the order form takes rows; numbers and units are written by the engine's rules", { timeout: 120_000 }, async () => {
-  const lab = await openLab(server.origin);
-  const { page } = lab;
-  try {
-    await choose(page, "layout", "order");
-    await choose(page, "source", "typed");
-    for (const said of ["item fire door quantity four size twenty five millimetres side left", "item hinge quantity twelve"]) {
-      await page.fill("#typed-first", said);
-      await page.fill("#typed-second", said);
-      await page.locator("#typed-say").click();
-      await page.waitForTimeout(700);
+test("the first screen is the card and one button", { timeout: 60_000 }, async () => {
+  for (const [name, viewport] of [["first-screen", { width: 1280, height: 900 }], ["first-screen-phone", { width: 390, height: 844 }]]) {
+    const lab = await openLab(server.origin, "/", { viewport });
+    try {
+      const { page } = lab;
+      await page.locator("#card").waitFor();
+      const visibleButtons = await page.locator("main button:visible").count();
+      assert.equal(visibleButtons, 1, "one button on the first screen");
+      assert.equal(await page.locator("main input[type=radio]:visible").count(), 0, "no pickers on the first screen");
+      assert.match(await page.locator("#name-body").innerText(), /say your name/i);
+      assert.match(await page.locator(".private").innerText(), /stays in this browser/);
+      await page.waitForTimeout(900);
+      await shot(page, name);
+      assert.deepEqual(lab.problems, []);
+    } finally {
+      await lab.close();
     }
-    await page.waitForFunction(() => document.querySelector('.field[data-field="item"][data-row="2"] .slip'));
-    const cell = (field, row) => page.locator(`.field[data-field="${field}"][data-row="${row}"] .slip`).first();
-    assert.match(await cell("item", 1).innerText(), /fire door/);
-    assert.match(await cell("quantity", 1).innerText(), /^4\b/);
-    assert.match(await cell("size", 1).innerText(), /^25 mm\b/);
-    assert.match(await cell("size", 1).innerText(), /heard: twenty five, millimetres/);
-    assert.match(await cell("hinge-side", 1).innerText(), /left/);
-    assert.match(await cell("item", 2).innerText(), /hinge/);
-    assert.match(await cell("quantity", 2).innerText(), /^12\b/);
-    await shot(page, "typed-order");
-    assert.deepEqual(lab.problems, []);
-  } catch (error) {
-    await diagnose(lab, "order", error);
-  } finally {
-    await lab.close();
   }
 });
 
-test("a microphone's sound is captured and heard, and no request carries it", { timeout: 300_000 }, async () => {
-  const lab = await openLab(server.origin, "/", { fakeMicrophone: true });
+test("a synthesized voice on the microphone writes the name and the wish on the card", { timeout: 420_000 }, async () => {
+  // Chromium plays the file as the microphone, in a loop: quiet first, so the model is ready before the voice.
+  const audioFile = await voiceFile("maya", { leadSeconds: 12, tailSeconds: 10 });
+  const lab = await openLab(server.origin, "/", { fakeMicrophone: true, audioFile, autoplay: false });
   const { page } = lab;
   try {
-    await choose(page, "source", "microphone");
     await page.locator("#go").click();
     await page.locator('body[data-state="listening"]').waitFor({ timeout: 300_000 });
-    await page.waitForTimeout(6_000);
-    await page.locator("#stop").click();
-    await page.locator("#log li", { hasText: "finished" }).waitFor({ timeout: 90_000 });
-    await shot(page, "microphone");
+    await waitForLine(page, "name", /maya/);
+    await waitForLine(page, "wish", /love/);
+    await page.locator("#go").click();
+    await page.locator('body[data-state="done"]').waitFor({ timeout: 60_000 });
+    assert.match(await lineText(page, "name"), /^maya$/);
+    assert.match(await lineText(page, "wish"), /calm year/);
+    assert.doesNotMatch(await lineText(page, "wish"), /maya/);
+    assert.match(await page.locator("#heard-as").innerText(), /my name is/i);
+    assert.equal(await page.locator("#loose").isHidden(), true, "every word is on a line or among the directions");
+    await page.waitForTimeout(1_600);
+    await shot(page, "microphone-card");
     assert.deepEqual(lab.problems, []);
     assertNoSoundLeaves(lab.requests, server.origin);
     assert.ok(lab.requests.some((request) => request.url === models.zipformer.files["encoder.onnx"].url));
@@ -191,21 +129,70 @@ test("a microphone's sound is captured and heard, and no request carries it", { 
   }
 });
 
+test("a refused microphone says so plainly and offers typing and the samples", { timeout: 120_000 }, async () => {
+  const lab = await openLab(server.origin, "/", { denyMicrophone: true, autoplay: false });
+  const { page } = lab;
+  try {
+    await page.locator("#go").click();
+    await page.locator("#fallback:not([hidden])").waitFor({ timeout: 30_000 });
+    assert.match(await page.locator("#trouble-title").innerText(), /microphone/i);
+    assert.match(await page.locator("#trouble-text").innerText(), /type|sample/i);
+    assert.equal(await page.locator('body[data-state="idle"]').count(), 1);
+    await shot(page, "microphone-refused");
+    // Typing, in the same card, through the same engine.
+    await page.locator("#type-it").click();
+    await page.fill("#type-name", "Noor");
+    await page.fill("#type-wish", "a year of small kind surprises");
+    await page.locator("#go").click();
+    await page.locator('body[data-state="done"]').waitFor({ timeout: 30_000 });
+    assert.equal(await lineText(page, "name"), "noor");
+    assert.equal(await lineText(page, "wish"), "a year of small kind surprises");
+    await page.waitForTimeout(1_600);
+    await shot(page, "typed-card");
+    assert.deepEqual(lab.problems, []);
+    assertNoSoundLeaves(lab.requests, server.origin);
+  } catch (error) {
+    await diagnose(lab, "refused", error);
+  } finally {
+    await lab.close();
+  }
+});
+
+test("the synthesized sample of Leo: a greeting, then a wish that starts with “I wish”", { timeout: 420_000 }, async () => {
+  const lab = await openLab(server.origin, "/", { autoplay: false });
+  const { page } = lab;
+  try {
+    await page.locator("#more > summary").click();
+    await page.locator('.drawer .sample[data-sample="leo"]').click();
+    await page.locator('body[data-state="done"]').waitFor({ timeout: 300_000 });
+    assert.match(await lineText(page, "name"), /leo/);
+    assert.match(await lineText(page, "wish"), /walks/);
+    assert.match(await lineText(page, "wish"), /^i wish/);
+    assert.match(await page.locator("#heard-as").innerText(), /i'm/i);
+    assert.match(await page.locator("#slips").innerText(), /leo/i);
+    await shot(page, "sample-leo");
+    assert.deepEqual(lab.problems, []);
+    assertNoSoundLeaves(lab.requests, server.origin);
+  } catch (error) {
+    await diagnose(lab, "sample", error);
+  } finally {
+    await lab.close();
+  }
+});
+
 test("a second hearing by Moonshine: each part is heard twice and compared", { timeout: 600_000 }, async () => {
   const lab = await openLab(server.origin);
   const { page } = lab;
   try {
-    await choose(page, "layout", "inspection");
-    await choose(page, "source", "clips");
-    await choose(page, "second", "moonshine");
-    await page.selectOption("#clip", "portrait");
-    await page.locator("#audible").uncheck();
-    await page.locator("#go").click();
+    await page.locator("#more > summary").click();
+    await page.locator('input[name="second"][value="moonshine"]').check({ force: true });
+    await page.locator('.drawer .sample[data-sample="maya"]').click();
     await page.locator('.model[data-model="moonshine"][data-state="ready"]').waitFor({ timeout: 480_000 });
     await page.locator("#log li", { hasText: "(second hearing)" }).first().waitFor({ timeout: 90_000 });
-    await page.locator("#slips li:not(.other)").first().waitFor({ timeout: 90_000 });
-    await page.locator("#stop").click();
-    await page.locator("#log li", { hasText: "finished" }).waitFor({ timeout: 120_000 });
+    await page.locator('body[data-state="done"]').waitFor({ timeout: 120_000 });
+    // A question, if the two hearings differ in a word that matters, is shown under the card.
+    const questions = await page.locator("#questions .question").count();
+    if (questions === 0) assert.match(await lineText(page, "name"), /maya/);
     const log = await page.locator("#log").innerText();
     assert.doesNotMatch(log, /unchecked/, "every phrase was heard twice");
     await shot(page, "moonshine-second");
@@ -213,31 +200,6 @@ test("a second hearing by Moonshine: each part is heard twice and compared", { t
     assertNoSoundLeaves(lab.requests, server.origin);
   } catch (error) {
     await diagnose(lab, "moonshine", error);
-  } finally {
-    await lab.close();
-  }
-});
-
-test("a spoken correction fixes the side, and the form says when it is ready to sign", { timeout: 120_000 }, async () => {
-  const lab = await openLab(server.origin);
-  const { page } = lab;
-  try {
-    await choose(page, "layout", "inspection");
-    await choose(page, "source", "typed");
-    const hear = async (text) => {
-      await page.fill("#typed-first", text);
-      await page.fill("#typed-second", text);
-      await page.locator("#typed-say").click();
-    };
-    await hear("side left");
-    await page.waitForFunction(() => document.querySelector('.field[data-field="side"] .slip')?.textContent.includes("left"));
-    await hear("no right");
-    await page.waitForFunction(() => document.querySelector('.field[data-field="side"] .slip')?.textContent.includes("right"));
-    assert.doesNotMatch(await page.locator('.field[data-field="side"]').innerText(), /\bleft\b/);
-    await page.locator("#history-box summary").click();
-    await page.locator("#history li", { hasText: "You corrected “left” to “right”" }).waitFor();
-    await page.locator("#sign-state[data-ready]").waitFor();
-    await shot(page, "spoken-correction");
   } finally {
     await lab.close();
   }

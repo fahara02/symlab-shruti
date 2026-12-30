@@ -11,6 +11,15 @@ export const RECOGNISERS = {
   moonshine: { model: "moonshine", decoding: "greedy_search", title: "Moonshine tiny" },
 };
 
+/** A failure to load a model, marked so that the page can say so plainly. */
+const modelError = (message) => Object.assign(new Error(message), { stage: "model" });
+
+/** Every byte a model needs, its runtime included: what the progress bar fills to. */
+export function bytesFor(modelName) {
+  const files = [...Object.values(runtime), ...Object.values(models[modelName].files)];
+  return files.reduce((sum, file) => sum + (file.size ?? 0), 0);
+}
+
 export class Hearing {
   /** @param {(model: string, file: string, loaded: number, total: number) => void} onProgress */
   constructor(workerUrl, onProgress) {
@@ -30,7 +39,7 @@ export class Hearing {
     const names = Object.entries(RECOGNISERS).filter(([, spec]) => spec.model === modelName);
     const ready = new Promise((resolve, reject) => {
       worker.addEventListener("message", ({ data }) => this.#onMessage(modelName, data, resolve, reject));
-      worker.addEventListener("error", (event) => reject(new Error(event.message || "the hearing worker failed")));
+      worker.addEventListener("error", (event) => reject(modelError(event.message || "The hearing worker failed to start.")));
     });
     worker.postMessage({
       type: "load",
@@ -54,7 +63,7 @@ export class Hearing {
       const entry = this.workers.get(data.modelName);
       if (entry) entry.loaded = true;
       resolve();
-    } else if (data.type === "failed" && data.job === undefined) reject(new Error(data.message));
+    } else if (data.type === "failed" && data.job === undefined) reject(modelError(data.message));
     else if (data.type === "heard" || data.type === "failed") {
       const job = this.jobs.get(data.job);
       this.jobs.delete(data.job);

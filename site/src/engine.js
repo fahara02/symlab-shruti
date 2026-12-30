@@ -1,5 +1,5 @@
 /**
- * The host of one dictation on this page: it gives the engine sound and commands, does the engine's wishes (hear a
+ * The host of one card on this page: it gives the engine sound and commands, does the engine's wishes (hear a
  * part, read live words, place the words) and answers them, and sends a tick when the engine asks for one. The
  * engine itself is @fhr-den/symlab-shruti, Shruti's core as WebAssembly; everything it decides comes back as a step.
  */
@@ -40,14 +40,14 @@ function answerOf(wish, heard) {
 export class Host {
   /**
    * @param {object} settings from `settingsFor`
-   * @param {object} layout the layout, for the placer
+   * @param {Map<number, string>} assigned the field each part starts in, chosen by the page as the part opens
    * @param {{hear(name, wish, pcm): Promise<string | {text: string, times?: object[]}>, live(wish, pcm): Promise<string>}} ears
    *   a hearing may give word times, `[{ startMs, endMs }]` one per word, from the start of the part
    * @param {(step: object, cause: string) => void} onStep every step, with what caused it
    */
-  constructor(settings, layout, ears, onStep) {
+  constructor(settings, assigned, ears, onStep) {
     this.settings = settings;
-    this.layout = layout;
+    this.assigned = assigned;
     this.ears = ears;
     this.onStep = onStep;
     this.origin = performance.now();
@@ -149,8 +149,8 @@ export class Host {
   #place(wish) {
     if (this.finished || this.forgotten.has(wishKey(wish.id))) return;
     const board = this.dictation.board();
-    const proposal = propose(placerBoard(board), board.focus, this.layout);
-    this.#answer(wish, { kind: "placed", items: proposal.items, forms: proposal.forms });
+    const proposal = propose(placerBoard(board), this.assigned);
+    this.#answer(wish, { kind: "placed", items: proposal.items });
   }
 
   free() {

@@ -88,16 +88,17 @@ into the runtime's memory file system instead.
 | Moonshine `cached_decode.int8.onnx` | 45,264,830 | `2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6` |
 | Moonshine `tokens.txt` | 436,688 | `1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea` |
 
-### Prepared clips
+### Sample clips
 
-The page without a microphone plays these recordings through the capture path a microphone takes, and the browser
-tests use them. They are test recordings that sherpa-onnx ships with its models, LibriSpeech readings (CC BY 4.0).
-Only the recording is fetched from the Parakeet repository, not its model.
+The page without a microphone offers two sample clips, and the browser tests play them through the capture path a
+microphone takes. They are **synthesized voices, not recordings**: made offline with
+[Piper](https://github.com/OHF-Voice/piper1-gpl) by `site/tools/make-samples.sh` and committed to this repository as
+small MP3 files (16 kHz mono). No person recorded them. The page fetches nothing for them but its own files.
 
-| Clip | Repository, revision, path | Size | SHA-256 | Licence |
+| Clip | Says | Piper voice | Voice's training corpus | Size |
 |---|---|---|---|---|
-| “well, I don't wish to see it any more …” | `https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, `c71fb9dd741f3f98f5149db796c59affd29341f3`, `test_wavs/0.wav` | 237,964 | `5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150` | CC BY 4.0 |
-| “yet these thoughts affected …” (LibriSpeech 1221-135766-0002, 8 kHz) | the Zipformer repository above, `test_wavs/8k.wav` | 77,244 | `f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e` | CC BY 4.0 |
+| `site/src/samples/maya.mp3` | “My name is Maya. My wish is a calm year, with more time for the people I love.” | `en_US-ljspeech-medium` | LJ Speech (public domain) | 32,805 |
+| `site/src/samples/leo.mp3` | “Hi, I'm Leo. I wish for long walks, good books, and fewer late nights.” | `en_US-libritts_r-medium`, speaker 14 | LibriTTS-R (CC BY 4.0) | 25,965 |
 
 ## The sherpa-onnx library linked at build time
 

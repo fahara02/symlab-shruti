@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { Dictation } from "../../npm/shruti/index.js";
 import { wordTimes } from "../src/hearing/word-times.js";
 import { Tape } from "../src/sound/tape.js";
-import { layouts } from "../src/layouts.js";
 import { settingsFor } from "../src/settings.js";
 
 test("word times come from the tokens that start words, one per word", () => {
@@ -46,8 +45,7 @@ test("the tape gives back sound by its place on the clock, and only what it stil
 });
 
 test("the engine puts a hearing's word times on its clock, so a slip can find its sound", () => {
-  const layout = layouts[0];
-  const settings = settingsFor({ layout, recognisers: ["first"], secondHearing: false, liveWords: false });
+  const settings = settingsFor({ recognisers: ["first"], secondHearing: false, liveWords: false });
   const { dictation } = Dictation.start(settings, 0);
   try {
     const partStart = 32_000;
@@ -71,13 +69,13 @@ test("the engine puts a hearing's word times on its clock, so a slip can find it
   }
 });
 
-test("the lab's English settings take spoken corrections, field words and spoken names", async () => {
+test("the lab's English settings are valid, and keep only \"scratch that\" as a command", async () => {
   const { checkSettings } = await import("../../npm/shruti/index.js");
-  for (const layout of layouts) {
-    const settings = settingsFor({ layout, recognisers: ["first"], secondHearing: false, liveWords: false });
-    assert.deepEqual(checkSettings(settings), [], layout.id);
-    assert.ok(settings.languages[0].patterns.some((pattern) => pattern.command === "correctLast"));
-  }
+  const settings = settingsFor({ recognisers: ["first"], secondHearing: false, liveWords: false });
+  assert.deepEqual(checkSettings(settings), []);
+  // A wish may well start with "no" ("no more late nights"): no spoken correction may take it.
+  assert.equal(settings.languages[0].patterns, undefined);
+  assert.deepEqual(settings.languages[0].commands.map((command) => command.phrase), ["scratch that"]);
 });
 
 test("readiness lines and the history read in plain words", async () => {

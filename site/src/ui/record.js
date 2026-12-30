@@ -2,7 +2,7 @@
  * The rest of the desk: the tape of live words, the slips of committed phrases, the questions, and the engine's
  * roll of events, wishes and failures.
  */
-import { el } from "./form.js";
+import { el } from "./card.js";
 
 const byId = (id) => document.getElementById(id);
 
@@ -16,7 +16,7 @@ function drawTape() {
   if (tape.cut) parts.push(el("span", { class: "tape-cut", text: tape.cut }));
   if (tape.settled) parts.push(el("span", { class: "tape-settled", text: `${tape.settled} ` }));
   if (tape.moving) parts.push(el("span", { class: "tape-moving", text: tape.moving }));
-  if (parts.length === 0) parts.push(el("span", { class: "tape-hint", text: "Live words run here while you speak." }));
+  if (parts.length === 0) parts.push(el("span", { class: "tape-hint", text: "Live words run here." }));
   words.replaceChildren(...parts);
 }
 
@@ -41,8 +41,8 @@ export function clearTape() {
 }
 
 export function showLevel(level, speaking) {
-  const height = Math.min(100, Math.round(Math.sqrt(level) * 260));
-  byId("level").firstElementChild.style.height = `${height}%`;
+  // The ring around the button breathes with the voice.
+  document.body.style.setProperty("--level", Math.min(1, Math.sqrt(level) * 2.6).toFixed(3));
   document.body.dataset.speaking = speaking ? "yes" : "no";
 }
 
@@ -124,16 +124,14 @@ export function showQuestions(questions, onReply) {
   const box = byId("questions");
   byId("questions-count").textContent = String(questions.length);
   if (questions.length === 0) {
-    box.replaceChildren(
-      el("p", { class: "empty", text: "When two hearings differ in a side, a number or a “no”, you decide here." }),
-    );
+    box.replaceChildren();
     return;
   }
   box.replaceChildren(...questions.map((question) => questionCard(question, onReply)));
 }
 
 function questionCard(question, onReply) {
-  const said = question.kind === "heardOnce" ? "Only one hearing has words here." : "The two hearings differ here.";
+  const said = question.kind === "heardOnce" ? "Only one hearing has words here. Which is right?" : "The two hearings differ here. Which is right?";
   const options = el("div", { class: "options" });
   question.options.forEach((option, index) => {
     const button = el("button", { type: "button", text: option || "(nothing)" });
@@ -153,7 +151,7 @@ function questionCard(question, onReply) {
   return el(
     "div",
     { class: "question", "data-question": String(question.id) },
-    el("p", {}, el("span", { class: "stamp query", text: `query ${question.id}` }), ` Slip ${question.part}. ${said}`),
+    el("p", {}, el("span", { class: "stamp query", text: "query" }), ` ${said}`),
     options,
     typed,
   );

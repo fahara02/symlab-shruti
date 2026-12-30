@@ -1,21 +1,8 @@
 /**
- * Typed hearings: no model, no microphone. The person types what each of two hearings heard, and the page gives the
- * engine a part of quiet sound in which those words were "heard". It shows, without luck, what the engine does when
- * two hearings differ in a decisive word: it asks.
+ * Typed words, for a visitor without a microphone: what they type is "heard" by a recogniser that answers with the
+ * typed text, over a part of quiet sound, so it goes through the same engine and placer as spoken words. Nothing is
+ * added to it; the card says that it was typed.
  */
-
-/**
- * Pairs that differ in a side, a negation or a number; one that differs only in a harmless word; and a phrase that
- * models invent over silence, which the engine refuses from both hearings.
- */
-export const TYPED_PRESETS = [
-  { first: "side left", second: "side right" },
-  { first: "defects no crack seen", second: "defects crack seen" },
-  { first: "quantity fifteen", second: "quantity fifty" },
-  { first: "measurement twelve millimetres", second: "measurement twelve mm" },
-  { first: "action seal the joint", second: "action seal a joint" },
-  { first: "thank you", second: "thank you" },
-];
 
 /** Quiet sound long enough to hold the words: the engine refuses more words than a part's length can hold. */
 export function typedSound(text) {
@@ -27,17 +14,15 @@ export function typedSound(text) {
   return pcm;
 }
 
-/**
- * Ears that answer from the typed pairs: recogniser 0 ("first") gives the first text, the second the other.
- */
+/** Ears that answer from what was typed for each part. */
 export function typedEars(typed) {
-  const later = (value) => new Promise((resolve) => setTimeout(() => resolve(value), 120 + Math.random() * 180));
+  const later = (value) => new Promise((resolve) => setTimeout(() => resolve(value), 60 + Math.random() * 120));
   return {
     hear(name, wish) {
-      const pair = typed.get(wish.part);
-      if (!pair) return Promise.reject(new Error("nothing typed for this part"));
-      return later(name === "first" ? pair[0] : pair[1]);
+      const text = typed.get(wish.part);
+      if (text === undefined) return Promise.reject(new Error("nothing typed for this part"));
+      return later(text);
     },
-    live: () => Promise.reject(new Error("typed hearings have no live words")),
+    live: () => Promise.reject(new Error("typed words have no live words")),
   };
 }
