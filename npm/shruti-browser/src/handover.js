@@ -195,7 +195,8 @@ export async function watchHeld(env, id, stillWatching) {
  */
 export async function adopt(d) {
   const journal = d.env.journal;
-  if (!journal?.locked || !d.env.speakerLock || d.ended || d.capture || d.id === null) return;
+  // A speak or takeover of this worker is connecting: it is the speaker to be, not a gone one.
+  if (!journal?.locked || !d.env.speakerLock || d.ended || d.capture || d.connecting || d.id === null) return;
   if (![...d.tabs.values()].some((tab) => tab.role === "speaker")) return;
   // The gone capture's last rows are kept first (it lets the speaker lock go before them).
   const releaseWriter = await takeWriter(d.env, d.id);
@@ -223,6 +224,7 @@ async function adoptKept(d, journal) {
   try {
     for (let tried = 0; tried < ADOPT_TRIES && !d.ended && !d.capture; tried += 1) {
       if (tried > 0) await sleep(ADOPT_RETRY_MS);
+      if (d.connecting) return;
       d.hubSpeakerElsewhere = false;
       await d.ensureSession().catch(() => {});
       if (d.sessionRole === "speaker" && !d.hubSpeakerElsewhere) {

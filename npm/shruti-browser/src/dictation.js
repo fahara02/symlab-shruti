@@ -79,6 +79,9 @@ export class Dictation {
     this.changed();
     const opening = hello ?? { kind: "attach", dictationId: this.id, role, receivedSeq, ...(takeOver ? { takeOver: true } : {}), ...(previous?.lease ? { lease: previous.lease } : {}) };
     let session;
+    // While this connection waits for its welcome (a takeover waits for the speaker it replaces to
+    // hand over), nothing else of this worker connects in its place (see adopt in handover.js).
+    this.connecting = (this.connecting ?? 0) + 1;
     try {
       session = await this.connectAs(opening, role);
     } catch (problem) {
@@ -99,6 +102,8 @@ export class Dictation {
       this.hubSpeakerElsewhere = true;
       this.sessionRole = "editor";
       session = await this.connectAs(opening, "editor");
+    } finally {
+      this.connecting -= 1;
     }
     this.session = session;
     if (this.id === null) this.id = session.dictationId;
