@@ -6,6 +6,9 @@
 //! them per dictation and part, bounded. The engine's own commands and events do not change.
 //! A `discard` may say the part's range and why it was dropped (`partStart`, `length`, `why`:
 //! [`discard`]); they come back on its `discarded` event, so the host can account for every sample.
+//! A cut or a discard may also say `segment`, why the capture segment before its part ended (a
+//! device change, a microphone lost, a gap: [`segment`]); it comes back on the part's phrase,
+//! `notHeard` or `discarded` event.
 //! After a hub restart a client that keeps its sound sends its cuts again, and their marks come
 //! back with them; a part heard before the restart is not heard again, so its phrase then has no
 //! `soundSha256`.
@@ -18,8 +21,10 @@ use shruti_core::{Event, EventKind};
 use shruti_server::DictationId;
 
 pub mod discard;
+pub mod segment;
 
 pub use discard::DiscardWhy;
+pub use segment::{Segment, SegmentAfter};
 
 /// The most characters of a label.
 pub const LABEL_CHARS_MAX: usize = 32;
@@ -52,6 +57,8 @@ pub struct PartMark {
     pub why: Option<DiscardWhy>,
     /// Where it was first cut, when a re-home moved it, as its cut said.
     pub rehomed_from: Option<RehomedFrom>,
+    /// Why the capture segment before it ended, as its cut or discard said.
+    pub segment: Option<Segment>,
     /// The digest of its samples as the hub heard them ([`sound_sha256`]).
     pub sound_sha256: Option<String>,
 }
@@ -157,11 +164,14 @@ impl Marks {
             .map(|(_order, mark)| mark.clone())
     }
 
-    /// The marks of the part an event is about, if it is a phrase or a discard with marks.
+    /// The marks of the part an event is about, if it is a phrase, a not-heard part or a
+    /// discard with marks.
     #[must_use]
     pub fn of_event(&self, dictation: &str, event: &Event) -> Option<PartMark> {
         if let EventKind::Phrase(phrase) = &event.kind {
             self.of(dictation, phrase.part.0)
+        } else if let EventKind::NotHeard(not_heard) = &event.kind {
+            self.of(dictation, not_heard.part.0)
         } else if let EventKind::Discarded { part } = &event.kind {
             self.of(dictation, part.0)
         } else {
@@ -173,15 +183,17 @@ impl Marks {
 /// A problem with a mark: its path in the command and what was expected.
 pub type MarkProblem = (&'static str, &'static str);
 
-/// Takes `label`, `saidAtMs` and `rehomedFrom` out of a `cut` command's JSON, and `partStart`,
-/// `length` and `why` out of a `discard`'s ([`discard::take`]), so the engine's reader sees the
-/// command it knows. `Err`: a problem with them, its path and what was expected.
+/// Takes `label`, `saidAtMs`, `rehomedFrom` and `segment` out of a `cut` command's JSON, and
+/// `partStart`, `length`, `why` and `segment` out of a `discard`'s ([`discard::take`]), so the
+/// engine's reader sees the command it knows. `Err`: a problem with them, its path and what was
+/// expected.
 ///
 /// # Errors
 ///
 /// A label that is not 1 to 32 letters, digits, `-` or `_`, a `saidAtMs` that is not a whole
 /// number, or a `rehomedFrom` that is not `{ dictationId, part }` with a dictation id (1 to 64
-/// letters, digits, `-` or `_`) and a part number (0 to 4294967295); a bad discard range or why.
+/// letters, digits, `-` or `_`) and a part number (0 to 4294967295); a bad discard range or why;
+/// a bad `segment` ([`segment::take`]).
 pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkProblem> {
     let kind = command.get("kind").and_then(Value::as_str);
     if kind == Some("discard") {
@@ -193,6 +205,7 @@ pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkPr
     let label = label_of(command.remove("label"))?;
     let said_at_ms = said_of(command.remove("saidAtMs"))?;
     let rehomed_from = rehomed_of(command.remove("rehomedFrom"))?;
+    let segment = segment::take(command)?;
     let part = command
         .get("part")
         .and_then(Value::as_u64)
@@ -204,6 +217,7 @@ pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkPr
         said_at_ms,
         part_start,
         rehomed_from,
+        segment,
         ..PartMark::default()
     }))
 }
@@ -270,12 +284,21 @@ fn fits(text: &str) -> bool {
 }
 
 /// Adds a part's marks to the event of a message in JSON (`{ event: {...} }`): to a phrase's
-/// `phrase`, or to a `discarded` event itself ([`discard::add`]).
+/// `phrase`, to a `discarded` event itself ([`discard::add`]), and a `segment` to a `notHeard`.
 pub fn add(value: &mut Value, mark: &PartMark) {
     if let Some(event) = value.get_mut("event").and_then(Value::as_object_mut)
         && event.get("kind").and_then(Value::as_str) == Some("discarded")
     {
         discard::add(event, mark);
+        return;
+    }
+    if let Some(not_heard) = value
+        .pointer_mut("/event/notHeard")
+        .and_then(Value::as_object_mut)
+    {
+        if let Some(segment) = &mark.segment {
+            let _old = not_heard.insert("segment".to_owned(), segment.to_json());
+        }
         return;
     }
     let phrase = value
@@ -296,6 +319,9 @@ pub fn add(value: &mut Value, mark: &PartMark) {
     }
     if let Some(digest) = &mark.sound_sha256 {
         let _old = phrase.insert("soundSha256".to_owned(), Value::from(digest.as_str()));
+    }
+    if let Some(segment) = &mark.segment {
+        let _old = phrase.insert("segment".to_owned(), segment.to_json());
     }
 }
 

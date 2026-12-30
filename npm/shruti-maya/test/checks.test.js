@@ -65,3 +65,26 @@ test("truthful state, unhandled errors and the bounded stop are judged, and an u
   assert.equal(none.ok, null, "skipped, never ok");
   assert.match(none.skipped, /no stop/);
 });
+
+// covers: REQ-ISON-007
+test("with reported gaps the accounting allows exactly those missing parts and no other", () => {
+  const gap = { dictationId: "d1", message: { kind: "event", event: { seq: 2, kind: "missing", missing: { part: 1, last: 1, from: 16_000, to: 16_043 } } } };
+  const l = ledger([tab([phrase("d1", 1, 0, 16_000), gap, phrase("d1", 3, 2, 12_000)])], [cut("d1", 0, 16_000), cut("d1", 2, 12_000)]);
+  const losses = [{ dictationId: "d1", part: 1, from: 16_000, to: 16_043 }];
+  const exact = accounting({ ledger: l, taken: 28_000, captures: [{ captured: 28_000 }], losses })[0];
+  assert.equal(exact.ok, true, exact.detail);
+  assert.match(exact.detail, /reported lost 43 in 1 gap/);
+  // The same missing part without a reported gap is loss, as always.
+  assert.equal(accounting({ ledger: l, taken: 28_000, captures: [{ captured: 28_000 }] })[0].ok, false);
+  // A gap never reported missing (a silent splice) is red.
+  const spliced = ledger([tab([phrase("d1", 1, 0, 16_000), phrase("d1", 2, 1, 12_000)])], []);
+  const silent = accounting({ ledger: spliced, taken: 28_000, captures: [{ captured: 28_000 }], losses })[0];
+  assert.equal(silent.ok, false);
+  assert.match(silent.detail, /never reported missing/);
+  // Reported somewhere else (another range) is red too.
+  const elsewhere = accounting({ ledger: l, taken: 28_000, captures: [{ captured: 28_000 }], losses: [{ ...losses[0], to: 16_100 }] })[0];
+  assert.equal(elsewhere.ok, false);
+  // Padding: samples heard that the capture never gave are extra.
+  const padded = accounting({ ledger: l, taken: 28_043, captures: [{ captured: 28_000 }], losses })[0];
+  assert.equal(padded.ok, false);
+});

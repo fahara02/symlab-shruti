@@ -183,6 +183,7 @@ class Door {
       case "state":
       case "message":
       case "level":
+      case "mark":
       case "stopCapture":
       case "resumeWanted":
         this.handles.get(m.dictationId)?.from(m);
@@ -273,7 +274,7 @@ class Handle {
     this.dictationId = dictationId;
     this.role = role;
     this.current = state;
-    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set(), stop: new Set() };
+    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set(), stop: new Set(), mark: new Set() };
     /** The page's own stop for each capture it handed over (`speak(sink, { stop })`), by id. */
     this.captures = new Map();
     this.nextCapture = 1;
@@ -285,6 +286,7 @@ class Handle {
       for (const l of this.listeners.state) l(m.state);
     } else if (m.t === "message") for (const l of this.listeners.message) l(m.message);
     else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
+    else if (m.t === "mark") for (const l of this.listeners.mark) l(m.mark);
     else if (m.t === "resumeWanted") for (const l of this.listeners.resume) l();
     else if (m.t === "stopCapture") {
       // The worker stopped taking this tab's sound (replaced, paused, gone): stop the capture
@@ -316,6 +318,13 @@ class Handle {
   }
   onLevel(l) {
     return this.on("level", l);
+  }
+  /**
+   * Ison's marks of the speaking capture (Ison 1.4 on): deviceChange, micLost, gap, processing,
+   * processingForced and hints (clipping, tooQuiet, noWakeLock), as Ison sent them.
+   */
+  onCaptureMark(l) {
+    return this.on("mark", l);
   }
   /** Another tab pressed "go on": this tab, the one that captures, should start its microphone. */
   onResumeWanted(l) {

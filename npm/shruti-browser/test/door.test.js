@@ -48,3 +48,28 @@ test("closing a page on a dedicated worker leaves its dictations, lets the worke
     if (saved) Object.defineProperty(globalThis, "navigator", saved);
   }
 });
+
+// covers: REQ-ISON-005
+test("a mark from the worker reaches the page's onCaptureMark of its dictation, and no other", async () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { value: { locks }, configurable: true });
+  globalThis.Worker = FakeWorker;
+  try {
+    const { openShrutiBrowser } = await import("../index.js");
+    const api = await openShrutiBrowser({ url: "http://hub", cutting: "engine", workerUrl: "worker.js" });
+    const one = await api.attach("v1", "viewer");
+    const two = await api.attach("v2", "viewer");
+    const heard = [];
+    const other = [];
+    one.onCaptureMark((mark) => heard.push(mark));
+    two.onCaptureMark((mark) => other.push(mark));
+    const mark = { type: "hint", atSample: 320, kind: "clipping" };
+    FakeWorker.last.onmessage({ data: { t: "mark", dictationId: "v1", mark } });
+    assert.deepEqual(heard, [mark]);
+    assert.deepEqual(other, []);
+    await api.close();
+  } finally {
+    delete globalThis.Worker;
+    if (saved) Object.defineProperty(globalThis, "navigator", saved);
+  }
+});

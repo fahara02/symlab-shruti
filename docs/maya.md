@@ -1,6 +1,6 @@
 # Maya: the seeded fault simulator
 
-Maya runs the browser engine's scenarios ([maya-scenarios.md](maya-scenarios.md): S1 to S15 and the fault matrix)
+Maya runs the browser engine's scenarios ([maya-scenarios.md](maya-scenarios.md): S1 to S19 and the fault matrix)
 as seeded tests, against a fake hub and against the real `shruti-server`, and fails the build on any red result. It
 is the package `@fhr-den/symlab-shruti-maya` in `npm/shruti-maya`: plain JavaScript, Node.js built-ins only.
 
@@ -16,7 +16,7 @@ node npm/shruti-maya/bin/maya.js --matrix                   # the fault matrix: 
 
 | Option | Meaning |
 |---|---|
-| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S16`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MD-offline`, `MD-crash`, `MS`, `MF`, `MQ`). Default: all. |
+| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S19`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MD-offline`, `MD-crash`, `MS`, `MF`, `MQ`). Default: all. |
 | `--seed <n>` | The seed (0 to 4294967295). Default 1. A scenario run several times (S5) derives one seed per run. |
 | `--hub fake\|real\|both` | Which hub. `both` runs the two side by side. The real hub needs `SHRUTI_SERVER`; without it every real run is `skipped`. |
 | `--profile fast\|full` | `fast` (CI) scales long waits down; `full` (or `MAYA_FULL=1`) uses the lengths the scenarios name. |
@@ -62,7 +62,9 @@ The fast profile keeps every rule; only the waits are shorter. The hub's own exp
 - **The browser.** Web Locks (exclusive, `ifAvailable`, `steal`, `query`), IndexedDB (the part the journal uses, rows
   kept as structured clones, outliving tabs and workers), `SharedWorker`, or a dedicated `Worker` per tab where
   there is none (as a browser's: `postMessage`, `onmessage`, `terminate`, no `close`), page hide and show, and
-  Ison-style captures: 20 ms frames on a `MessagePort`, `end` answered `drained`.
+  Ison-style captures: 20 ms frames on a `MessagePort`, `end` answered `drained`. A capture may also play Ison 1.4:
+  its frames carry `segment`, and marks come on a schedule at an exact sample (the frame before ends there, so it
+  may be short), a gap passing over source samples it never sends, a lost microphone sending no frame for a while.
 - **The sound.** Synthetic speech, no recordings: words are voiced bursts (two tones under an envelope, a little
   noise), separated by short gaps; phrases by pauses; the room is a low hiss; digital silence is zeros. Every word's
   place is known to the sample, so a cut can be judged mid-word or not.
@@ -71,7 +73,8 @@ The fast profile keeps every rule; only the waits are shorter. The hub's own exp
   missing after a wait, events of a dropped link kept for its return, a dictation gone taking its undelivered events.
   Added: open and attach with `speakerPresent` and `takeOver`, roles (a non-speaker's sound is `notAllowed`), expiry,
   kill and restart (the journal kept, the sound lost, `sendAgainFrom` to the speaker), phrases with `soundSha256`,
-  `saidAtMs`, `label` and `rehomedFrom`.
+  `saidAtMs`, `label`, `rehomedFrom` and `segment` (also on `notHeard` and `discarded`), and a missing run's `from` and
+  `to` as the core says them.
 - **WebSockets as a browser's.** For the real hub the emulated worker uses Node.js's WebSocket, made to fire
   `close` after every `error` as a browser does (Node.js 22's fires only `error` when a connection drops during the
   handshake).
@@ -113,11 +116,11 @@ A check that cannot be made is reported as `skipped(<reason>)`, never as ok.
 | S8 renderer hang | the tab's scope frozen: nothing of the page runs, its locks stay held | a real hung renderer (its audio thread may go on) |
 | MR browser or OS restart | every scope killed, Web Locks gone, IndexedDB kept | a real restart, IndexedDB durability |
 | MS laptop sleep | the capture gives no frames and the network stalls; the page's timers go on | a real sleep freezes the timers too |
-| Microphones | Ison's capture contract on a `MessagePort` | real devices, unplugging, switching |
+| Microphones | Ison's capture contract on a `MessagePort`; S17 to S19 add Ison 1.4's marks (a device change, a microphone lost, a gap) at a chosen sample | real devices, unplugging, switching, and when a real Ison places its marks |
 
 Matrix rows not covered yet are listed by `--matrix` with their reason (`not yet`).
 
-## Two cases in detail
+## Cases in detail
 
 - **S5 under `voicedRule: "share"`.** Runs 10 and 11 of S5 cut with `voicedRule: "share"`, so a part judged
   silent is discarded on the device. Its samples are neither taken nor lost (the worker's `silentSamples`); the
@@ -130,6 +133,14 @@ Matrix rows not covered yet are listed by `--matrix` with their reason (`not yet
   while offline: the capture pauses at its exact sample (`quotaFull`); once the hub has the parts and the rows go,
   `resumeWanted` comes and the page speaks on from that sample. The parts must tile the source sound with no gap or
   overlap, each part's `soundSha256` its source samples', and the joined parts' digest the source's.
+
+- **S17 to S19, Ison's marks.** A mark falls mid-part at a drawn sample, never on a frame's edge. The checks: the
+  open part ends at that exact sample (red on a silent splice); the next part starts at the very next sample with the
+  next number, or, after a gap, one number and the lost samples later (red on silent padding); it says its `segment`
+  on its command and on the hub's event for it. For S19 the scenario names the loss it expects (the lost part, from
+  where the last cut part before it ended to where the next part starts): the zero-loss check becomes "sample
+  accounting (loss only where reported)", which allows that `missing` event and no other, and is red when it never
+  comes.
 
 ## Adding a scenario
 

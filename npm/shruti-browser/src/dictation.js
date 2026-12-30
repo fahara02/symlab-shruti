@@ -6,6 +6,7 @@ import { Cutter } from "./cut.js";
 import { finishedParts } from "./journal.js";
 import { adopt, catchUp, comeBack, handOver, rejoinAsEditor, speakerSession, takeWriter } from "./handover.js";
 import { DeviceStats, STATS_EVERY_MS, mintTraceparent } from "./nadi.js";
+import { fromMark, isMark, segmentField } from "./marks.js";
 
 const RANK = { viewer: 0, editor: 1, speaker: 2 };
 /** Ison's codes that mean the microphone itself cannot be used here. */
@@ -510,7 +511,7 @@ export class Dictation {
         for (const item of held) {
           const { part, partStart } = this.renumbered(item);
           if (item.kind === "sound") this.sound(part, partStart, item.offset, item.pcm);
-          else if (item.kind === "discard") this.discard(part, partStart, item.length, item.why).catch(() => {});
+          else if (item.kind === "discard") this.discard(part, partStart, item.length, item.why, item.segment).catch(() => {});
           else this.cut(part, partStart, item.length, item.voiced, item.mark).catch(() => {});
         }
       }
@@ -560,7 +561,7 @@ export class Dictation {
   sendCut(part, partStart, length, voiced, mark, kept = Promise.resolve()) {
     const id = this.id;
     this.enqueue((session) =>
-      session.send(cutCommand(part, partStart, length, voiced, mark)).then((answer) => {
+      session.send(cutCommand(part, partStart, length, voiced, mark, this.env.segmentMarks !== false)).then((answer) => {
         const took = answer?.kind === "taken" || answer?.kind === "alreadyHad";
         if (voiced === false && took) {
           if (id === this.id && this.pending.delete(part)) this.keptChanged();
@@ -575,17 +576,24 @@ export class Dictation {
    * A part dropped on the device: `why` "short" (a tail too short to hold words) or "silent"
    * (judged silent under voicedRule "share"). The journal keeps the word "discard" with the
    * part's range and why (not its sound) until the hub says the part is discarded, so a discard
-   * lost with the link is sent again, the same, and the hub never waits on that part.
+   * lost with the link is sent again, the same, and the hub never waits on that part. `segment`:
+   * the part is the first of a capture segment, and why the one before ended (see marks.js).
    */
-  async discard(part, partStart, length, why) {
+  async discard(part, partStart, length, why, segment = null) {
     if (this.resyncing) {
-      this.held.push({ kind: "discard", part, partStart, length, why, generation: this.generation });
+      this.held.push({ kind: "discard", part, partStart, length, why, segment, generation: this.generation });
       return;
     }
     this.nadi?.discard(why, length);
-    const kept = this.env.journal?.discard?.(this.id, part, partStart, length, why);
-    this.enqueue((s) => s.send(discardCommand(part, partStart, length, why)));
+    const kept = this.env.journal?.discard?.(this.id, part, partStart, length, why, segment);
+    this.sendDiscard(part, partStart, length, why, segment);
     await kept;
+  }
+
+  /** Sends a discard, live or again from the journal. */
+  sendDiscard(part, partStart, length, why, segment) {
+    const field = this.env.segmentMarks !== false ? segmentField(segment) : null;
+    this.enqueue((s) => s.send(discardCommand(part, partStart, length, why, field)));
   }
 
   /** Sends again what the journal keeps from this part and offset on. */
@@ -607,7 +615,7 @@ export class Dictation {
       if (row.kind === "sound") replayed += row.pcm.length;
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
       if (row.kind === "cut") this.sendCut(row.part, row.partStart, row.length, row.voiced, row.mark);
-      else if (row.kind === "discard") this.enqueue((s) => s.send(discardCommand(row.part, row.partStart, row.length, row.why)));
+      else if (row.kind === "discard") this.sendDiscard(row.part, row.partStart, row.length, row.why, row.segment);
       else this.enqueue((s) => s.sound({ part: row.part, partStart: row.partStart, offset: row.offset, pcm: row.pcm }).then((a) => ({ ...a, part: row.part })));
     }
     return replayed;
@@ -695,6 +703,9 @@ export class Dictation {
     const capture = {
       tabId, captureId, cutter, part: this.nextPart, release, close: () => {}, lastFrameAt: this.env.now(),
       live: !this.feeding, label: null, saidAtMs: null, queue: [], partStart: this.nextStart, lookBack, releaseWriter,
+      // Ison's marks (1.4 on): samples taken, whether frames carry segments, the break the next
+      // part says, the microphone lost since the last frame, processing the browser forced on.
+      taken: 0, marked: false, segment: null, micLost: null, forced: new Set(),
     };
     this.capture = capture;
     this.spokeOnce = true;
@@ -720,11 +731,21 @@ export class Dictation {
 
   fromCaptureNow(event) {
     if (!this.capture) return;
+    const capture = this.capture;
     if (event.type === "frame") {
-      this.capture.lastFrameAt = this.env.now();
+      capture.lastFrameAt = this.env.now();
       this.nadi?.frame();
-      this.take(new Int16Array(event.pcm, 0, event.samples).slice());
+      // Ison 1.4 numbers each frame's segment: its marks may come, and it ends the capture itself.
+      if (Number.isSafeInteger(event.segment)) capture.marked = true;
+      const pcm = new Int16Array(event.pcm, 0, event.samples).slice();
+      capture.taken += pcm.length;
+      this.take(pcm);
+      if (capture.micLost && this.capture === capture) {
+        capture.micLost = null;
+        this.changed();
+      }
     }
+    else if (isMark(event)) fromMark(this, capture, event);
     else if (event.type === "end") this.stopCapture("stopped").catch(() => {});
     else if (event.type === "error") {
       // Only the microphone's own failures say "microphone blocked"; the others end the capture
@@ -732,7 +753,11 @@ export class Dictation {
       if (MIC_CODES.has(event.code)) this.micFailed = event.code;
       this.captureError = event.code;
       this.stopCapture("failed").catch(() => {});
-    } else if (event.type === "track" && event.state === "ended") this.stopCapture("stopped").catch(() => {});
+    } else if (event.type === "track" && event.state === "ended" && !capture.marked) {
+      // Ison 1.3 may leave its capture open: the track's end ends it. A marking Ison has said
+      // micLost and ends the capture itself (or waits for switchTrack, when asked to).
+      this.stopCapture("stopped").catch(() => {});
+    }
   }
 
   /**
@@ -755,13 +780,14 @@ export class Dictation {
         // recogniser is asked about silence; its samples count as discarded, not sent.
         this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - cut.length);
         this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + cut.length;
-        this.discard(capture.part, cut.partStart, cut.length, "silent").catch(() => {});
+        this.discard(capture.part, cut.partStart, cut.length, "silent", capture.segment).catch(() => {});
       } else {
         this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
       }
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
+      capture.segment = null;
       capture.partStart = boundary;
     }
     this.release(capture, chunkStart + pcm.length - capture.lookBack);
@@ -794,11 +820,12 @@ export class Dictation {
     capture.sent += pcm.length;
   }
 
-  /** What is said about the open part: its label and when it was said. */
+  /** What is said about the open part: its label, when it was said, the segment it starts. */
   markOf(capture) {
     const mark = {};
     if (capture.label) mark.label = capture.label;
     if (capture.saidAtMs != null) mark.saidAtMs = capture.saidAtMs;
+    if (capture.segment) mark.segment = capture.segment;
     return mark;
   }
 
@@ -812,12 +839,14 @@ export class Dictation {
     const last = capture.cutter.end();
     this.release(capture, Number.MAX_SAFE_INTEGER);
     if (last) {
-      await this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
+      const kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
+      capture.segment = null;
       capture.partStart = last.partStart + last.length;
       this.nextPart = capture.part;
+      await kept;
     }
     capture.label = label ?? null;
   }
@@ -849,26 +878,8 @@ export class Dictation {
     };
     setTimeout(capture.closeNow, CLOSE_BACKSTOP_MS).unref?.();
     this.env.post(capture.tabId, { t: "stopCapture", dictationId: this.id, why, captureId: capture.captureId });
-    const last = capture.cutter.end();
-    // What waited for the look-back belongs to the last part: it goes now.
-    this.release(capture, Number.MAX_SAFE_INTEGER);
-    let kept = Promise.resolve();
     // A scrap too short to hold words is dropped, except at a pause for room: nothing is dropped then.
-    if (last && this.silentPart(capture.cutter, last) && why !== "quotaFull") {
-      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
-      this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + last.length;
-      kept = this.discard(capture.part, last.partStart, last.length, "silent");
-      capture.part += 1;
-    } else if (last && last.length < TAIL_SAMPLES_MIN && why !== "quotaFull") {
-      // A scrap too short to hold words: dropped, so no recogniser is asked about it.
-      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
-      kept = this.discard(capture.part, last.partStart, last.length, "short");
-      capture.part += 1;
-    } else if (last) {
-      kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
-      capture.part += 1;
-    }
-    this.nextPart = capture.part;
+    const kept = this.endOpen(capture, why === "quotaFull");
     this.nextStart = capture.cutter.partStart;
     capture.release?.();
     if (why !== "paused") this.speakerTab = why === "replaced" ? null : this.speakerTab;
@@ -880,6 +891,38 @@ export class Dictation {
       capture.releaseWriter?.();
     }
     this.maybeDrained();
+  }
+
+  /**
+   * Ends the open part where the capture stands (a stop, a capture segment's end): what waited
+   * for the look-back goes to it, then it is cut, or dropped when it is silent under voicedRule
+   * "share" or a scrap too short to hold words (`keepAll`: never dropped). Resolves once kept.
+   */
+  endOpen(capture, keepAll = false) {
+    const last = capture.cutter.end();
+    // What waited for the look-back belongs to the last part: it goes now.
+    this.release(capture, Number.MAX_SAFE_INTEGER);
+    let kept = Promise.resolve();
+    if (last && this.silentPart(capture.cutter, last) && !keepAll) {
+      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
+      this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + last.length;
+      kept = this.discard(capture.part, last.partStart, last.length, "silent", capture.segment);
+    } else if (last && last.length < TAIL_SAMPLES_MIN && !keepAll) {
+      // A scrap too short to hold words: dropped, so no recogniser is asked about it.
+      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
+      kept = this.discard(capture.part, last.partStart, last.length, "short", capture.segment);
+    } else if (last) {
+      kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
+    }
+    if (last) {
+      capture.part += 1;
+      capture.sent = 0;
+      capture.saidAtMs = null;
+      capture.segment = null;
+      capture.partStart = last.partStart + last.length;
+    }
+    this.nextPart = capture.part;
+    return kept;
   }
 
   /** Pause from any tab: the capture stops at once, then the hub is told. */
@@ -959,7 +1002,11 @@ export class Dictation {
     if (this.quotaFull && !this.capture) return { kind: "quotaFull", part: this.paused?.part ?? this.nextPart, offset: 0 };
     if (this.capture?.tabId === tabId) {
       if (this.link === "offline") return { kind: "offline", keptParts: this.pending.size };
-      return { kind: "speaking", part: this.capture.part, offset: this.capture.sent ?? 0, heardAtMs: this.heardAtMs };
+      const speaking = { kind: "speaking", part: this.capture.part, offset: this.capture.sent ?? 0, heardAtMs: this.heardAtMs };
+      // Ison's marks: the microphone lost (until sound comes again), processing forced on.
+      if (this.capture.micLost) speaking.micLost = this.capture.micLost;
+      if (this.capture.forced?.size > 0) speaking.processingForced = [...this.capture.forced].sort();
+      return speaking;
     }
     if (this.link === "offline") return { kind: "offline", keptParts: this.pending.size };
     if (this.speakerGone) return { kind: "speakerGone", ...this.speakerGone };
@@ -992,27 +1039,32 @@ export function coded(code, message) {
 
 /**
  * A cut command, with its mark's keys only when they are known. `rehomedFrom`: where a part a
- * re-home moved was first cut (the journal keeps it on the part's cut row).
+ * re-home moved was first cut (the journal keeps it on the part's cut row). `segment` (with
+ * `segmentMarks`): the capture segment the part starts, and why the one before ended.
  */
-function cutCommand(part, partStart, length, voiced, mark = {}) {
+function cutCommand(part, partStart, length, voiced, mark = {}, segmentMarks = true) {
   const command = { kind: "cut", part, partStart, length, voiced };
   if (typeof mark.label === "string") command.label = mark.label;
   if (Number.isSafeInteger(mark.saidAtMs)) command.saidAtMs = mark.saidAtMs;
   const from = mark.rehomedFrom;
   if (typeof from?.dictationId === "string" && Number.isSafeInteger(from.part) && from.part >= 0) command.rehomedFrom = { dictationId: from.dictationId, part: from.part };
+  const segment = segmentMarks ? segmentField(mark.segment) : null;
+  if (segment) command.segment = segment;
   return command;
 }
 
 /**
  * A discard command, with the part's range (`partStart`, `length` samples) and `why` ("silent" or
- * "short") when known: a row an older version kept has none, and is sent bare.
+ * "short") when known: a row an older version kept has none, and is sent bare. `segment`: as a
+ * cut's.
  */
-function discardCommand(part, partStart, length, why) {
+function discardCommand(part, partStart, length, why, segment = null) {
   const command = { kind: "discard", part };
   if (Number.isSafeInteger(partStart) && partStart >= 0 && Number.isSafeInteger(length) && length > 0) {
     command.partStart = partStart;
     command.length = length;
   }
   if (why === "silent" || why === "short") command.why = why;
+  if (segment) command.segment = segment;
   return command;
 }

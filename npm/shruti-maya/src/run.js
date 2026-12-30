@@ -165,7 +165,7 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       let last = null;
       await ctx.until(async () => {
         const l = ctx.ledger();
-        const acc = checks.accounting({ ledger: l, taken: await taken(), captures: ctx.captures(), silent: ctx.silent() })[0];
+        const acc = checks.accounting({ ledger: l, taken: await taken(), captures: ctx.captures(), silent: ctx.silent(), losses: ctx.losses, breaks: ctx.breaks })[0];
         last = acc;
         return acc.ok;
       }, ms, 50);
@@ -216,11 +216,14 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       browser.keep = true;
     };
 
-    /** The accounting checks now (after the hub ended every part, or 15 s). */
+    /**
+     * The accounting checks now (after the hub ended every part, or 15 s). A scenario with marks
+     * sets `ctx.losses` (the gaps it expects reported missing) and `ctx.breaks` first.
+     */
     ctx.account = async (ms = ctx.settleMs ?? 15_000) => {
       ctx.accounted = true;
       await ctx.settle(null, ms);
-      for (const c of checks.accounting({ ledger: ctx.ledger(), taken: await ctx.taken(), captures: ctx.captures(), silent: ctx.silent() })) ctx.check(c);
+      for (const c of checks.accounting({ ledger: ctx.ledger(), taken: await ctx.taken(), captures: ctx.captures(), silent: ctx.silent(), losses: ctx.losses, breaks: ctx.breaks })) ctx.check(c);
     };
 
     await scenario.run(ctx);

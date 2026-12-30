@@ -428,6 +428,9 @@ export class Tab {
     handle.onCaptureStopped?.((why) => log.stops.push({ at: Date.now(), why }));
     log.resumes = [];
     handle.onResumeWanted?.(() => log.resumes.push({ at: Date.now() }));
+    // Ison's marks the page heard (shruti-browser with Ison 1.4's marks).
+    log.marks = [];
+    handle.onCaptureMark?.((mark) => log.marks.push({ at: Date.now(), mark }));
     this.handles.push(log);
     return log;
   }
@@ -442,11 +445,12 @@ export class Tab {
 
   /**
    * Speaks `samples` into `log`'s dictation through an Ison-style capture, `speed` times real
-   * time, from sample `from` to `to`. `takeOver`: steal the speaker. Resolves once the worker
-   * took the capture (or rejects with its refusal).
+   * time, from sample `from` to `to`. `takeOver`: steal the speaker. `marks`: Ison 1.4's marks
+   * on a schedule (see Capture); given, every frame carries its `segment`, as 1.4's do. Resolves
+   * once the worker took the capture (or rejects with its refusal).
    */
-  async speak(log, samples, { speed = 1, takeOver = false, from = 0, to = samples.length, endWhenDone = true } = {}) {
-    const capture = new Capture(this, samples, { speed, from, to, endWhenDone });
+  async speak(log, samples, { speed = 1, takeOver = false, from = 0, to = samples.length, endWhenDone = true, marks = null } = {}) {
+    const capture = new Capture(this, samples, { speed, from, to, endWhenDone, marks });
     const { port1, port2 } = new MessageChannel();
     capture.attach(port1);
     this.captures.push(capture);
@@ -502,15 +506,27 @@ export class Tab {
   }
 }
 
-/** An Ison-style capture: frames of 20 ms on a port, `end` when the sound is over. */
+/**
+ * An Ison-style capture: frames of 20 ms on a port, `end` when the sound is over. With `marks`
+ * (Ison 1.4): `[{ at, mark, lost?, pauseMs? }]`, in order. When `at` samples have gone, the frame
+ * in hand ends there (it may be short: a frame never spans two segments), then the mark (a
+ * `segment` mark numbers the next segment) at `atSample: at`; `lost` source samples are passed
+ * over, never sent (a gap); `pauseMs` of wall time pass with no frame (a microphone lost).
+ */
 export class Capture {
-  constructor(tab, samples, { speed, from, to, endWhenDone }) {
+  constructor(tab, samples, { speed, from, to, endWhenDone, marks = null }) {
     this.tab = tab;
     this.samples = samples;
     this.speed = speed;
     this.from = from;
     this.to = to;
     this.endWhenDone = endWhenDone;
+    this.marks = marks ? [...marks] : null;
+    this.segment = 0;
+    /** Source samples passed over by gaps: never captured. */
+    this.skipped = 0;
+    /** The marks sent, each with the source sample it fell at. */
+    this.sentMarks = [];
     this.emitted = 0;
     /** Wall time each frame was handed over, by frame index (the audio clock as the page saw it). */
     this.frameTimes = [];
@@ -552,8 +568,18 @@ export class Capture {
       this.suspendedUntil = null;
     }
     const due = Math.floor(((Date.now() - this.startedAt) * this.speed * RATE) / 1000);
-    while (this.live && this.emitted + FRAME <= Math.min(due, this.to - this.from)) this.frame();
-    if (this.live && this.from + this.emitted + FRAME > this.to) {
+    while (this.live && !this.suspendedUntil && this.emitted + this.skipped + FRAME <= Math.min(due, this.to - this.from)) {
+      const next = this.marks?.[0];
+      if (next && next.at < this.emitted + FRAME) {
+        if (next.at > this.emitted) this.frame(next.at - this.emitted);
+        this.markNow(this.marks.shift());
+      } else this.frame();
+    }
+    if (this.suspendedUntil) {
+      if (this.live) this.timer = setTimeout(() => this.tick(), 10);
+      return;
+    }
+    if (this.live && this.from + this.emitted + this.skipped + FRAME > this.to) {
       // The last whole frame went: the rest (under a frame) is not captured, then the end.
       this.end();
       return;
@@ -561,12 +587,25 @@ export class Capture {
     if (this.live) this.timer = setTimeout(() => this.tick(), 10);
   }
 
-  frame() {
-    const at = this.from + this.emitted;
-    const pcm = this.samples.slice(at, at + FRAME);
-    this.frameTimes.push(Date.now());
-    this.port.postMessage({ type: "frame", pcm: pcm.buffer, samples: FRAME, sampleOffset: this.emitted }, [pcm.buffer]);
-    this.emitted += FRAME;
+  frame(length = FRAME) {
+    const at = this.from + this.emitted + this.skipped;
+    const pcm = this.samples.slice(at, at + length);
+    if (length === FRAME) this.frameTimes.push(Date.now());
+    const frame = { type: "frame", pcm: pcm.buffer, samples: length, sampleOffset: this.emitted };
+    if (this.marks) frame.segment = this.segment;
+    this.port.postMessage(frame, [pcm.buffer]);
+    this.emitted += length;
+  }
+
+  /** A mark of the schedule, now: at the sample where the frames stand. */
+  markNow({ mark, lost = 0, pauseMs = 0 }) {
+    const ends = ["deviceChange", "micLost", "gap"].includes(mark.type);
+    if (ends) this.segment += 1;
+    const sent = { ...mark, atSample: this.emitted, ...(ends ? { segment: this.segment } : {}) };
+    this.port.postMessage(sent);
+    this.sentMarks.push({ mark: sent, source: this.from + this.emitted + this.skipped });
+    this.skipped += lost;
+    if (pauseMs > 0) this.suspend(pauseMs);
   }
 
   /** The capture ends as Ison's does: `end`, then the worker answers `drained`. */

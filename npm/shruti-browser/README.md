@@ -72,6 +72,29 @@ await dictation.speak(port2); // or takeOver(port2) for "use it here"
 - `import { Sanchay, MemoryStore, Quota } from "@fhr-den/symlab-shruti-browser/sanchay"` gives the journal on its own.
   See `docs/host-api.md` ("The browser client's device journal") for the formats.
 
+## Ison's marks
+
+With Ison 1.4 the capture also reports what happens to the microphone, as **marks** at an exact sample. The worker
+feature-detects them (1.4's frames carry a `segment`), so with Ison 1.3 nothing changes.
+
+- **`deviceChange`** (another microphone, or a new sample rate) and **`micLost`** (muted, ended, device lost, the
+  system took the audio): the open part is cut at the mark's sample, and the next part starts at the very next sample.
+  Nothing captured in between means nothing lost. That next part's `cut` (or `discard`) says why, in `segment`:
+  `{ after: "micLost", why: "muted" }` or `{ after: "deviceChange", sampleRate: 44100 }`.
+- **`gap`** (render quanta that never reached the worklet, or audio-clock drift): those samples were lost. The open
+  part is cut at the mark, one part number is left for the lost samples and never sent, and the next part starts after
+  them, saying `{ after: "gap", why: "dropped", samples }`. The hub reports that part `missing` with its range, so the
+  loss shows in readiness and in the samples-lost budget (P6). Nothing is padded or spliced.
+- **`processingForced`**: the browser turned on processing the profile turned off. It shows in the speaking state
+  (`processingForced: ["echoCancellation"]`) until the next device, and the page hears it.
+- **Hints** (`clipping`, `tooQuiet`, `noWakeLock`) go to the page only. They never cut.
+- `dictation.onCaptureMark((mark) => …)` hears every mark as Ison sent it. While the microphone is lost, the speaking
+  state says `micLost` (its why) until sound comes again.
+- Ison 1.4 holds a screen wake lock while it records and lets it go at stop; when the browser refuses one, the page
+  hears the hint `noWakeLock`.
+- Older hubs refuse `segment`: set `segmentMarks: false` while they are in use. The parts are still cut at the marks,
+  and a gap is still reported missing.
+
 ## Notes
 
 - The worker is `@fhr-den/symlab-shruti-browser/worker.js`. Serve it with a bundler that resolves its imports, and
