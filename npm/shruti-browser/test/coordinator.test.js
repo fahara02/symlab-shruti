@@ -407,6 +407,9 @@ test("speaking again from the same tab replaces the capture; a scrap of a tail i
   await until(() => hub.dictations.get("v1").commands.some((c) => c.kind === "discard"));
   const commands = hub.dictations.get("v1").commands;
   assert.ok(commands.some((c) => c.kind === "discard" && c.part === 0), "100 ms is too short to hold words: dropped");
+  // covers: REQ-SANCHAY-013
+  const discard = commands.find((c) => c.kind === "discard" && c.part === 0);
+  assert.deepEqual(discard, { kind: "discard", part: 0, partStart: 0, length: 1_600, why: "short" }, "its range and why go with it");
   assert.ok(!commands.some((c) => c.kind === "cut" && c.part === 0), "and never sent to be heard");
 });
 
@@ -547,4 +550,71 @@ test("under voicedRule share a silent stretch is discarded on the device; under 
   await tick();
   const anyCuts = any.hub.dictations.get("v1").commands.filter((c) => c.kind === "cut");
   assert.ok(anyCuts.some((c) => c.voiced === false), "by default silence is still cut and sent");
+});
+
+/** Silence (every sample within ±3), speech, silence, speech: what a voicedRule share run says. */
+function silenceAndSpeech(port) {
+  speakFor(port, 10_000, 3);
+  speakFor(port, 3_000);
+  speakFor(port, 9_000, 3);
+  speakFor(port, 2_000);
+  return (10_000 + 3_000 + 9_000 + 2_000) * 16;
+}
+
+/** The cuts and discards of a run, by part, each as its part, kind, range and why. */
+function partsOf(commands) {
+  const parts = new Map();
+  for (const c of commands) if (c.kind === "cut" || c.kind === "discard") parts.set(c.part, c);
+  return [...parts.values()].sort((a, b) => a.part - b.part);
+}
+
+// covers: REQ-SANCHAY-013
+test("under voicedRule share every silent part's discard says its range and why, and the parts tile the capture", async () => {
+  const { call, hub } = await setup({ cutting: { ...POLICY, minPartMs: 1500, voicedRule: "share" } });
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  const total = silenceAndSpeech(port);
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await until(() => partsOf(hub.dictations.get("v1").commands).reduce((sum, c) => sum + (c.length ?? 0), 0) === total);
+  const parts = partsOf(hub.dictations.get("v1").commands);
+  const discards = parts.filter((c) => c.kind === "discard");
+  assert.ok(discards.length >= 2, "both stretches of silence are discarded");
+  for (const d of discards) {
+    assert.ok(Number.isSafeInteger(d.partStart) && Number.isSafeInteger(d.length) && d.length > 0, JSON.stringify(d));
+    assert.ok(d.why === "silent" || (d.why === "short" && d.length < 4_000), JSON.stringify(d));
+  }
+  assert.ok(discards.filter((d) => d.why === "silent").length >= 2, "the silence is told as silent");
+  // Parts 0, 1, 2, … with no number skipped, each starting where the one before ended.
+  let next = 0;
+  parts.forEach((c, i) => {
+    assert.equal(c.part, i, "the part sequence has no hole");
+    assert.equal(c.partStart, next, `part ${i} starts where part ${i - 1} ended: no gap, no overlap`);
+    next = c.partStart + c.length;
+  });
+  assert.equal(next, total, "cut parts and discarded ranges cover every sample captured");
+});
+
+// covers: REQ-SANCHAY-013
+test("after a reconnect a discard is sent again with the same range and why", async () => {
+  const { call, hub } = await setup({ cutting: { ...POLICY, minPartMs: 1500, voicedRule: "share" } });
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  silenceAndSpeech(port);
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  const record = hub.dictations.get("v1");
+  const discardsOf = (commands) => commands.filter((c) => c.kind === "discard");
+  await until(() => discardsOf(record.commands).length >= 2);
+  await tick();
+  const first = discardsOf(record.commands);
+  const sentBefore = record.commands.length;
+  const session = hub.sessions.at(-1);
+  session.drop();
+  session.back();
+  // The fake hub never says a part is discarded, so the journal sends every discard again.
+  await until(() => discardsOf(record.commands.slice(sentBefore)).length >= first.length);
+  const again = discardsOf(record.commands.slice(sentBefore));
+  assert.deepEqual(again, first, "the same parts, ranges and whys");
+  assert.ok(again.every((d) => d.why === "silent" || d.why === "short"));
 });

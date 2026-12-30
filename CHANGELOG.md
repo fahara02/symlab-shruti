@@ -33,6 +33,17 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- `shruti-serve`: a `discard` command may say the part's range and why, `partStart`, `length` (samples, above 0,
+  `partStart + length` within u64) and `why` (`"silent"`: judged silent under `voicedRule: "share"`; `"short"`: a tail
+  too short to hold words). The hub takes them off before the engine reads the command (its commands, events and
+  journal do not change), refuses a bad one with 400 by name (`message.command.partStart`, `.length`, `.why`), keeps
+  them as the part's marks and adds them to the part's `discarded` event for every session and in the committer's pull
+  (`GET /v1/admin/commits`). A bare `{ kind: "discard", part }` still works. `docs/host-api.md` gains "Every sample
+  accounted for": phrases, notHeard, discarded ranges and missing parts cover all of a dictation's samples
+  (REQ-SERVE-056).
+- `shruti-browser`: every discard says `partStart`, `length` and `why` (`"silent"` or `"short"`); the discard's journal
+  row keeps them, so it is sent again the same after a reconnect, a reload or a re-home. New types `DiscardWhy` and
+  `DiscardedMarks` (REQ-SANCHAY-013).
 - `shruti-hear`: `World::listen`, a live pass fed with each part's sound as it arrives (trait `Listen`,
   `LiveSound`). The driver gives it every frame the dictation took and the cuts, and answers the core's readings of
   live words from it; nothing of the record path waits on it.

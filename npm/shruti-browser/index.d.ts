@@ -290,6 +290,27 @@ export interface PhraseMarks {
   soundSha256?: string;
 }
 
+/** Why the client dropped a part on the device instead of sending it to be heard. */
+export type DiscardWhy = "silent" | "short";
+
+/**
+ * What the hub adds to a `discarded` event (`{ kind: "discarded", part, ... }`), each only when
+ * the discard said it; the committer's pull carries the same. shruti-browser says all three on
+ * every discard, so a host sees where every sample went: phrases, notHeard, discarded ranges and
+ * missing parts cover a dictation's samples, part after part, with no gap and no overlap.
+ */
+export interface DiscardedMarks {
+  /** The part's first sample on the dictation's clock. */
+  partStart?: number;
+  /** The part's samples (above 0). */
+  length?: number;
+  /**
+   * `"silent"`: the cutter judged it silent under `voicedRule: "share"`; `"short"`: a tail too
+   * short to hold words.
+   */
+  why?: DiscardWhy;
+}
+
 /** One dictation as this tab sees it. */
 export interface DictationHandle {
   readonly dictationId: string;
@@ -298,7 +319,8 @@ export interface DictationHandle {
   onState(listener: (state: TabState) => void): () => void;
   /**
    * Every hub message for the dictation: events, snapshots, live words, readiness, notes. A
-   * phrase event's `phrase` also carries the hub's {@link PhraseMarks}.
+   * phrase event's `phrase` also carries the hub's {@link PhraseMarks}, and a `discarded` event
+   * the part's {@link DiscardedMarks}.
    */
   onMessage(listener: (message: ServerMessage) => void): () => void;
   /**

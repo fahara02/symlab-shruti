@@ -389,7 +389,7 @@ export class Dictation {
         for (const item of held) {
           const { part, partStart } = this.renumbered(item);
           if (item.kind === "sound") this.sound(part, partStart, item.offset, item.pcm);
-          else if (item.kind === "discard") this.discard(part, partStart).catch(() => {});
+          else if (item.kind === "discard") this.discard(part, partStart, item.length, item.why).catch(() => {});
           else this.cut(part, partStart, item.length, item.voiced, item.mark).catch(() => {});
         }
       }
@@ -450,17 +450,18 @@ export class Dictation {
   }
 
   /**
-   * A part too short to hold words is dropped. The journal keeps the word "discard" (not its
-   * sound) until the hub says the part is discarded, so a discard lost with the link is sent
-   * again, and the hub never waits on that part.
+   * A part dropped on the device: `why` "short" (a tail too short to hold words) or "silent"
+   * (judged silent under voicedRule "share"). The journal keeps the word "discard" with the
+   * part's range and why (not its sound) until the hub says the part is discarded, so a discard
+   * lost with the link is sent again, the same, and the hub never waits on that part.
    */
-  async discard(part, partStart) {
+  async discard(part, partStart, length, why) {
     if (this.resyncing) {
-      this.held.push({ kind: "discard", part, partStart, generation: this.generation });
+      this.held.push({ kind: "discard", part, partStart, length, why, generation: this.generation });
       return;
     }
-    const kept = this.env.journal?.discard?.(this.id, part, partStart);
-    this.enqueue((s) => s.send({ kind: "discard", part }));
+    const kept = this.env.journal?.discard?.(this.id, part, partStart, length, why);
+    this.enqueue((s) => s.send(discardCommand(part, partStart, length, why)));
     await kept;
   }
 
@@ -481,7 +482,7 @@ export class Dictation {
       if (id !== this.id) return;
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
       if (row.kind === "cut") this.sendCut(row.part, row.partStart, row.length, row.voiced, row.mark);
-      else if (row.kind === "discard") this.enqueue((s) => s.send({ kind: "discard", part: row.part }));
+      else if (row.kind === "discard") this.enqueue((s) => s.send(discardCommand(row.part, row.partStart, row.length, row.why)));
       else this.enqueue((s) => s.sound({ part: row.part, partStart: row.partStart, offset: row.offset, pcm: row.pcm }).then((a) => ({ ...a, part: row.part })));
     }
   }
@@ -618,7 +619,7 @@ export class Dictation {
         // recogniser is asked about silence; its samples count as discarded, not sent.
         this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - cut.length);
         this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + cut.length;
-        this.discard(capture.part, cut.partStart).catch(() => {});
+        this.discard(capture.part, cut.partStart, cut.length, "silent").catch(() => {});
       } else {
         this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
       }
@@ -718,12 +719,12 @@ export class Dictation {
     if (last && this.silentPart(capture.cutter, last) && why !== "quotaFull") {
       this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
       this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + last.length;
-      kept = this.discard(capture.part, last.partStart);
+      kept = this.discard(capture.part, last.partStart, last.length, "silent");
       capture.part += 1;
     } else if (last && last.length < TAIL_SAMPLES_MIN && why !== "quotaFull") {
       // A scrap too short to hold words: dropped, so no recogniser is asked about it.
       this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
-      kept = this.discard(capture.part, last.partStart);
+      kept = this.discard(capture.part, last.partStart, last.length, "short");
       capture.part += 1;
     } else if (last) {
       kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
@@ -849,5 +850,19 @@ function cutCommand(part, partStart, length, voiced, mark = {}) {
   if (Number.isSafeInteger(mark.saidAtMs)) command.saidAtMs = mark.saidAtMs;
   const from = mark.rehomedFrom;
   if (typeof from?.dictationId === "string" && Number.isSafeInteger(from.part) && from.part >= 0) command.rehomedFrom = { dictationId: from.dictationId, part: from.part };
+  return command;
+}
+
+/**
+ * A discard command, with the part's range (`partStart`, `length` samples) and `why` ("silent" or
+ * "short") when known: a row an older version kept has none, and is sent bare.
+ */
+function discardCommand(part, partStart, length, why) {
+  const command = { kind: "discard", part };
+  if (Number.isSafeInteger(partStart) && partStart >= 0 && Number.isSafeInteger(length) && length > 0) {
+    command.partStart = partStart;
+    command.length = length;
+  }
+  if (why === "silent" || why === "short") command.why = why;
   return command;
 }

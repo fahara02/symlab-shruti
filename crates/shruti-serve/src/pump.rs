@@ -35,8 +35,8 @@ pub enum Outgoing {
     /// A message of the hub.
     Message(ServerMessage),
     /// A phrase event with what is known of its part (`label`, `saidAtMs`, `rehomedFrom`,
-    /// `soundSha256`).
-    Marked(ServerMessage, crate::marks::PartMark),
+    /// `soundSha256`), or a `discarded` event with its range and why.
+    Marked(ServerMessage, Box<crate::marks::PartMark>),
     /// The answer to a sync.
     Synced(u64),
     /// What did not fit in the client's last message; the stream ends after it.
@@ -182,7 +182,7 @@ impl Pump {
         Flow::Going
     }
 
-    /// A message as it goes out: a phrase with its part's marks, when the client gave some.
+    /// A message as it goes out: a phrase or a discard with its part's marks, when there are some.
     fn marked(&self, message: ServerMessage) -> Outgoing {
         let dictation = self
             .link
@@ -195,7 +195,7 @@ impl Pump {
             _ => None,
         };
         match mark {
-            Some(mark) => Outgoing::Marked(message, mark),
+            Some(mark) => Outgoing::Marked(message, Box::new(mark)),
             None => Outgoing::Message(message),
         }
     }
