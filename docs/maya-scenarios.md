@@ -1,0 +1,67 @@
+# Maya scenarios: the browser-engine suite as seeded fault tests (30 Dec 2026)
+
+Neutral wording, so this can go into a public repository. **Host** = the application that embeds the engine. **Speaker tab** = the page that holds the microphone.
+
+**Every scenario runs against both the fake hub and the real hub, seeded and deterministic.** A red result blocks a release.
+
+## Common pass criteria (apply to every scenario unless it says otherwise)
+
+| Rule | What it means |
+|---|---|
+| **Zero loss (sample accounting)** | For each dictation: samples captured = samples heard + samples marked not heard + samples of discarded tails (counted separately). Per part: no part shorter than its journal rows say. |
+| **Zero duplicates** | Each (dictationId, part) yields one phrase; across a re-home, the same `soundSha256` is never committed twice. |
+| **Zero orphan rows** | The device journal is empty within 10 s after every part is confirmed (phrase, notHeard, discarded, missing), and after `synced()`. Count again at +180 s. |
+| **Truthful state** | Every state the page shows is true (no `micFailed` without a microphone error; no `speaking` without a live capture). |
+| **No unhandled errors** | No unhandled rejections or errors on the page or in the worker. |
+| **Bounded stop** | Stopping the capture takes ≤ 200 ms (no drain timeout). |
+
+## Scenarios
+
+| # | Name | Setup | Fault | Pass criteria (in addition to the common ones) |
+|---|---|---|---|---|
+| S1 | Single speaker | 1 tab, 60 s of speech, the dictation profile (minPartMs 1500, lookBackMs 300, lookBackMarginMs 60) | none | first phrase ≤ 3 s after speech starts; 0 cuts at exactly hardMax; mid-word cuts ≤ 5 % of parts (from word timings); journal empty ≤ 50 ms after `synced()` |
+| S2 | Two tabs, one dictation | tab A speaks; tab B attaches | B attaches; B takes over; A closes | B shows `speakerElsewhere`; after takeover A shows `replaced` and its microphone is released; when the speaker tab closes, the other shows `speakerGone` within 1 s |
+| S3 | Back/forward cache | the speaker tab navigates away and back | page hide/show (bfcache restore if the browser does it) | it returns as a viewer; it never takes the speaker back by itself |
+| S4 | Network cut 65 s | 1 tab speaking | the network is cut for 65 s mid-speech (proxy off), then restored | zero loss; resumed ≤ 2 s after restore; catch-up ≥ 4× real time; the kept-parts count is correct while offline |
+| S4h | Hub down 60 s | 1 tab speaking | the hub process is killed for 60 s, then restarted | the capture survives; no `micFailed`; resend from the first unconfirmed part |
+| S5 | Long outage with re-home | 1 tab speaking; expiry 120 s | offline 130 s (the dictation expires), then restored | re-home to a new dictation; every sample heard exactly once; `rehomedFrom` set on moved parts; **run ×5 with lookBackMs 0 and ×5 with 300** |
+| S6 | No SharedWorker | as S2, with SharedWorker unavailable | as S2 | as S2; a plain `speak()` while another tab holds the speaker gives `speakerElsewhere` (never an error); a third tab shows the correct state |
+| S7 | One microphone, two dictations | two tabs on two dictations | both try to speak; one takes over | the second shows `micElsewhere`; takeover across dictations works; no tail under 250 ms reaches a recogniser |
+| S8 | Speaker tab crash | 1 tab speaking, 1 viewer | the speaker tab's renderer crashes / hangs | the viewer shows `speakerGone` within 0.5 s (crash) or 5 s (hang) |
+| S9 | Host admin API | the hub with host hooks | open, list, pull and ack commits, end; grant then revoke a person mid-speech; a wrong admin token or peer | each answer is as documented; a revoke closes the person's session ≤ 1 s with the host's reason; wrong token/peer refused before anything else |
+| S10 | Sound forwarding | a profile with sound forwarding to a host sink | the sink answers 500 three times, then 204; then a sink answering 410 | every part arrives once, digest matching, with tenant and person headers; the spool is empty after; 410 releases the sound |
+| S11 | Part labels and spoken time | 1 tab | `label("x")` mid-part; `label(null)` later | the open part is cut at the call; later parts carry the label until cleared; `saidAtMs` on every phrase, strictly increasing, within 50 ms of the audio clock |
+| S12 | Second `speak()` in one tab | 1 tab speaking | `speak()` again with a new capture | the old capture stops and releases its microphone; the new one keeps speaking |
+| S13 | Silence | 1 tab | 1 s of silence mid-speech; a 10 s fully silent recording | zero rows left; no phrase invented from silence |
+| S14 | Look-back cut | as S1 | lookBackMs 0 vs 300 | with 300: 0 hard cuts landing at hardMax, 0 mid-word hard cuts, no measurable added live-word delay; every part whole |
+| S15 | Key terms and quiet speech | a profile word list (10 terms) | speech at −20 dB with gain control off; pure silence | quiet speech gets the list; silence gets none and no invented words |
+
+## Fault matrix (engine standard §5, neutral)
+
+| Fault | Expected |
+|---|---|
+| Network off 10 s / 3 min / 30 min mid-speech | speech continues locally; "kept on this device: N min"; everything arrives on return |
+| Speaker tab killed while recording | the next open shows the kept recording and sends it |
+| Browser and OS restart | as above |
+| A second tab on the same target | viewer; "listening in another tab"; explicit takeover only |
+| A second device for the same person | as above, across devices |
+| Laptop sleep / phone lock | a typed state; resume or a clear stop; never silent |
+| Microphone unplugged / switched | a discontinuity is marked; capture continues on the new device |
+| Hub restart / deploy | resume ≤ 5 s from the journals |
+| Host restart | commits wait in the hub; resume on start; exactly once |
+| Host database down 5 min | commits wait (bounded hold); nothing lost; an alert |
+| A recogniser down / slow | fail over to the next; the live pass may pause; the record never loses a part |
+| Consent withdrawn mid-speech | every session stops ≤ 1 s; parts said before the withdrawal are kept (by `saidAtMs`) |
+| Storage nearly full | a warning at the low mark; refuse a new recording at the high mark; never evict unconfirmed rows |
+| Device clock jump | ordering by sample counters; no reordering |
+| Site data cleared mid-recording | `keyLost` / `evicted` reported once; the hub records the parts as lost |
+
+## Seeds and determinism
+
+- Each scenario takes a seed that fixes:
+  - network cut start and length (± jitter);
+  - the recogniser's scripted answers and latencies;
+  - kill points;
+  - speech file and offset.
+- A failure prints its seed and replays bit-for-bit.
+- The real-hub runs use the scripted recogniser by default; only S1, S14 and S15 may use a real recogniser, once per release candidate.
