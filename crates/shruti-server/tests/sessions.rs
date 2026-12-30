@@ -17,7 +17,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use shruti_core::{Answer, DurationMs, Event, EventKind, Frame, PartNo, SampleOffset, Samples, Seq};
+use shruti_core::{
+    Answer, DurationMs, Event, EventKind, Frame, PartNo, SampleOffset, Samples, Seq,
+};
 use shruti_server::contract::fixture::{
     Fixture, HEARD, PROFILE, RESUME_SECONDS, cut, focus_on_notes, frame, hub_settings, part_start,
     say,
