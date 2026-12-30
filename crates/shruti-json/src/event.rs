@@ -144,9 +144,10 @@ fn item_ids(items: &[ItemId]) -> Value {
     Value::Array(items.iter().map(|item| Value::from(item.0)).collect())
 }
 
-/// `{ part, start, length, text, language, recogniser, confidence, doubt, gaps, times }`.
+/// `{ part, start, length, text, language, recogniser, confidence, doubt, gaps, times }`, and
+/// `fromUnvoiced: true` for words written for a part the client heard no voice in.
 fn phrase_json(phrase: &Phrase) -> Value {
-    json!({
+    let mut value = json!({
         "part": phrase.part.0,
         "start": phrase.start.0,
         "length": phrase.length.0,
@@ -157,7 +158,14 @@ fn phrase_json(phrase: &Phrase) -> Value {
         "doubt": doubt_json(phrase.doubt),
         "gaps": gaps_json(&phrase.gaps),
         "times": stretches_json(&phrase.times),
-    })
+    });
+    // Only when set, so a phrase of a part with a voice reads as it always has.
+    if phrase.from_unvoiced
+        && let Some(object) = value.as_object_mut()
+    {
+        let _old = object.insert("fromUnvoiced".to_owned(), Value::Bool(true));
+    }
+    value
 }
 
 /// `{ provisional, lowConfidence, unchecked, disputed, unasked }`.
@@ -202,7 +210,8 @@ fn not_heard_json(not_heard: &NotHeard) -> Value {
     })
 }
 
-/// `"noRecogniser"`, `"allFailed"`, `"tooManyGaps"`, `"tooShort"` or `"emptyAnswer"`.
+/// `"noRecogniser"`, `"allFailed"`, `"tooManyGaps"`, `"tooShort"`, `"emptyAnswer"` or
+/// `"unvoiced"` (silence).
 pub(crate) fn not_heard_reason_json(reason: NotHeardReason) -> &'static str {
     match reason {
         NotHeardReason::NoRecogniser => "noRecogniser",
@@ -210,6 +219,7 @@ pub(crate) fn not_heard_reason_json(reason: NotHeardReason) -> &'static str {
         NotHeardReason::TooManyGaps => "tooManyGaps",
         NotHeardReason::TooShort => "tooShort",
         NotHeardReason::EmptyAnswer => "emptyAnswer",
+        NotHeardReason::Unvoiced => "unvoiced",
     }
 }
 

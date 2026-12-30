@@ -195,7 +195,7 @@ the field, for "go to <name>".
 | `kind` | Other keys | Meaning |
 |---|---|---|
 | `sound` | `part`, `partStart`, `offset`, `pcm` (array of samples −32768 to 32767) | Sound of a part. Prefer `dictation.sound`. |
-| `cut` | `part`, `partStart`, `length`, `voiced?` | The part is complete with `length` samples. `voiced` (default `true`, the safe side) says whether the host's speech detector heard a voice in it: a part too short for every recogniser, or answered with empty text, is then not heard (`tooShort`, `emptyAnswer`) and must be looked at; with `voiced: false` it is silence and ends quietly. A short "no" can decide a meaning, so leave `voiced` out when unsure. Written back only when `false`. |
+| `cut` | `part`, `partStart`, `length`, `voiced?` | The part is complete with `length` samples. `voiced` (default `true`, the safe side) says whether the host's speech detector heard a voice in it: a part too short for every recogniser, or answered with empty text, is then not heard (`tooShort`, `emptyAnswer`) and must be looked at; with `voiced: false` it is silence: it is heard with no word list and ends as `notHeard` with the reason `unvoiced` (no phrase, nothing to look at). A short "no" can decide a meaning, so leave `voiced` out when unsure. Written back only when `false`. |
 | `discard` | `part` | The part was no speech. |
 | `pause` | | Sound is refused until `unpause`. |
 | `unpause` | | |
@@ -286,7 +286,7 @@ Every event is `{ seq, at, kind, … }`: its number from 1 without holes, its mo
 | `started` | `settings`: `{ sampleRateHz, keepsSound, language, recognisers: [{ name, languages, answerBudgetMs, fallback, shortestMs }], fieldCount, limits, secondHearing, liveWords, placement, lowConfidencePermille, thirdHearing, switchLanguageByScript }` |
 | `rebuilt` | `epoch` |
 | `phrase` | `phrase`: `{ part, start, length, text, language, recogniser, confidence, doubt, gaps, times }` |
-| `notHeard` | `notHeard`: `{ part, start, length, reason, gaps }`; `reason` is `"noRecogniser"`, `"allFailed"`, `"tooManyGaps"`, `"tooShort"` (a voice was heard but the part was shorter than every recogniser takes) or `"emptyAnswer"` (a voice was heard but the recogniser answered with no text); the last two mean something was said here that nobody understood, and the part is listed in `readiness().notHeard` |
+| `notHeard` | `notHeard`: `{ part, start, length, reason, gaps }`; `reason` is `"noRecogniser"`, `"allFailed"`, `"tooManyGaps"`, `"tooShort"` (a voice was heard but the part was shorter than every recogniser takes) , `"emptyAnswer"` (a voice was heard but the recogniser answered with no text) or `"unvoiced"` (silence: the cut said no voice was heard, and no words came); `tooShort` and `emptyAnswer` mean something was said here that nobody understood, and the part is listed in `readiness().notHeard`; an `unvoiced` part is not (it only accounts for its samples) |
 | `discarded` | `part` |
 | `missing` | `missing`: `{ part, last, from, to }`: parts `part` to `last` never arrived; `to` is `null` when the end is not known |
 | `languageSet` | `from` (a part), `code` |

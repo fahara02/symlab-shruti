@@ -353,6 +353,7 @@ const fn reason_name(reason: NotHeardReason) -> &'static str {
         NotHeardReason::TooManyGaps => "tooManyGaps",
         NotHeardReason::TooShort => "tooShort",
         NotHeardReason::EmptyAnswer => "emptyAnswer",
+        NotHeardReason::Unvoiced => "unvoiced",
     }
 }
 
