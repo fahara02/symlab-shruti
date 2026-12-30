@@ -50,6 +50,21 @@ export interface CutPolicy {
    * frame (it is at least `lookBackMs`) every frame of the look-back is searched, as with 0.
    */
   lookBackMarginMs?: number;
+  /**
+   * When a cut is `voiced`, and whether silence is merged. Every cut gives `voicedFrames` (its
+   * 20 ms frames judged a voice) and `frames` under either rule, so a host can measure first.
+   * - "any" (the default): voiced when any one frame was a voice; silence is cut like speech.
+   * - "share": voiced when speech-like, `voicedFrames * 20 >= frames` (one frame in twenty, as
+   *   the hub). While the open part is not speech-like it is not cut at a pause: it grows until a
+   *   voice starts or until `hardMaxMs`, and such a part is cut with `why: "silence"`.
+   */
+  voicedRule?: "any" | "share";
+  /**
+   * Under `voicedRule: "share"`: when a voice starts after at least `minPartMs` of a part that is
+   * not speech-like, the part is cut this much before the voice (whole 20 ms frames), so the
+   * speech part begins slightly before it (default 100, at most 500 and at most `minPartMs - 20`).
+   */
+  leadInMs?: number;
 }
 
 /** How much sound the device may keep while the hub does not have it yet. */

@@ -6,6 +6,20 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `shruti-cut` and its JavaScript port (`npm/shruti-browser/src/cut.js`): each cut gives `voiced_frames` and `frames`
+  (`voicedFrames`, `frames` in JavaScript), the 20 ms frames judged a voice and all its frames. A new opt-in policy
+  field `voiced_rule` (`VoicedRule`, JavaScript `voicedRule`): `"any"`, the default, keeps today's cuts and `voiced`
+  (any one frame a voice); `"share"` makes a cut `voiced` only when speech-like, at least one frame in twenty a voice
+  (`speech_like`, `speechLike`), and merges silence: while the open part is not speech-like it is not cut at a pause,
+  but grows until a voice starts (cut `lead_in_ms` before it, when at least `min_part_ms` lies before) or until
+  `hard_max_ms`, with the new why `silence` (`CutWhy::Silence`). So under `"share"` a stretch of silence or room noise
+  becomes few parts, none voiced, instead of one part every `min_part_ms`. New policy field `lead_in_ms` (`leadInMs`,
+  default `LEAD_IN_MS_DEFAULT` = 100, at most 500 and `min_part_ms - 20`, refused as `PolicyError::LeadIn`). `Cut`
+  gains two fields, `CutWhy` a variant and `CutPolicy` two fields. Vectors gain the counts, per-case policy overrides
+  (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
+
 ### Added
 
 - `shruti-hear`: `World::listen`, a live pass fed with each part's sound as it arrives (trait `Listen`,
