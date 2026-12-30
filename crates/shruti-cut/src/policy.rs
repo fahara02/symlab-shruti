@@ -28,7 +28,52 @@ pub struct CutPolicy {
     /// at least `look_back_ms`), every frame of the look-back is searched, as with 0.
     /// [`LOOK_BACK_MARGIN_MS_DEFAULT`] unless a host has reason to change it.
     pub look_back_margin_ms: u64,
+    /// When a part is voiced, and whether silence is merged; see [`VoicedRule`].
+    pub voiced_rule: VoicedRule,
+    /// Under [`VoicedRule::Share`]: when a voice starts after at least `min_part_ms` of a part
+    /// that is not speech-like, the part is cut this much (in whole 20 ms frames) before the
+    /// voice's first frame, so the speech part begins slightly before the voice. Unused under
+    /// [`VoicedRule::Any`]. [`LEAD_IN_MS_DEFAULT`] unless a host has reason to change it; at most
+    /// 500, and at most `min_part_ms - 20`.
+    pub lead_in_ms: u64,
 }
+
+/// When a cut is `voiced`, and whether silence is merged. Every cut gives its `voiced_frames`
+/// and `frames` under either rule, so a host can measure before it switches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum VoicedRule {
+    /// `"any"`, the default: voiced when any one frame was a voice, and silence is cut like
+    /// speech (at `long_pause_ms` once past `min_part_ms`).
+    #[default]
+    Any,
+    /// `"share"`: voiced when speech-like ([`crate::speech_like`]: at least one frame in twenty
+    /// a voice), and silence is merged: while the open part is not speech-like it is not cut at
+    /// a pause, but grows until a voice starts or until `hard_max_ms`.
+    Share,
+}
+
+impl VoicedRule {
+    /// Its name, as in the vectors and the JavaScript port's `voicedRule`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            VoicedRule::Any => "any",
+            VoicedRule::Share => "share",
+        }
+    }
+
+    /// Whether a part with these counts is voiced under this rule.
+    #[must_use]
+    pub const fn voiced(self, voiced_frames: u32, frames: u32) -> bool {
+        match self {
+            VoicedRule::Any => voiced_frames > 0,
+            VoicedRule::Share => crate::speech_like(voiced_frames, frames),
+        }
+    }
+}
+
+/// The usual `lead_in_ms`: five 20 ms frames.
+pub const LEAD_IN_MS_DEFAULT: u64 = 100;
 
 /// The usual `look_back_margin_ms`: three 20 ms frames.
 pub const LOOK_BACK_MARGIN_MS_DEFAULT: u64 = 60;
@@ -56,6 +101,8 @@ pub enum PolicyError {
     LookBack,
     /// `look_back_margin_ms` over 1000.
     LookBackMargin,
+    /// `lead_in_ms` over 500, or over `min_part_ms - 20`.
+    LeadIn,
     /// The detector's ratio is under 101 percent or over 10,000.
     Ratio,
     /// The detector's least level is over 32,767.
@@ -77,6 +124,7 @@ impl PolicyError {
             PolicyError::Gap => "gapMs",
             PolicyError::LookBack => "lookBackMs",
             PolicyError::LookBackMargin => "lookBackMarginMs",
+            PolicyError::LeadIn => "leadInMs",
             PolicyError::Ratio => "ratioPercent",
             PolicyError::LevelMin => "levelMin",
             PolicyError::SampleRate => "sampleRate",
@@ -124,6 +172,9 @@ impl CutPolicy {
         }
         if self.look_back_margin_ms > 1_000 {
             return Err(PolicyError::LookBackMargin);
+        }
+        if self.lead_in_ms > 500 || self.lead_in_ms > self.min_part_ms.saturating_sub(20) {
+            return Err(PolicyError::LeadIn);
         }
         Ok(())
     }
