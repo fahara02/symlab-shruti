@@ -742,9 +742,9 @@ export class Dictation {
       else {
         if (this.stalled === capture) this.fromStalled(capture, event);
         if (this.capture === capture) this.fromCapture(event);
+        // Closed on the next turn, after Ison's reader has answered "drained" for this end.
+        else if (event.type === "end" || event.type === "error") setTimeout(() => capture.closeNow?.(), 0);
       }
-      // Closed on the next turn, after Ison's reader has answered "drained" for this end.
-      else if (event.type === "end" || event.type === "error") setTimeout(() => capture.closeNow?.(), 0);
     });
     this.changed();
   }
