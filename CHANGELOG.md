@@ -6,6 +6,17 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Upgrading
+
+- Ship the hub before the browser package. A hub older than this release ends the session on
+  the new `lostOnDevice` command (and refuses a cut carrying `rehomedFrom`). While older hubs are
+  still in use, set `journal.reportLost: false` in the browser package: that is the bridge
+  setting until every hub is updated.
+- The journal's `bytesMax` and `ageMaxMs` are none unless given: no unconfirmed row is dropped
+  by default any more, and the quota governs storage. Set them to keep the old dropping.
+- Cutting is unchanged unless a profile sets `voicedRule: "share"`; `skip_silent` on a setu
+  recogniser is off unless set.
+
 ### Changed
 
 - `shruti-cut` and its JavaScript port (`npm/shruti-browser/src/cut.js`): each cut gives `voiced_frames` and `frames`
