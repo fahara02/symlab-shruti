@@ -55,7 +55,7 @@ export class Scope {
       locks: this.locks,
       storage: {
         persist: async () => true,
-        estimate: async () => ({ usage: browser.usage(), quota: browser.quotaBytes }),
+        estimate: async () => ({ usage: browser.usage() + browser.otherUsage, quota: browser.quotaBytes }),
       },
     };
     this.indexedDB = browser.idb.api();
@@ -196,6 +196,8 @@ export class Browser {
     this.name = name;
     this.sharedWorker = sharedWorker;
     this.quotaBytes = quotaBytes;
+    /** Bytes the origin keeps besides the journal's rows (another app's data, say). */
+    this.otherUsage = 0;
     this.locks = new LockManager();
     this.idb = new FakeIndexedDB();
     this.tabs = [];
@@ -282,7 +284,9 @@ export class Browser {
       cutting: options.cutting ?? run.cutting,
       detector: options.detector,
       speakerSilentMs: options.speakerSilentMs,
-      journal: options.journal === false ? false : { owner: options.owner ?? "person-a", key: async () => run.key },
+      journal: options.journal === false ? false : { owner: options.owner ?? "person-a" },
+      quota: options.quota,
+      onJournal: (event) => tab.note({ kind: "journal", event }),
       getToken: async () => ({ token: run.hub.token }),
       onGone: async (dictationId) => {
         const replacement = await run.hub.replacement(dictationId, options.profile ?? run.profile);
@@ -351,6 +355,8 @@ export class Tab {
       tab.browser.run.observe({ kind: "hubMessage", tab: tab.label, dictationId: handle.dictationId, message });
     });
     handle.onCaptureStopped?.((why) => log.stops.push({ at: Date.now(), why }));
+    log.resumes = [];
+    handle.onResumeWanted?.(() => log.resumes.push({ at: Date.now() }));
     this.handles.push(log);
     return log;
   }

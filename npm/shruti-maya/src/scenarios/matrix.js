@@ -186,3 +186,71 @@ export const MATRIX = [
   { fault: "Device clock jump", by: "-", status: "not yet", note: "needs a scope clock that can jump" },
   { fault: "Site data cleared mid-recording", by: "-", status: "not yet", note: "keyLost / evicted are being built now" },
 ];
+
+/**
+ * The device's room fills mid-recording (Sanchay's quota, `hardBytes`): the capture pauses at its
+ * exact sample (tab state quotaFull); once room is free the worker asks for the microphone again
+ * (resumeWanted) and the recording goes on from that sample. The parts of the whole recording tile
+ * the source sound with no gap or overlap, and the digest of their joined samples is the source's.
+ * The quota is the engine's own (src/quota.js, made by the worker from navigator.storage.estimate);
+ * Maya's emulated estimate counts the journal's rows.
+ */
+const quotaFull = {
+  id: "MQ",
+  name: "Storage full mid-recording (quotaFull)",
+  async run(ctx) {
+    const { createHash } = await import("node:crypto");
+    const browser = await ctx.browser({ quotaBytes: 50_000_000 });
+    const tab = await browser.openTab("A", { quota: { softBytes: 120_000, hardBytes: 240_000, everyMs: 500 } });
+    const log = await tab.open(ctx.profileName, "speaker");
+    const sound = ctx.talk(ctx.scale(24_000, 40_000));
+    // Offline, so the rows stay until the hub has them and the room fills.
+    ctx.hub.net.cut();
+    const first = await tab.speak(log, sound.samples, { speed: 2 });
+    const paused = await ctx.until(() => log.stops.some((s) => s.why === "quotaFull"), 20_000, 10);
+    ctx.expect("at the hard cap the capture pauses (quotaFull)", paused, `stops: ${log.stops.map((s) => s.why).join(", ") || "none"}; state ${ctx.stateKind(log)}`);
+    if (!paused) {
+      ctx.hub.net.restore();
+      return;
+    }
+    const shown = await ctx.waitState(log, "quotaFull", 2_000);
+    ctx.expect("the tab shows quotaFull", shown !== null || ctx.stateKind(log) === "offline", `shows ${ctx.stateKind(log)}`);
+    await ctx.sleep(300);
+    const at = await ctx.taken();
+    ctx.note(`paused at sample ${at} (the page had handed over ${first.captured})`);
+    // Room frees once the hub has the parts.
+    ctx.hub.net.restore();
+    const wanted = await ctx.until(() => log.resumes.length > 0, 20_000, 20);
+    ctx.expect("once room is free, resumeWanted", wanted, wanted ? `after ${log.resumes[0].at - first.stoppedAt} ms` : `state ${ctx.stateKind(log)}`);
+    if (!wanted) return;
+    // The page starts its microphone again: the sound goes on from the sample the worker took last.
+    const second = await tab.speak(log, sound.samples, { speed: 2, from: at });
+    await ctx.until(() => !second.live, 30_000, 50);
+    await ctx.account(20_000);
+    // The parts tile the source from 0 with no gap or overlap, and each holds the source's samples.
+    const l = ctx.ledger();
+    const ends = [...l.phrases.map((p) => ({ ...p, sha: p.soundSha256 })), ...l.notHeard].filter((p) => p.dictationId === log.handle.dictationId).sort((a, b) => a.part - b.part);
+    let pos = 0;
+    const problems = [];
+    const joined = createHash("sha256");
+    const bytes = (from, to) => {
+      const slice = sound.samples.slice(from, to);
+      return new Uint8Array(slice.buffer);
+    };
+    for (const p of ends) {
+      if (p.start !== pos) problems.push(`part ${p.part} starts at ${p.start}, expected ${pos} (${p.start > pos ? "gap" : "overlap"})`);
+      if (p.sha && p.sha !== createHash("sha256").update(bytes(p.start, p.start + p.length)).digest("hex")) problems.push(`part ${p.part}: soundSha256 is not the source's samples`);
+      joined.update(bytes(p.start, p.start + p.length));
+      pos = p.start + p.length;
+    }
+    const source = createHash("sha256").update(bytes(0, pos)).digest("hex");
+    const digest = joined.digest("hex");
+    ctx.expect("no gap or overlap; the joined parts' digest is the source's", ends.length > 0 && problems.length === 0 && digest === source, `${ends.length} part(s) over ${pos} samples of ${sound.samples.length}; joined ${digest.slice(0, 12)} vs source ${source.slice(0, 12)}${problems.length ? `; ${problems.slice(0, 3).join("; ")}` : ""}`);
+    await ctx.orphans(browser);
+  },
+};
+
+MATRIX_TESTS.push(quotaFull);
+MATRIX.find((row) => row.fault === "Storage nearly full").by = "MQ (the hard cap mid-recording: pause, resumeWanted, no gap)";
+MATRIX.find((row) => row.fault === "Storage nearly full").status = "covered";
+MATRIX.find((row) => row.fault === "Storage nearly full").note = "the soft-cap warning and refusing a new recording are checked by npm/shruti-browser's tests";

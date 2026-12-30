@@ -9,17 +9,18 @@ is the package `@fhr-den/symlab-shruti-maya` in `npm/shruti-maya`: plain JavaScr
 ```sh
 cargo build -p shruti-serve --bin shruti-server            # the real hub (a debug build is fine)
 export SHRUTI_SERVER=$PWD/target/debug/shruti-server
-node npm/shruti-maya/bin/maya.js --hub both --profile fast  # what CI runs
+node npm/shruti-maya/bin/maya.js --hub both --profile fast --jobs 2  # what CI runs
 node npm/shruti-maya/bin/maya.js --scenario S5 --seed 42 --hub fake
 node npm/shruti-maya/bin/maya.js --matrix                   # the fault matrix: each row, what covers it
 ```
 
 | Option | Meaning |
 |---|---|
-| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S15`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MS`, `MF`). Default: all. |
+| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S15`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MS`, `MF`, `MQ`). Default: all. |
 | `--seed <n>` | The seed (0 to 4294967295). Default 1. A scenario run several times (S5) derives one seed per run. |
 | `--hub fake\|real\|both` | Which hub. `both` runs the two side by side. The real hub needs `SHRUTI_SERVER`; without it every real run is `skipped`. |
 | `--profile fast\|full` | `fast` (CI) scales long waits down; `full` (or `MAYA_FULL=1`) uses the lengths the scenarios name. |
+| `--jobs <n>` | Scenarios run at once on each hub (1 to 8, default 1); each has its own hub and browsers. |
 | `--json` | Every result with every check, as JSON on stdout. |
 
 It prints one line per scenario and hub: `ok`, `red`, `emulated` (passed, but some of it was emulated; listed
@@ -115,6 +116,20 @@ A check that cannot be made is reported as `skipped(<reason>)`, never as ok.
 | Microphones | Ison's capture contract on a `MessagePort` | real devices, unplugging, switching |
 
 Matrix rows not covered yet are listed by `--matrix` with their reason (`not yet`).
+
+## Two cases in detail
+
+- **S5 under `voicedRule: "share"`.** Runs 10 and 11 of S5 cut with `voicedRule: "share"`, so a part judged
+  silent is discarded on the device. Its samples are neither taken nor lost (the worker's `silentSamples`); the
+  part sequence of each dictation must stay continuous (every part number ends: phrase, `notHeard`, `discarded`,
+  `missing`, or quietly); and when the discard command and the `discarded` event carry their range (`partStart`,
+  `length`), phrases, `notHeard` and discarded ranges must tile the timeline and add up to every sample. Without
+  those fields the last check is `skipped(needs discard ranges)`.
+- **MQ, the device's room full mid-recording.** The engine's own quota (`quota: { softBytes, hardBytes }`, made in
+  the worker from `navigator.storage.estimate`, which Maya answers from the journal's rows) reaches its hard cap
+  while offline: the capture pauses at its exact sample (`quotaFull`); once the hub has the parts and the rows go,
+  `resumeWanted` comes and the page speaks on from that sample. The parts must tile the source sound with no gap or
+  overlap, each part's `soundSha256` its source samples', and the joined parts' digest the source's.
 
 ## Adding a scenario
 

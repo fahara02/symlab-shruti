@@ -78,4 +78,4 @@ jobs:
         run: (cd npm/shruti-maya && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
       - name: Maya's scenarios on both hubs
         timeout-minutes: 15
-        run: SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" node npm/shruti-maya/bin/maya.js --hub both --profile fast
+        run: SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" node npm/shruti-maya/bin/maya.js --hub both --profile fast --jobs 2

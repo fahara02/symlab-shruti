@@ -138,6 +138,12 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       for (const b of ctx.browsers) for (const w of b.allWorkers) sum += w.coordinator()?.stats.partsSentSamples ?? 0;
       return sum;
     };
+    /** Samples every worker discarded as silent parts (voicedRule "share"). */
+    ctx.silent = () => {
+      let sum = 0;
+      for (const b of ctx.browsers) for (const w of b.allWorkers) sum += w.coordinator()?.stats.silentSamples ?? 0;
+      return sum;
+    };
     ctx.workerErrors = () => {
       let sum = 0;
       for (const b of ctx.browsers) for (const w of b.allWorkers) sum += w.coordinator()?.stats.workerErrors ?? 0;
@@ -159,7 +165,7 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       let last = null;
       await ctx.until(async () => {
         const l = ctx.ledger();
-        const acc = checks.accounting({ ledger: l, taken: await taken(), captures: ctx.captures() })[0];
+        const acc = checks.accounting({ ledger: l, taken: await taken(), captures: ctx.captures(), silent: ctx.silent() })[0];
         last = acc;
         return acc.ok;
       }, ms, 50);
@@ -208,7 +214,7 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
     ctx.account = async (ms = ctx.settleMs ?? 15_000) => {
       ctx.accounted = true;
       await ctx.settle(null, ms);
-      for (const c of checks.accounting({ ledger: ctx.ledger(), taken: await ctx.taken(), captures: ctx.captures() })) ctx.check(c);
+      for (const c of checks.accounting({ ledger: ctx.ledger(), taken: await ctx.taken(), captures: ctx.captures(), silent: ctx.silent() })) ctx.check(c);
     };
 
     await scenario.run(ctx);

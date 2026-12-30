@@ -49,7 +49,7 @@ export function ledger(tabs, observed) {
     if (event.kind === "phrase") phrases.push({ dictationId, at, tab, ...event.phrase });
     else if (event.kind === "notHeard") notHeard.push({ dictationId, at, ...event.notHeard });
     else if (event.kind === "missing") missing.push({ dictationId, at, ...event.missing });
-    else if (event.kind === "discarded") discarded.push({ dictationId, at, part: event.part });
+    else if (event.kind === "discarded") discarded.push({ dictationId, at, ...event, kind: undefined, seq: undefined });
   }
   const cuts = new Map();
   const voiceless = new Map();
@@ -67,7 +67,7 @@ export function ledger(tabs, observed) {
 }
 
 /** Zero loss and zero duplicates. `taken`: the workers' partsSentSamples; `captures`: every capture. */
-export function accounting({ ledger: l, taken, captures }) {
+export function accounting({ ledger: l, taken, captures, silent = 0 }) {
   const out = [];
   const heard = new Map();
   const dups = [];
@@ -88,8 +88,9 @@ export function accounting({ ledger: l, taken, captures }) {
   const H = [...heard.values()].reduce((a, b) => a + b, 0);
   const C = captures.reduce((a, c) => a + c.captured, 0);
   const K = taken;
-  const tails = C - K;
-  const detail = `captured ${C}, taken ${K}, heard ${H} (phrases ${l.phrases.length}, notHeard ${l.notHeard.length}, voiceless ${l.voiceless.size}), tails ${tails} over ${captures.length} capture(s)`;
+  // Parts discarded on the device as silent (voicedRule "share") are neither taken nor lost.
+  const tails = C - K - silent;
+  const detail = `captured ${C}, taken ${K}, heard ${H} (phrases ${l.phrases.length}, notHeard ${l.notHeard.length}, voiceless ${l.voiceless.size})${silent ? `, discarded as silent ${silent}` : ""}, tails ${tails} over ${captures.length} capture(s)`;
   if (H === K && l.missing.length === 0 && tails >= 0 && tails <= TAIL_MAX * Math.max(1, captures.length)) out.push(ok("zero loss (sample accounting)", detail));
   else {
     const why = [];

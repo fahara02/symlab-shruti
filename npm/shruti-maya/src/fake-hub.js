@@ -350,7 +350,10 @@ export class FakeHub {
         r.cuts.delete(command.part);
         r.sound.delete(command.part);
         answer({ kind: "taken" });
-        this.emit(r, { kind: "discarded", part: command.part });
+        // A discard that says its range (`partStart`, `length`, `why`) is told with it.
+        const range = {};
+        for (const key of ["partStart", "length", "why"]) if (command[key] !== undefined) range[key] = command[key];
+        this.emit(r, { kind: "discarded", part: command.part, ...range });
         this.commit(r);
         return;
       }
