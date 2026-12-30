@@ -3,7 +3,7 @@
 Nadi (নাড়ি, the pulse) is how a host watches Shruti run: one trace per dictation from the browser
 through the hub to the recognisers and the host, the device's own measurements, the budgets as
 Prometheus metrics, typed alerts, and an optional OTLP export. Requirements: `REQ-NADI-001` to
-`REQ-NADI-011` in [requirements.md](requirements.md).
+`REQ-NADI-012` in [requirements.md](requirements.md).
 
 What never goes into telemetry: sound, text, words, names, person ids or tenant names. Metric
 labels are fixed names (budgets, sides, states, whys) and the host's own `site`; there is no label
@@ -196,5 +196,8 @@ const shruti = await openShrutiBrowser({ url, journal, nadi: { traceparent: true
   a catch-up itself.
 - P13 starts at the new process's start, not at the old one's drain: the drain's own time is
   `shruti_drain_seconds` of the process before.
+- P13 is timed once per dictation rebuilt from the journal at the start, by that dictation's own
+  first resumed frame. A speaker that attaches again for any other reason (a takeover, a tab or
+  worker handing over, a resend after a network blip) times P4 only, however long after the start.
 - P3 ends at the committer's ack, the hub's view of "saved"; a committer that acks before its
   write is durable makes it shorter than the truth.

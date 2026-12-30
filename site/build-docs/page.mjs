@@ -17,8 +17,8 @@ export const NAVIGATION = [
 ];
 
 const NOTICE =
-  "Symlab Shruti is pre-release software under the MIT licence. It is not certified, it is not a medical " +
-  "device, and it makes no claim of compliance with any standard.";
+  "Symlab Shruti is pre-release software under the MIT licence. It is not certified, and it makes no " +
+  "claim of compliance with any standard.";
 
 /** A link target in docs/NAME.md, as it should stand in site/docs/NAME.html. */
 export function pageHref(href, rendered) {

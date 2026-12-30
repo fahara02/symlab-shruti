@@ -4,7 +4,7 @@
 the words, the form filling in, and the questions to answer. It speaks gRPC, WebSocket, server-sent events and plain
 HTTP, over HTTP/1.1 and HTTP/2, with or without TLS, all on one port. It lets nobody in until you say who may come.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ## Contents
 

@@ -20,6 +20,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
   hub first, or set `segmentMarks: false` in the browser package while older hubs are in use. With it off the parts
   are still cut at the marks and a gap is still a missing part; only the why is not sent. With Ison 1.3 no mark comes
   and nothing changes.
+- A browser package of this release sends every discard with its part's `partStart`, `length` and `why`, which a hub
+  before 1.1.0-rc.8 refuses: ship the hub first, or set `discardRanges: false` in the browser package while older hubs
+  are in use; each discard then says its part only, as before.
 - The hub keeps what it holds for a replaced speaker beside the dictation's journal, never in it (see Added); the
   journal's records are unchanged. Going back to an older hub during a hold only loses the hold: its parts are cut at
   what arrived or `missing` as they were before holds were kept; the journal is read as always, never refused or
@@ -256,8 +259,25 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `{ kind: "lostOnDevice", dictationId, tenant, onBehalfOf, part, last, why, bytes }`. New module `device_lost`,
   `Served::device_lost`, `duplex::Read::Reply` and `pump::Control::Reply`.
 
+- `shruti-browser`: option `discardRanges` (default true), the bridge for hubs before 1.1.0-rc.8 (see Upgrading).
+
 ### Fixed
 
+- `shruti-serve`: P13 (restart to the first resumed frame) is timed only for the dictations the hub rebuilt from its
+  journal at its start, each once, by its own first resumed frame. Before, the first resumed frame of any dictation
+  took it: a speaker attaching again after a takeover or a tab handing over, long after a start that had rebuilt some
+  dictation nobody came back for, recorded the time since the start and raised a false `P13` alert.
+- `shruti-browser`: a speaking tab whose capture stops sending frames for 250 ms (with no `micLost`, muted or ended
+  track, or stopped audio context) counts as gone even while it still holds its Web Lock, so a renderer frozen or
+  crashed through DevTools (`Page.crash`), which may keep its lock, shows `speakerGone` to the other tabs within the
+  0.5 s budget instead of after the 3 s heartbeat. This gone is soft: the dictation pauses at its exact sample, but the
+  tab is not told to stop, and when its frames come back (a capture worker that only stalled) with nobody else
+  speaking, the dictation goes on by itself from the next sample; only the heartbeat, a freed lock or another speaker
+  stops it for good. A worker whose own look comes late (a long task, clamped timers, a sleep) judges no capture for
+  the heartbeat's span. Maya's S8 freezes a speaker tab with its locks held and needs `speakerGone` within 0.5 s, and
+  stalls a live one 400 ms, which must go on with nothing lost.
+- `shruti-browser`: `openShrutiBrowser` passes `segmentMarks` and `shedPreviewsAtBuffers` to the worker; before,
+  `segmentMarks: false` did nothing.
 - `shruti-browser`, tabs and workers: a speaker page hidden into the back/forward cache (or closed) is told to stop its
   capture before the worker forgets the tab, so it lets its microphone go. Where there is no SharedWorker,
   `close()` ends the dedicated worker without an error (after its sends, bounded); a plain `speak()` while the hub has

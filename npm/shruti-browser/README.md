@@ -5,13 +5,16 @@ profile. A shared worker holds each dictation's session with the hub. Exactly on
 dictation has the device's microphone at a time. No tab is ever left silently doing nothing: each one is told its state
 and why.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 - **One speaker, one microphone.** A second tab that asks to speak is refused (`speakerElsewhere`, or `micElsewhere`
   when another dictation has the microphone). `takeOver` ("use it here") moves the speaker and the microphone
   cleanly. The old tab is told `replaced`; a dictation that loses the microphone pauses at its exact sample.
 - **A tab that closes or crashes** loses its Web Lock. The dictation pauses at the last sample it got, and every other
-  tab sees `speakerGone` and may take over.
+  tab sees `speakerGone` and may take over. A speaking tab whose capture stops sending frames for 250 ms, without a
+  `micLost` or a stopped audio context, counts as gone too, even while it still holds its lock (a frozen renderer, or a
+  crash through DevTools that is slow to let it go). That tab is not told to stop: if its frames come back (its
+  capture only stalled) and nobody else took over, the dictation goes on by itself, from the next sample.
 - **The page never touches live sound.** The speaking tab hands [Ison](https://github.com/fahara02/symlab-ison)'s
   `sink` port to the worker, which cuts, keeps and sends the sound.
 - **Sound is kept on the device** until the hub has finished each part, in Sanchay, the device journal (below). It is
@@ -94,6 +97,8 @@ feature-detects them (1.4's frames carry a `segment`), so with Ison 1.3 nothing 
   hears the hint `noWakeLock`.
 - Older hubs refuse `segment`: set `segmentMarks: false` while they are in use. The parts are still cut at the marks,
   and a gap is still reported missing.
+- Hubs before 1.1.0-rc.8 refuse a discard's `partStart`, `length` and `why`: set `discardRanges: false` while they are
+  in use, and each discard says its part only.
 
 ## Sankshep (off by default, gated)
 

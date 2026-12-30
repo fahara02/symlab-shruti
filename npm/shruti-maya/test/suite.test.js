@@ -112,6 +112,18 @@ test("S16 drains the fake hub with goAway, starts it again and resumes within P1
   for (const name of ["zero loss (sample accounting)", "zero duplicates"]) assert.ok(result.checks.some((c) => c.name === name && c.ok === true), name);
 });
 
+// covers: REQ-MAYA-012
+test("S8 on the fake hub: a crashed tab and a tab frozen with its locks held both show speakerGone within 0.5 s", async () => {
+  const s8 = SCENARIOS.find((s) => s.id === "S8");
+  const result = await runScenario(s8, { hub: "fake", seed: 3 });
+  for (const recount of recounts.splice(0)) await recount.close();
+  const red = result.checks.filter((c) => c.ok === false);
+  assert.deepEqual(red, []);
+  assert.ok(["ok", "emulated"].includes(result.status), result.status);
+  const frozen = result.checks.find((c) => c.name.startsWith("frozen with its locks held"));
+  assert.ok(frozen?.ok, JSON.stringify(frozen));
+});
+
 // covers: REQ-ISON-007
 test("S17, S18 and S19 account for Ison's marks on the fake hub: cut at the mark, the next part right, a gap missing", async () => {
   for (const id of ["S17", "S18", "S19"]) {

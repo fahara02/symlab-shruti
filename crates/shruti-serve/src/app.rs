@@ -191,15 +191,18 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
 }
 
 /// Starts the hub: every dictation its journal holds is rebuilt before anything listens; the
-/// counts and the time it took are logged. Dictations rebuilt make the first resumed frame time
-/// the restart (P13).
+/// counts and the time it took are logged. Each dictation rebuilt times the restart (P13) by its
+/// own first resumed frame.
 fn rebuild(parts: HubParts, metrics: &Metrics) -> Result<Hub, StartError> {
     let rebuilding = Instant::now();
     let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
     log_recovery(&recovery, rebuilding.elapsed());
-    if !recovery.rebuilt.is_empty() {
-        metrics.nadi().expect_restart();
-    }
+    metrics.nadi().expect_restart(
+        recovery
+            .rebuilt
+            .iter()
+            .map(shruti_server::DictationId::as_str),
+    );
     Ok(hub)
 }
 

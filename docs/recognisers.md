@@ -12,7 +12,7 @@ ships two kinds:
   `shruti_hear::HttpJsonRecogniser` is set up for any other server that takes a WAV file and
   answers JSON.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ## Using a cloud or network recogniser
 

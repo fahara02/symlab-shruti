@@ -76,7 +76,7 @@ Yes, through the npm package `@fhr-den/symlab-shruti`, which is the same engine 
 
 ### Is Shruti certified for any use?
 
-No. It is not certified, it is not a medical device, and it makes no claim of compliance with any standard. It makes
+No. It is not certified, and it makes no claim of compliance with any standard. It makes
 known doubt visible; it cannot promise that recognition is right.
 
 ## Versions and platforms

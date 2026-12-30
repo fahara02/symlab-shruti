@@ -75,7 +75,10 @@ export async function openShrutiBrowser(options) {
   const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
   const quota = options.quota ? { softRatio: options.quota.softRatio, softBytes: options.quota.softBytes, hardBytes: options.quota.hardBytes, everyMs: options.quota.everyMs } : undefined;
   const nadi = { stats: options.nadi?.stats === true, traceparent: options.nadi?.traceparent === true };
-  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi, handOver: options.handOver !== false, sankshep: sankshepData(options.sankshep) };
+  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi, handOver: options.handOver !== false,
+    // The bridge settings for older hubs, and Ison's buffer mark: every documented option reaches the worker.
+    segmentMarks: options.segmentMarks !== false, discardRanges: options.discardRanges !== false, shedPreviewsAtBuffers: options.shedPreviewsAtBuffers,
+    sankshep: sankshepData(options.sankshep) };
   const door = new Door(port, options, config);
   port.start?.();
   await door.join();

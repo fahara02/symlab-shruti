@@ -4,7 +4,7 @@
 language, so a host can choose which recogniser comes first in a language's order. It is a library
 and a binary of the same name.
 
-Not certified, not a medical device, no claim of compliance with any standard. The bench measures
+Not certified; no claim of compliance with any standard. The bench measures
 recognisers on the clips you give it; it says nothing about clips it has not heard.
 
 ## What it measures

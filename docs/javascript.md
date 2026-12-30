@@ -4,7 +4,7 @@ The dictation of `shruti-core` as WebAssembly, for browsers and Node 22 or newer
 `Int16Array`. The package has no runtime dependency. The Rust side is `crates/shruti-wasm`; the package folder is
 `npm/shruti`, with hand-written TypeScript declarations in `npm/shruti/index.d.ts` that match this page.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ```js
 import { Dictation, checkSettings } from "@fhr-den/symlab-shruti";

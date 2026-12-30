@@ -11,6 +11,15 @@ const TOKEN_WAIT_MS = 10_000;
 const REFUSED_PORT_BACKSTOP_MS = 6_000;
 /** The longest a leaving tab waits for its dictation's sends to be answered. */
 const SETTLE_MAX_MS = 1_500;
+/**
+ * The live-capture watch (see checkLive): how often it looks, how long a flowing capture may go
+ * without a frame before its tab counts as gone, and how late a look may come before the worker
+ * itself counts as stalled. Ison sends a frame every 10 or 20 ms, so 250 ms is a dozen frames or more; a look
+ * every 50 ms keeps the whole within the 0.5 s budget.
+ */
+export const LIVE_CHECK_EVERY_MS = 50;
+export const LIVE_SILENT_MS = 250;
+const LIVE_LATE_MS = 200;
 
 /** Resolves once `d` has nothing queued or out to the hub, or after SETTLE_MAX_MS. */
 async function settled(d) {
@@ -34,6 +43,9 @@ export class Coordinator {
     this.stats = { partsSent: 0, partsResent: 0, partsDropped: 0, reconnects: 0, previewsShed: 0, lastAckAtMs: null };
     this.speakerSilentMs = env.speakerSilentMs ?? 3_000;
     this.heartbeat = env.every?.(1_000, () => this.checkSpeakers()) ?? null;
+    this.liveSilentMs = env.liveSilentMs ?? LIVE_SILENT_MS;
+    this.lastLiveCheck = null;
+    this.liveWatch = env.every?.(LIVE_CHECK_EVERY_MS, () => this.checkLive()) ?? null;
     /** Journal events told before any tab joined: the first tab hears them. */
     this.journalBacklog = [];
     this.useJournal(env.journal ?? null);
@@ -96,6 +108,27 @@ export class Coordinator {
   /** The heartbeat: each speaker's sound must keep coming. */
   async checkSpeakers() {
     for (const d of this.dictations.values()) await d.checkSpeaker(this.speakerSilentMs);
+  }
+
+  /**
+   * The live-capture watch: a speaker tab whose capture flows (frames came, no `micLost` or
+   * stopped audio context since) but sent no frame for `liveSilentMs` is gone, as if its lock
+   * had come free: its tab can die without letting its locks go (a renderer frozen, or crashed
+   * through DevTools), and the heartbeat alone would take 3 s. The frames come from Ison's
+   * AudioWorklet through its own worker straight to this one, never through the page's main
+   * thread: a busy or hidden page, or one whose timers the browser clamps in the background,
+   * still sends them. A look that comes late means this worker stalled (a long task, its own
+   * timers clamped, the machine asleep), not the tab: no capture is judged for the heartbeat's
+   * span then, so the frames that waited behind the stall can come first.
+   */
+  async checkLive() {
+    const now = this.env.now();
+    const late = this.lastLiveCheck !== null && now - this.lastLiveCheck > LIVE_LATE_MS;
+    this.lastLiveCheck = now;
+    for (const d of [...this.dictations.values()]) {
+      if (late) d.liveGrace(now + this.speakerSilentMs);
+      else await d.checkLive(now, this.liveSilentMs);
+    }
   }
 
   /** Tells every tab about the device journal's storage (persisted, room, a failed write). */
@@ -271,7 +304,7 @@ export class Coordinator {
 
   speakerOnly(tabId, id) {
     const d = this.dictation(id);
-    if (d.capture?.tabId !== tabId) throw coded("notSpeaker", "this tab is not speaking");
+    if ((d.capture ?? d.stalled)?.tabId !== tabId) throw coded("notSpeaker", "this tab is not speaking");
     return d;
   }
 
@@ -396,13 +429,17 @@ export class Coordinator {
    */
   async holdMic(d, steal, source = "mic", lost = () => {}) {
     const holder = this.mics.get(source);
-    if (holder && holder !== d) {
+    // A dictation whose capture stalled (soft gone, already paused) gives the microphone up at
+    // once: its tab may be dead with its lock held, and the next speaker must not wait for it.
+    const freed = holder && holder !== d && holder.stalled && !holder.capture;
+    if (freed) await holder.finishStalled("gone");
+    else if (holder && holder !== d) {
       if (!steal) throw coded("micElsewhere", "the microphone is with another dictation");
       await holder.pause();
     }
     let release;
     try {
-      release = await this.env.micLock(steal, source, lost);
+      release = await this.micLockSoon(steal, source, lost, freed);
     } catch {
       throw coded("micElsewhere", "the microphone is held elsewhere on this device");
     }
@@ -413,6 +450,21 @@ export class Coordinator {
       release();
       for (const other of this.dictations.values()) if (other !== d) other.changed();
     };
+  }
+
+  /**
+   * The source's Web Lock. Just let go by a stalled dictation (`freed`), it may take a moment to
+   * come free: asked again a few times, bounded.
+   */
+  async micLockSoon(steal, source, lost, freed) {
+    for (let tries = freed ? 5 : 1; ; tries -= 1) {
+      try {
+        return await this.env.micLock(steal, source, lost);
+      } catch (error) {
+        if (tries <= 1) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
   }
 
   /** The dictation holding the device's main microphone, if any. */

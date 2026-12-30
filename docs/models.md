@@ -4,7 +4,7 @@ The models Shruti's tests and examples load. Every one is third-party: it is fet
 a pinned URL, its SHA-256 is checked before any code loads it (`crates/shruti-native/scripts/fetch-models.sh`),
 and it is never committed to this repository. A model is added here before code loads it.
 
-Not certified, not a medical device, no claim of compliance with any standard. The tests show that the
+Not certified; no claim of compliance with any standard. The tests show that the
 bridge to these models works; they say nothing about how well a model hears a given speaker or language.
 
 | Model | Publisher | Source URL | Revision | SHA-256 | Licence | Used by |

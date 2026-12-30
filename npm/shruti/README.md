@@ -5,7 +5,7 @@ browsers and Node 22 or newer. Commands go in, each with its moment; numbered ev
 part, read the live words, place the words). Your code does the wishes (a recogniser, a placer) and answers them.
 JSON in, JSON out; sound as `Int16Array`. No runtime dependencies.
 
-**Not certified, not a medical device, no claim of compliance with any standard.** Version 0.x: the interface may
+**Not certified; no claim of compliance with any standard.** Version 0.x: the interface may
 still change.
 
 ```js
