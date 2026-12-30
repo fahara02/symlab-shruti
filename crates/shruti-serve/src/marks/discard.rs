@@ -50,6 +50,7 @@ pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkPr
     let part_start = whole_of(command.remove("partStart"), "partStart")?;
     let length = whole_of(command.remove("length"), "length")?;
     let why = why_of(command.remove("why"))?;
+    let segment = super::segment::take(command)?;
     if length == Some(0) {
         return Err(("length", "expected a whole number above 0"));
     }
@@ -61,7 +62,7 @@ pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkPr
             "expected partStart + length at most 18446744073709551615",
         ));
     }
-    if part_start.is_none() && length.is_none() && why.is_none() {
+    if part_start.is_none() && length.is_none() && why.is_none() && segment.is_none() {
         return Ok(None);
     }
     let part = command
@@ -73,6 +74,7 @@ pub fn take(command: &mut Map<String, Value>) -> Result<Option<PartMark>, MarkPr
         part_start,
         length,
         why,
+        segment,
         ..PartMark::default()
     }))
 }
@@ -100,7 +102,7 @@ fn why_of(value: Option<Value>) -> Result<Option<DiscardWhy>, MarkProblem> {
     }
 }
 
-/// Adds a part's range and why to its `discarded` event in JSON.
+/// Adds a part's range, why and segment to its `discarded` event in JSON.
 pub fn add(event: &mut Map<String, Value>, mark: &PartMark) {
     if let Some(start) = mark.part_start {
         let _old = event.insert("partStart".to_owned(), Value::from(start));
@@ -110,6 +112,9 @@ pub fn add(event: &mut Map<String, Value>, mark: &PartMark) {
     }
     if let Some(why) = mark.why {
         let _old = event.insert("why".to_owned(), Value::from(why.as_str()));
+    }
+    if let Some(segment) = &mark.segment {
+        let _old = event.insert("segment".to_owned(), segment.to_json());
     }
 }
 
