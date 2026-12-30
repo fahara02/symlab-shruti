@@ -1,0 +1,43 @@
+{
+  "name": "@fhr-den/symlab-shruti-nighantu",
+  "version": "1.1.0-rc.8",
+  "description": "Nighantu, the term matcher of Symlab Shruti: finds the spans of recognised text (Bangla, English and Bangla in Latin letters) that are probably a misheard term of your list, by exact, folded, edit-distance, sound-key and Bengali-to-Latin matching, and proposes candidates with whole-number scores. Never rewrites the text. Pure JavaScript, no dependencies, exactly as the shruti-nighantu crate.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti-nighantu"
+  },
+  "homepage": "https://github.com/fahara02/symlab-shruti/blob/main/npm/shruti-nighantu/README.md",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "speech-recognition",
+    "keyterms",
+    "fuzzy-matching",
+    "transliteration",
+    "bangla",
+    "phonetic"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
