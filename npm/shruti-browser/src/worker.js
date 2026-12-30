@@ -104,6 +104,7 @@ function start(config) {
     consume: (port, onEvent) => consumeCapture(port, onEvent),
     now: () => performance.now(),
     speakerSilentMs: config.speakerSilentMs,
+    handOver: config.handOver !== false,
     every: (ms, work) => setInterval(() => work().catch(() => {}), ms),
   });
   journalOwner = config.journal ? config.journal.owner : null;

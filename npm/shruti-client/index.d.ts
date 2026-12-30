@@ -13,7 +13,14 @@ export type Role = "speaker" | "editor" | "viewer";
  * allowed to delegate may send it. The client keeps it when it attaches again after a drop.
  */
 export type Hello =
-  | { kind: "open"; profile: string; role: Role; onBehalfOf?: string }
+  | {
+      kind: "open";
+      profile: string;
+      role: Role;
+      onBehalfOf?: string;
+      /** This speaker hands over when another takes it over (`handingOver`; a hub of this release). */
+      handsOver?: boolean;
+    }
   | {
       kind: "attach";
       dictationId: string;
@@ -24,6 +31,8 @@ export type Hello =
       takeOver?: boolean;
       /** The lease a welcome gave this speaker: resumes it (the client sends it on reconnects). */
       lease?: string;
+      /** This speaker hands over when another takes it over (sent again on reconnects). */
+      handsOver?: boolean;
     };
 
 /** A command a client sends (`cut`, `focus`, `answer`, `stop` …), without sound. */

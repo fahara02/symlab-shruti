@@ -11,6 +11,10 @@
 //   again as an editor: it keeps seeing the dictation, and its rows of the parts the hub finishes
 //   go.
 // - When the speaker worker of this device goes, a speaker tab's worker sends the rows it left.
+// - Across devices the hub leads (`handingOver`): the speaker taken over stops, sends the rest of
+//   what it kept, joins as an editor and leaves its speaker session; only then is the new speaker
+//   welcomed. When it could not do that in time (offline, frozen) the hub holds its parts, and it
+//   comes back with its lease to send them.
 
 import { coded } from "./dictation.js";
 
@@ -26,6 +30,10 @@ const HELD_POLL_MS = 250;
 /** Tries to become the hub's speaker after the speaker worker went (the hub may not know yet). */
 const ADOPT_TRIES = 6;
 const ADOPT_RETRY_MS = 300;
+
+/** The longest a browser handing over waits for the hub to answer what it sent. */
+const DRAIN_WAIT_MS = 5_000;
+const DRAIN_POLL_MS = 20;
 
 /** A pause; `background`: it does not keep a Node.js process alive (a watch may last long). */
 const sleep = (ms, background = false) =>
@@ -101,6 +109,55 @@ export async function rejoinAsEditor(d) {
     // Offline or refused: the next speak() or takeover connects again.
   }
   previous?.close?.().catch(() => {});
+  d.changed();
+}
+
+/**
+ * The hub asks this browser to hand the speaker over (`handingOver`): another device takes it, or
+ * this browser came back to send what the hub held for it. The capture stops, its open part cut
+ * and kept; everything kept that the hub has not finished is sent; once the hub has answered all
+ * of it, this browser joins as an editor and leaves its speaker session, which tells the hub it
+ * is done. Cut short by the hub (`replaced` meanwhile), it comes back with its lease.
+ */
+export async function handOver(d) {
+  if (d.handingOver || d.ended) return;
+  d.handingOver = true;
+  d.cutShort = false;
+  try {
+    if (d.capture && d.tabs.has(d.capture.tabId)) d.tabs.get(d.capture.tabId).replaced = true;
+    await d.stopCapture("replaced");
+    d.hubSpeakerElsewhere = true;
+    await d.resync(() => d.replayAll()).catch(() => {});
+    const until = Date.now() + DRAIN_WAIT_MS;
+    while ((d.outbox.length > 0 || d.out > 0 || d.resyncing) && Date.now() < until && !d.cutShort) await sleep(DRAIN_POLL_MS);
+  } finally {
+    d.handingOver = false;
+  }
+  d.watchForSpeakerGone();
+  if (d.cutShort) {
+    d.cutShort = false;
+    await comeBack(d);
+  } else await rejoinAsEditor(d);
+}
+
+/**
+ * The hub replaced this browser's speaker before it sent everything: when it keeps rows of the
+ * dictation, it attaches again as the speaker with its lease, and the hub (which holds those
+ * parts for it) takes them and asks it to hand over; otherwise, or when refused, it joins as an
+ * editor.
+ */
+export async function comeBack(d) {
+  const previous = d.session;
+  if (d.ended || d.id === null) return;
+  if (!previous?.lease || d.env.handOver === false || !(await d.keptHere())) return rejoinAsEditor(d);
+  d.hubSpeakerElsewhere = true;
+  try {
+    d.session = await d.connectAs({ kind: "attach", dictationId: d.id, role: "speaker", receivedSeq: previous.lastSeq ?? 0, lease: previous.lease }, "speaker");
+    d.sessionRole = "speaker";
+  } catch {
+    return rejoinAsEditor(d);
+  }
+  previous.close?.().catch(() => {});
   d.changed();
 }
 

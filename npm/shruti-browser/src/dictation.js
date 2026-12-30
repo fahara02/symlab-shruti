@@ -4,7 +4,7 @@
 
 import { Cutter } from "./cut.js";
 import { finishedParts } from "./journal.js";
-import { adopt, catchUp, rejoinAsEditor, speakerSession, takeWriter } from "./handover.js";
+import { adopt, catchUp, comeBack, handOver, rejoinAsEditor, speakerSession, takeWriter } from "./handover.js";
 
 const RANK = { viewer: 0, editor: 1, speaker: 2 };
 /** Ison's codes that mean the microphone itself cannot be used here. */
@@ -221,7 +221,8 @@ export class Dictation {
     return env.connect({
       url: env.url,
       transport: env.transport,
-      hello: { ...opening, role },
+      // A speaker hands over when another device takes over (a hub of this release).
+      hello: { ...opening, role, ...(role === "speaker" && env.handOver !== false ? { handsOver: true } : {}) },
       token: () => env.token(this.id ?? undefined),
       onMessage: (message) => gen === this.linkGen && this.fromHub(message),
       onState: (state) => gen === this.linkGen && this.linkState(state),
@@ -261,6 +262,9 @@ export class Dictation {
       case "closed":
         this.fromClosed(message);
         break;
+      case "handingOver":
+        handOver(this).catch(() => {});
+        break;
     }
   }
 
@@ -285,11 +289,17 @@ export class Dictation {
 
   fromClosed({ reason, detail }) {
     if (reason === "replaced") {
-      // Another device took the speaker: this browser's capture stops.
+      // A handover under way ends with what the hub holds for this browser sent later.
+      if (this.handingOver) {
+        this.cutShort = true;
+        return;
+      }
+      // Another device took the speaker: this browser's capture stops; what it kept that the hub
+      // holds for it goes, then it joins as an editor.
       if (this.speakerTab !== null) this.tabs.get(this.speakerTab).replaced = true;
       this.stopCapture("replaced").catch(() => {});
       this.watchForSpeakerGone();
-      rejoinAsEditor(this).catch(() => {});
+      comeBack(this).catch(() => {});
     } else if (reason === "revoked") this.end("revoked", detail);
     else if (reason === "expired") this.refused("gone").catch(() => {});
     else if (reason === "journalFailed") this.end("journalFailed", detail);

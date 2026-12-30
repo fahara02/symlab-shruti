@@ -9,6 +9,8 @@ import { Journal, MemoryStore } from "../src/journal.js";
 import { LockManager } from "../../shruti-maya/src/locks.js";
 
 const POLICY = { minPartMs: 4000, breathMs: 650, longPauseMs: 1000, softMaxMs: 6500, hardMaxMs: 8000 };
+/** With a look-back: the last 300 ms of a capture wait on the device before they are sent. */
+const LOOK_BACK = { ...POLICY, lookBackMs: 300 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(ready, ms = 5_000) {
   for (let waited = 0; waited < ms && !(await ready()); waited += 10) await sleep(10);
@@ -70,6 +72,15 @@ function speakerHub() {
     const { hello, device } = options;
     const id = hello.dictationId;
     const r = record(id);
+    if (hello.role === "speaker" && r.speaker?.up && hub.leads && r.speaker.options.hello.handsOver && hello.takeOver) {
+      // As shruti-server with a speaker that hands over: it is told so, and this welcome waits
+      // until it has left.
+      const old = r.speaker;
+      hub.toldHandingOver = (hub.toldHandingOver ?? 0) + 1;
+      const left = new Promise((resolve) => (old.onLeave = resolve));
+      old.options.onMessage({ kind: "handingOver", waitMs: 1_500 });
+      await left;
+    }
     if (hello.role === "speaker" && r.speaker?.up) {
       if (!hello.takeOver) throw { refusal: { kind: "speakerPresent" } };
       const old = r.speaker;
@@ -97,7 +108,11 @@ function speakerHub() {
           wrote(r, command.part, device);
           r.cuts.set(command.part, { partStart: command.partStart, length: command.length });
           // A part before it with sound and no cut is cut at what arrived (the hub's own cut).
-          for (const [part, s] of r.sound) if (part < command.part && !r.cuts.has(part)) r.cuts.set(part, { partStart: s.partStart, length: covered(r, part) });
+          for (const [part, s] of r.sound) {
+            if (part >= command.part || r.cuts.has(part)) continue;
+            r.cuts.set(part, { partStart: s.partStart, length: covered(r, part) });
+            r.hubCuts = (r.hubCuts ?? 0) + 1;
+          }
           for (const part of [...r.cuts.keys()].sort((a, b) => a - b)) hear(r, part);
         } else if (command.kind === "discard") {
           if (r.ended.has(command.part)) return { kind: "alreadyHad" };
@@ -124,6 +139,7 @@ function speakerHub() {
         session.up = false;
         r.sessions.delete(session);
         if (r.speaker === session) r.speaker = null;
+        session.onLeave?.();
       },
     };
     r.sessions.add(session);
@@ -145,7 +161,7 @@ async function browser(name) {
 }
 
 /** A worker of a browser (one per tab where there is no SharedWorker), hosting a Coordinator. */
-function worker(hub, profile, tabName) {
+function worker(hub, profile, tabName, cutting = POLICY) {
   const label = `${profile.name}-w${(profile.workers += 1)}`;
   const locks = profile.locks.client(label);
   const journal = new Journal(profile.store, { owner: "ann", key: async () => profile.key }, { chunkSamples: 1_600 });
@@ -174,7 +190,7 @@ function worker(hub, profile, tabName) {
     },
     url: "http://hub",
     transport: "ws",
-    cutting: POLICY,
+    cutting,
     detector: {},
     journal,
     micLock: (steal, source, lost) => exclusive(`mic:${source}`, steal, lost),
@@ -324,4 +340,32 @@ test("no SharedWorker: rows a closed speaker tab left of parts the hub already f
   await until(() => ledger(hub).heard === captured && profile.store.rows.size === 0);
   assert.equal(ledger(hub).heard, captured, "every sample heard once");
   assert.equal(profile.store.rows.size, 0, "no row left on the device");
+});
+
+// covers: REQ-SANCHAY-015
+test("a second device takes over from one that hands over: everything the first captured, its look-back too, is heard once, before the second is welcomed", async () => {
+  const hub = speakerHub();
+  hub.leads = true;
+  const one = worker(hub, await browser("one"), "a", LOOK_BACK);
+  const two = worker(hub, await browser("two"), "b", LOOK_BACK);
+  await one.call({ t: "attach", dictationId: "v1", role: "speaker" });
+  const portA = {};
+  await one.call({ t: "speak", dictationId: "v1", port: portA });
+  let captured = voice(portA, 3_000);
+  await two.call({ t: "attach", dictationId: "v1", role: "speaker" });
+  const portB = {};
+  await two.call({ t: "speak", dictationId: "v1", port: portB, steal: true });
+  assert.equal(hub.toldHandingOver, 1, "the speaker taken over was told to hand over");
+  assert.equal(one.state(), "replaced", `the first device: ${one.states().slice(-4).join(", ")}`);
+  // Before the second device was welcomed, the hub had the first one's whole part, cut by it.
+  const r = hub.dictations.get("v1");
+  assert.equal(r.hubCuts ?? 0, 0, "no part cut at what arrived");
+  captured += voice(portB, 2_000);
+  await two.call({ t: "stopSpeaking", dictationId: "v1" });
+  await until(() => ledger(hub).heard === captured && one.store.rows.size === 0 && two.store.rows.size === 0);
+  const { shared, heard, parts } = ledger(hub);
+  assert.deepEqual(shared, [], "no part number written by both devices");
+  assert.equal(heard, captured, `every sample heard once (parts ${parts.join(", ")})`);
+  assert.equal(one.store.rows.size, 0, "no row left on the first device");
+  assert.equal(two.store.rows.size, 0, "no row left on the second device");
 });

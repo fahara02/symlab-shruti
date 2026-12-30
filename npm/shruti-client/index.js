@@ -166,6 +166,8 @@ class Session {
     // A speaker resumes with its lease (a 1.1 hub gives one), so a stale connection of the same
     // person cannot take its place, and it never takes another's.
     if (this.lease) hello.lease = this.lease;
+    // A speaker that hands over says so again on every connection.
+    if (this.hello.handsOver === true) hello.handsOver = true;
     return hello;
   }
 

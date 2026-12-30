@@ -129,6 +129,12 @@ export interface BrowserOptions {
   onStorage?: (status: StorageStatus) => void;
   /** A speaker whose sound stops coming this long is treated as gone (default 3000). */
   speakerSilentMs?: number;
+  /**
+   * When another device takes the speaker over, this one first sends the rest of its sound (the
+   * hub's `handingOver`), and comes back later with what it could not send (default true). Needs a
+   * hub of this release: set false while older hubs are in use (they refuse `handsOver`).
+   */
+  handOver?: boolean;
   /** No sound shed while Ison's buffers climb: past this many out, live previews stop first. */
   shedPreviewsAtBuffers?: number;
 }
