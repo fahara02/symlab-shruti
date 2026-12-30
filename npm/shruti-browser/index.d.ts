@@ -67,12 +67,26 @@ export interface CutPolicy {
   leadInMs?: number;
 }
 
-/** How much sound the device may keep while the hub does not have it yet. */
+/**
+ * How much sound the device may keep while the hub does not have it yet (Sanchay, the device
+ * journal). Each recording's rows are sealed with AES-GCM under the recording's own key, a fresh
+ * nonce per row; each recording key is kept wrapped by the person's wrapping key on this device:
+ * a non-extractable CryptoKey made at first use and stored in IndexedDB, bound to `owner`.
+ */
 export interface JournalLimits {
-  /** The signed-in person the rows belong to. Another owner can never read, send or purge them. */
+  /**
+   * The signed-in person the rows belong to (the app's person id). Another person on the same
+   * device gets another wrapping key and can never read, send or purge these rows.
+   */
   owner: string;
-  /** The key the rows are sealed under (AES-GCM), the host's to keep per person. */
-  key: () => Promise<CryptoKey>;
+  /**
+   * Optional: the host key of the first row format (1.1.0-rc.7 and before), used only to read rows
+   * an older version sealed under it; they are sent and deleted, never sealed again. Without it
+   * such rows are reported as `keyLost`.
+   */
+  key?: () => Promise<CryptoKey>;
+  /** Tell the hub of parts lost on the device (`lostOnDevice`); default true. Needs a hub that knows it. */
+  reportLost?: boolean;
   /** Bytes of kept sound over all dictations; past it, the oldest dictation's rows go first. */
   bytesMax: number;
   /** Rows older than this are dropped, with a report. */
@@ -98,6 +112,10 @@ export interface BrowserOptions {
   cutting: Cutting;
   /** Rows dropped from the device journal: never silent. */
   onDropped?: (dropped: Dropped) => void;
+  /** The device's room for kept sound (soft and hard caps, how often it is asked). */
+  quota?: QuotaOptions;
+  /** Sanchay's states and reports: lost keys, evicted rows, quota states, ephemeral storage. */
+  onJournal?: (event: SanchayEvent) => void;
   /**
    * A dictation ended before the hub had all its sound (`gone`: no tab for its resume time). Make
    * one for the same target and return its id: the kept parts are sent there, numbered from 0.
@@ -124,10 +142,69 @@ export interface StorageStatus {
   code?: string;
 }
 
+/**
+ * The room for kept sound. The soft cap is the lower of `softRatio` of the browser's quota
+ * (default 0.7) and `softBytes`; the hard cap is `hardBytes` (default 0.9 of the quota). The
+ * quota is asked every `everyMs` (default 30000) and before each new recording. Kept rows the hub
+ * has not confirmed are never evicted to make room.
+ */
+export interface QuotaOptions {
+  softRatio?: number;
+  softBytes?: number;
+  hardBytes?: number;
+  everyMs?: number;
+}
+
+/** The quota as it stands, told with each quota state. */
+export interface QuotaStatus {
+  usageBytes: number;
+  quotaBytes: number;
+  softCapBytes: number | null;
+  hardCapBytes: number | null;
+  /** What `navigator.storage.persist()` answered at first use (null: unknown). */
+  persisted: boolean | null;
+}
+
+/** A recording whose kept rows no key opens any more (site data cleared, a profile reset). */
+export interface KeyLost {
+  dictationId: string;
+  parts: number;
+  bytes: number;
+  why: "keyLost";
+}
+
+/** Recordings whose rows the browser evicted, found against Sanchay's marker at the next start. */
+export interface Evicted {
+  /** The whole database was gone (a fresh one opened). */
+  whole: boolean;
+  dictations: Array<{ dictationId: string; sinceMs: number }>;
+}
+
+/**
+ * What Sanchay tells the app, each once per change. `keyLost`: told once, and to the hub
+ * (`lostOnDevice`); the unreadable rows go after. `evicted`: told once. `quotaLow`: the soft cap
+ * is reached (warn; a new recording is refused). `quotaFull`: the hard cap is reached; every
+ * capture pauses at its exact sample, nothing dropped, until room frees (`quotaOk` or `quotaLow`
+ * with `was: "quotaFull"`). `ephemeralStorage`: storage that will not outlive the session (a
+ * private window, say); everything still works.
+ */
+export type SanchayEvent =
+  | ({ kind: "keyLost" } & KeyLost)
+  | ({ kind: "evicted" } & Evicted)
+  | ({ kind: "quotaLow" | "quotaFull" | "quotaOk"; was: "ok" | "quotaLow" | "quotaFull" } & QuotaStatus)
+  | ({ kind: "ephemeralStorage"; reason: "persistDeniedSmallQuota" } & QuotaStatus);
+
+/** The detail of an `unsentKept` refusal of `signOut()`: what is not sent yet. */
+export interface UnsentKept {
+  dictations: number;
+  parts: number;
+  bytes: number;
+}
+
 /** Why the device journal dropped a dictation's kept sound. */
 export interface Dropped {
   dictationId: string;
-  reason: "gone" | "refused" | "revoked" | "age" | "room" | "purged" | "ownerPurged";
+  reason: "gone" | "refused" | "revoked" | "age" | "room" | "purged" | "ownerPurged" | "discarded";
   parts: number;
   bytes: number;
 }
@@ -162,6 +239,12 @@ export type TabState =
   | { kind: "speakerGone"; part: number; offset: number }
   /** This tab spoke, and another took over ("Use it here" there). */
   | { kind: "replaced" }
+  /**
+   * The device's room for kept sound is full (the hard cap): the capture paused at this sample,
+   * nothing dropped. When room frees the speaking tab hears `onResumeWanted` and the state is
+   * `paused`.
+   */
+  | { kind: "quotaFull"; part: number; offset: number }
   /** Offline: sound is kept on the device and sent when the hub is back. */
   | { kind: "offline"; keptParts: number }
   /** The session ended for good. `revoked` and `gone` also drop the device's rows. */
@@ -281,6 +364,20 @@ export interface ShrutiBrowser {
   purge(dictationId: string): Promise<Dropped>;
   /** Drop every row of an owner (sign-out). */
   purgeOwner(owner: string): Promise<Dropped[]>;
+  /**
+   * The signed-in person signs out on this device: their wrapping key is deleted only once every
+   * row of theirs is confirmed sent; otherwise refused with `unsentKept` (`error.detail`:
+   * {@link UnsentKept}). `discard: true` deletes their rows now (reported as `discarded`), then
+   * the key.
+   */
+  signOut(options?: { discard?: boolean }): Promise<{ dropped: Dropped[] }>;
+  /**
+   * New recordings use a new wrapping key from now on; rows sealed before stay readable until
+   * sent, then go with the old key. Nothing is sealed again.
+   */
+  rotateKey(): Promise<{ rotatedAtMs: number }>;
+  /** The quota's state now (null without a journal or where the browser gives no estimate). */
+  storageState(): Promise<({ state: "ok" | "quotaLow" | "quotaFull" } & QuotaStatus) | null>;
   /** The dictations the worker holds, with each one's state for this tab ("Listening" chips). */
   dictations(): Promise<Array<{ dictationId: string; role: Role; state: TabState }>>;
   onDictations(listener: (list: Array<{ dictationId: string; role: Role; state: TabState }>) => void): () => void;
@@ -321,10 +418,14 @@ export type BrowserErrorCode =
   | "wrongOwner"
   | "notSpeaker"
   | "ended"
-  | "journalFailed";
+  | "journalFailed"
+  | "unsentKept" // signOut() while rows are not sent: `detail` is UnsentKept
+  | "quotaFull"; // a new recording at the soft cap, or any at the hard cap: `detail` is QuotaStatus
 
 export declare class ShrutiBrowserError extends Error {
   readonly code: BrowserErrorCode;
+  /** For `unsentKept`, {@link UnsentKept}; for `quotaFull`, {@link QuotaStatus}. */
+  readonly detail?: UnsentKept | QuotaStatus;
 }
 
 export declare function openShrutiBrowser(options: BrowserOptions): Promise<ShrutiBrowser>;

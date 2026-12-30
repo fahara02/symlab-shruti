@@ -5,8 +5,9 @@
 import { consumeCapture } from "@fhr-den/symlab-ison";
 import { connect } from "@fhr-den/symlab-shruti-client";
 import { Coordinator } from "./coordinator.js";
-import { IdbStore } from "./idb-store.js";
+import { IdbMarker, IdbStore } from "./idb-store.js";
 import { Journal } from "./journal.js";
+import { Quota } from "./quota.js";
 
 let coordinator = null;
 let journalOwner = null;
@@ -47,10 +48,13 @@ function tabGone(tabId) {
 
 function journalFor(config) {
   if (!config.journal) return null;
+  const store = new IdbStore(config.journal.name);
   return new Journal(
-    new IdbStore(config.journal.name),
-    { owner: config.journal.owner, key: async () => config.key, bytesMax: config.journal.bytesMax, ageMaxMs: config.journal.ageMaxMs },
+    store,
+    // The host key, when given, only opens rows an older version sealed under it.
+    { owner: config.journal.owner, key: config.key ? async () => config.key : undefined, bytesMax: config.journal.bytesMax, ageMaxMs: config.journal.ageMaxMs },
     {
+      marker: new IdbMarker(`${store.name}-marker`),
       onWriteFailed: (failure) => coordinator?.storage({ risk: "writeFailed", code: failure.code }),
       onDropped: (d) => {
         dropped.push(d);
@@ -61,6 +65,17 @@ function journalFor(config) {
   );
 }
 
+/** The room the browser gives this origin; asked in the worker, persistence asked by the page. */
+function quotaFor(config) {
+  if (!config.journal || !navigator.storage?.estimate) return null;
+  return new Quota({ estimate: () => navigator.storage.estimate(), persisted: config.persisted ?? null, ...(config.quota ?? {}) });
+}
+
+/** A journal opened: rows the browser evicted and recordings whose key is lost are told once. */
+function openJournal(journal) {
+  journal?.openJournal().catch((error) => coordinator?.storage({ risk: "writeFailed", code: error?.code ?? "open" }));
+}
+
 function start(config) {
   coordinator = new Coordinator({
     connect,
@@ -69,6 +84,9 @@ function start(config) {
     cutting: config.cutting,
     detector: config.detector ?? {},
     journal: journalFor(config),
+    quota: quotaFor(config),
+    quotaEveryMs: config.quota?.everyMs,
+    reportLost: config.journal?.reportLost !== false,
     micLock,
     speakerLock,
     watchSpeaker,
@@ -81,6 +99,8 @@ function start(config) {
   });
   journalOwner = config.journal ? config.journal.owner : null;
   const journal = coordinator.env.journal;
+  openJournal(journal);
+  coordinator.env.quota?.refresh();
   if (journal) {
     journal.expire().catch(() => {});
     setInterval(() => journal.expire().catch(() => {}), 600_000);
@@ -93,9 +113,10 @@ function fromTab(state, data, post) {
     if (!coordinator) start(data.config);
     else if (data.config.journal && data.config.journal.owner !== journalOwner) {
       // Another person signed in: the journal is theirs from now on; the rows of the one
-      // before stay sealed under that person's key, unreadable here.
-      coordinator.env.journal = journalFor(data.config);
+      // before stay sealed under that person's wrapping key, unreadable here.
+      coordinator.useJournal(journalFor(data.config));
       journalOwner = data.config.journal.owner;
+      openJournal(coordinator.env.journal);
     }
     state.tabId = data.tabId;
     coordinator.addTab(state.tabId, post);

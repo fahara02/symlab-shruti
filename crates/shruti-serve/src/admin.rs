@@ -401,11 +401,34 @@ fn lost_for(state: &AdminState, tenant: Option<&str>) -> Vec<Value> {
     found
 }
 
+/// The parts clients lost on their devices (`lostOnDevice`) of a tenant (or of every tenant),
+/// each given once.
+fn device_lost_for(state: &AdminState, tenant: Option<&str>) -> Vec<Value> {
+    let of_tenant = |report: &crate::device_lost::Report| {
+        tenant.is_none() || owner_parts(report.owner.as_deref()).0.as_deref() == tenant
+    };
+    state
+        .served
+        .device_lost
+        .take(of_tenant)
+        .into_iter()
+        .map(|report| {
+            let (report_tenant, _principal, person) = owner_parts(report.owner.as_deref());
+            json!({
+                "kind": "lostOnDevice", "dictationId": report.dictation, "tenant": report_tenant,
+                "onBehalfOf": person, "part": report.lost.part, "last": report.lost.last,
+                "why": report.lost.why, "bytes": report.lost.bytes,
+            })
+        })
+        .collect()
+}
+
 /// The commits of one pull: lost reports first, then events.
 fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
     let hub = &state.served.hub;
     let mut found = lost_for(state, tenant);
     found.extend(sound_failures(state));
+    found.extend(device_lost_for(state, tenant));
     for id in hub.dictation_ids() {
         if found.len() >= max {
             break;

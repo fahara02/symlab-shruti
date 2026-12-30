@@ -389,6 +389,27 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-SERVE-052 | The committer's pull (`GET /v1/admin/commits`) carries a phrase's `soundSha256` and `rehomedFrom` (with `label` and `saidAtMs`) as the sessions' phrase events do. |
 | REQ-SERVE-053 | When shruti-browser re-homes, the cut of every part it moves says `rehomedFrom`: the dictation and part where that part was first cut, kept in the journal row so it survives a reload and a second re-home (which keeps the first origin); a part first cut in the dictation it is sent to never says it. |
 | REQ-SERVE-054 | With `skip_silent = true` on a `setu` recogniser (off unless set), a part with no speech-like sound (fewer than one 20 ms frame in twenty with a mean sample size of 200 or more) is never sent to a recogniser: it is answered empty at once, so the core ends it as silence, or as not understood when the client heard a voice in it, and the hearing is counted as `silentSkipped`. Quiet real speech is still heard. | `a_part_without_speech_like_sound_is_never_sent_to_the_recogniser` |
+| REQ-SERVE-055 | A speaker may report parts it lost on its own device before the hub had them: `{ kind: "lostOnDevice", part, last, why, bytes? }` (`why` `keyLost` or `evicted`, at most 100000 parts) over WebSocket and HTTP. The hub answers it itself (`taken`; `notAllowed` for a session that is not the speaker), never passes it to the engine, refuses a bad one by name (`message.command.part`, `.last`, `.why`, `.bytes` or an unknown key), and keeps it, bounded, for the committer's pull, which gives each report once as `{ kind: "lostOnDevice", dictationId, tenant, onBehalfOf, part, last, why, bytes }`. |
+
+# Requirements of shruti-browser's device journal (Sanchay)
+
+## Keys
+| Id | Requirement |
+|---|---|
+| REQ-SANCHAY-001 | Each recording (dictation) has its own AES-GCM key, made at its first row; every sound row is sealed under it with a fresh random 96-bit nonce (none repeats over 10000 rows), binding the row's format, owner, dictation, part, offset, kind and key id, so a row moved to another place or key does not open. The recording key is kept only wrapped. |
+| REQ-SANCHAY-002 | Each recording key is wrapped by the person's wrapping key on this device: a non-extractable AES-GCM CryptoKey (wrapKey and unwrapKey only), made at first use and kept in IndexedDB, bound to the person id the app gives. Another person on the same device gets another wrapping key and never reads, sends or is told of the first person's rows. |
+| REQ-SANCHAY-003 | `rotateKey()` makes new recordings use a new wrapping key; rows sealed before stay readable, never sealed again, until they are sent; then they, their recording key, and the retired wrapping key once no recording key uses it, are deleted. |
+| REQ-SANCHAY-004 | `signOut()` deletes the person's wrapping and recording keys only when no row of theirs is left unsent (sound waiting in memory counts); otherwise it is refused with `unsentKept` and `{ dictations, parts, bytes }`. `signOut({ discard: true })` deletes their rows now, reported as `discarded`, then their keys; another person's keys stay. |
+| REQ-SANCHAY-005 | When a recording's rows can no longer be opened (its wrapping or recording key gone, an unwrap that fails), found at start or on a resend, the app is told `keyLost { dictationId, parts, bytes }` once, a report per run of parts is kept and sent to the hub as `lostOnDevice` through the speaker session until the hub takes it, and the unreadable rows (with their parts' cuts) are removed only after the report is kept; nothing of a lost part is sent. |
+| REQ-SANCHAY-006 | Rows of the first format (sealed under the host key, before Sanchay) are read with the host key when it is given, sent and deleted, never sealed again; a recording may go on in the new format beside them. Without the host key they are reported as `keyLost`, never lost silently. |
+
+## Room on the device
+| Id | Requirement |
+|---|---|
+| REQ-SANCHAY-007 | The room for kept sound has a soft cap (default 70% of the browser's quota, or `softBytes`) and a hard cap (`hardBytes`, default 90%), checked against `navigator.storage.estimate()` on a schedule and before each new recording, with bytes written and freed counted in between. At the soft cap the app is told `quotaLow` and a new recording is refused with `quotaFull`; a recording under way goes on until the hard cap, then is told `quotaFull` and its capture pauses at its exact sample with every sample taken kept and sent (nothing dropped); once room frees the speaking tab is asked to go on. Unconfirmed rows are never evicted to make room. |
+| REQ-SANCHAY-008 | Sanchay keeps a marker apart from its rows (a database of its own) naming the dictations with rows on the device, named only after their first row is kept and let go before their last row goes; at the next start a dictation the marker names with no row left (or a database that is new while the marker names some) is told once as `evicted { whole, dictations }`. Rows sent and deleted never look evicted. |
+| REQ-SANCHAY-009 | Storage that will not outlive the session (persistence refused and a quota under 300 MB) is told once as `ephemeralStorage`; recording still works. |
+| REQ-SANCHAY-010 | Sanchay is importable on its own as the package's `/sanchay` subpath, with its types. |
 
 # Requirements of shruti-native
 
