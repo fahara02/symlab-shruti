@@ -20,7 +20,10 @@ const networkOff = {
       ctx.hub.net.cut();
       await ctx.sleep(ms / 2);
       const state = log.handle.state();
-      ctx.expect(`off ${ms / 1000} s: speech continues locally, kept parts shown`, capture.live && state?.kind === "offline" && state.keptParts >= 1, `capture ${capture.live ? "live" : capture.why}; state ${JSON.stringify(state)}`);
+      // The count shown is the journal's cut parts kept for this dictation (as S4 checks it): a
+      // part still open has sound but no cut yet, and is not counted.
+      const cutKept = new Set(browser.rows().filter((r) => r.dictationId === log.handle.dictationId && r.kind === "cut").map((r) => r.part)).size;
+      ctx.expect(`off ${ms / 1000} s: speech continues locally, kept parts shown truly`, capture.live && state?.kind === "offline" && state.keptParts === cutKept, `capture ${capture.live ? "live" : capture.why}; state ${JSON.stringify(state)}; the journal keeps ${cutKept} cut part(s)`);
       await ctx.sleep(ms / 2);
       ctx.hub.net.restore();
       await ctx.waitState(log, "speaking", 15_000);
