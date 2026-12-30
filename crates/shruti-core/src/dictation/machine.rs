@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use crate::base::fault::InternalFault;
-use crate::base::units::{Epoch, PartNo, Samples, Seq, TimeMs};
+use crate::base::units::{Epoch, PartNo, SampleOffset, Samples, Seq, TimeMs};
 use crate::dictation::durable::Durable;
 use crate::dictation::stepper::Stepper;
-use crate::dictation::work::Work;
+use crate::dictation::work::{Resolution, Work};
 use crate::encoding::writer::Encoder;
 use crate::model::command::Command;
 use crate::model::event::{Event, EventKind};
@@ -242,6 +242,38 @@ impl Dictation {
     #[must_use]
     pub fn next_commit(&self) -> PartNo {
         self.durable.next_commit
+    }
+
+    /// Where a speaker that comes in goes on: the part after every part seen or committed, and
+    /// the sample after the sound of every part held, being heard, heard or committed. A speaker
+    /// that takes over numbers its parts from here, never sharing one with the speaker before.
+    #[must_use]
+    pub fn next_free(&self) -> (PartNo, SampleOffset) {
+        let committed = self.durable.next_commit;
+        let part = self
+            .work
+            .highest_seen
+            .map_or(committed, |seen| seen.next().max(committed));
+        let held = self.work.sound.held().map(|slot| {
+            let length = slot.length.unwrap_or(Samples(slot.covered.end()));
+            slot.start.plus(length)
+        });
+        let heard = self
+            .work
+            .hearings
+            .values()
+            .map(|work| work.start.plus(work.length));
+        let done = self.work.done.values().map(|resolution| match resolution {
+            Resolution::Heard(phrase, _) => phrase.start.plus(phrase.length),
+            Resolution::NotHeard(not_heard) => not_heard.start.plus(not_heard.length),
+            Resolution::Discarded => None,
+        });
+        let start = held
+            .chain(heard)
+            .chain(done)
+            .flatten()
+            .fold(self.durable.last_end, Ord::max);
+        (part, start)
     }
 
     /// True once nothing more follows.

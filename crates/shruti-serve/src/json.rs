@@ -306,14 +306,24 @@ pub fn pcm16le(pcm: &[i16]) -> String {
     STANDARD.encode(bytes)
 }
 
-/// A welcome as JSON; `lease` only for a speaker of a 1.1 hub.
-fn welcome_json(dictation: &DictationId, role: Role, latest: Seq, lease: Option<&str>) -> Value {
+/// A welcome as JSON; `lease`, `nextPart` and `nextPartStart` only for a speaker of a 1.1 hub.
+fn welcome_json(
+    (dictation, role, latest): (&DictationId, Role, Seq),
+    lease: Option<&str>,
+    next: Option<(PartNo, SampleOffset)>,
+) -> Value {
     let mut welcome = json!({
         "kind": "welcome", "dictationId": dictation.as_str(), "role": role.name(),
         "latestSeq": latest.0,
     });
-    if let (Some(lease), Some(object)) = (lease, welcome.as_object_mut()) {
-        let _old = object.insert("lease".to_owned(), Value::from(lease));
+    if let Some(object) = welcome.as_object_mut() {
+        if let Some(lease) = lease {
+            let _old = object.insert("lease".to_owned(), Value::from(lease));
+        }
+        if let Some((part, start)) = next {
+            let _part = object.insert("nextPart".to_owned(), Value::from(part.0));
+            let _start = object.insert("nextPartStart".to_owned(), Value::from(start.0));
+        }
     }
     welcome
 }
@@ -327,7 +337,8 @@ pub fn server_json(message: &ServerMessage) -> Value {
             role,
             latest,
             lease,
-        } => welcome_json(dictation, *role, *latest, lease.as_deref()),
+            next,
+        } => welcome_json((dictation, *role, *latest), lease.as_deref(), *next),
         ServerMessage::Event(event) => json!({ "kind": "event", "event": event_json(event) }),
         ServerMessage::Snapshot {
             board,

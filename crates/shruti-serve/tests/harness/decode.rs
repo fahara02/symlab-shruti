@@ -54,6 +54,10 @@ pub fn json(value: &Value, known: &[Settings]) -> In {
             role: role_named(s(value, "role")),
             latest: Seq(u(value, "latestSeq")),
             lease: value["lease"].as_str().map(str::to_owned),
+            next: value["nextPart"].as_u64().map(|part| {
+                let part = PartNo(u32::try_from(part).unwrap());
+                (part, SampleOffset(u(value, "nextPartStart")))
+            }),
         },
         "event" => ServerMessage::Event(json_event(&value["event"], known)),
         "snapshot" => {
@@ -360,6 +364,7 @@ pub fn proto(envelope: wire::ServerEnvelope, known: &[Settings]) -> In {
             role: proto_role(welcome.role),
             latest: Seq(welcome.latest_seq),
             lease: None,
+            next: None,
         },
         M::Event(event) => ServerMessage::Event(proto_event(event, known)),
         M::Snapshot(snapshot) => {

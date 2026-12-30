@@ -92,3 +92,29 @@ test("a fake hub killed and started again keeps its journal, loses its sound and
   for (let i = 0; i < 50 && !again.some((m) => m.kind === "note"); i++) await wait(10);
   assert.deepEqual(again.find((m) => m.kind === "note")?.note, { kind: "sendAgainFrom", part: 1, offset: 0 });
 });
+
+// covers: REQ-MAYA-006
+test("a speaker that takes over is told where to go on; the part its predecessor left without a cut is cut at what arrived", async () => {
+  const rand = seeded(7);
+  const hub = new FakeHub(rand, script(rand, { latency: [1, 5] }), { expiryMs: 10_000 });
+  const got = [];
+  const first = await client(hub, { kind: "open", profile: "p", role: "speaker" }, got);
+  const id = first.dictationId;
+  assert.equal(got.find((m) => m.kind === "welcome")?.nextPart, 0);
+  await first.sound({ part: 0, partStart: 0, offset: 0, pcm: voice(3_000, 1) });
+  const other = [];
+  const second = await client(hub, { kind: "attach", dictationId: id, role: "speaker", receivedSeq: 0, takeOver: true }, other);
+  const welcome = other.find((m) => m.kind === "welcome");
+  assert.deepEqual([welcome.nextPart, welcome.nextPartStart], [1, 3_000], "after the part the first speaker began");
+  await second.sound({ part: 1, partStart: 3_000, offset: 0, pcm: voice(2_000, 2) });
+  await second.send({ kind: "cut", part: 1, partStart: 3_000, length: 2_000 });
+  for (let i = 0; i < 150 && other.filter((m) => m.event?.kind === "phrase").length < 2; i++) await wait(10);
+  const phrases = other.filter((m) => m.event?.kind === "phrase").map((m) => [m.event.phrase.part, m.event.phrase.length]);
+  assert.deepEqual(phrases, [[0, 3_000], [1, 2_000]]);
+  assert.ok(other.some((m) => m.kind === "note" && m.note.kind === "cutByEngine" && m.note.part === 0), "the hub says it cut part 0");
+  const viewer = [];
+  await client(hub, { kind: "attach", dictationId: id, role: "viewer", receivedSeq: 0 }, viewer);
+  assert.equal(viewer.find((m) => m.kind === "welcome").nextPart, undefined, "only a speaker is told");
+  await second.close();
+  await first.close().catch(() => {});
+});

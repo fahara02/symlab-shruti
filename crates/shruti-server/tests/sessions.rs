@@ -17,9 +17,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use shruti_core::{Answer, DurationMs, Event, EventKind, PartNo, Seq};
+use shruti_core::{Answer, DurationMs, Event, EventKind, Frame, PartNo, SampleOffset, Samples, Seq};
 use shruti_server::contract::fixture::{
-    Fixture, HEARD, PROFILE, RESUME_SECONDS, cut, focus_on_notes, frame, hub_settings, say,
+    Fixture, HEARD, PROFILE, RESUME_SECONDS, cut, focus_on_notes, frame, hub_settings, part_start,
+    say,
 };
 use shruti_server::{
     Caller, ClientCommand, ClientMessage, CloseReason, CountingIds, DictationId, Hello, Hub,
@@ -622,6 +623,49 @@ fn the_speaker_is_taken_only_when_asked_and_its_lease_resumes_it() {
         .hub
         .connect_with(&caller, &hello, &JoinOptions::taking_over());
     assert_eq!(asked.err(), Some(Refusal::SpeakerPresent));
+}
+
+/// Where a speaker's welcome (its first message) says it goes on.
+fn next_of(session: &Session) -> Option<(PartNo, SampleOffset)> {
+    match session.pull_all().into_iter().next() {
+        Some(ServerMessage::Welcome { next, .. }) => next,
+        other => panic!("a welcome, not {other:?}"),
+    }
+}
+
+// covers: REQ-SERVER-031
+#[test]
+fn a_speaker_that_takes_over_goes_on_after_every_part_the_hub_saw() {
+    let fixture = fixture_with(HubSettings {
+        takeover: Takeover::Explicit,
+        ..hub_settings()
+    });
+    let first = open(&fixture);
+    assert_eq!(next_of(&first), Some((PartNo(0), SampleOffset(0))));
+    say(&first, 0).unwrap();
+    // Part 1 has some of its sound and no cut yet when another device takes over.
+    let partial = ClientCommand::Sound(Frame {
+        part: PartNo(1),
+        part_start: part_start(1),
+        offset: Samples(0),
+        pcm: vec![1; 4_000],
+    });
+    assert_eq!(send(&first, 9, partial).unwrap(), Answer::Taken);
+    let hello = Hello::Attach {
+        dictation: first.dictation().clone(),
+        role: Role::Speaker,
+        received: Seq(0),
+    };
+    let caller = as_role(Role::Speaker);
+    let taker = fixture
+        .hub
+        .connect_with(&caller, &hello, &JoinOptions::taking_over())
+        .unwrap();
+    assert_eq!(first.closed(), Some(CloseReason::Replaced));
+    assert_eq!(next_of(&taker), Some((PartNo(2), SampleOffset(20_000))));
+    // An editor is told nothing of it: it sends no sound.
+    let editor = attach(&fixture, &taker, Role::Editor, 0);
+    assert_eq!(next_of(&editor), None);
 }
 
 // covers: REQ-SERVER-029

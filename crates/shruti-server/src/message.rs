@@ -193,6 +193,9 @@ pub enum ServerMessage {
         /// For a speaker: its lease. Given back in a later hello (`JoinOptions::lease`), it
         /// resumes this speaker on a new connection, where nobody else may take over.
         lease: Option<String>,
+        /// For a speaker: the part and the sample it goes on from, after every part the hub has
+        /// seen (`Dictation::next_free`). A speaker that took over numbers its parts from here.
+        next: Option<(PartNo, SampleOffset)>,
     },
     /// A numbered event. Every session gets every event of its dictation once, in order.
     Event(Event),

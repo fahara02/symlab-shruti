@@ -354,11 +354,13 @@ impl Room {
     ) -> Vec<ServerMessage> {
         let dictation = self.driver.dictation();
         let latest = dictation.events().last().map_or(Seq(0), |event| event.seq);
+        let next = (role == Role::Speaker).then(|| dictation.next_free());
         let mut messages = vec![ServerMessage::Welcome {
             dictation: self.id.clone(),
             role,
             latest,
             lease,
+            next,
         }];
         let after = dictation.events_after(received);
         let count = u64::try_from(after.len()).unwrap_or(u64::MAX);

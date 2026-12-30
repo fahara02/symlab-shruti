@@ -6,7 +6,9 @@
 // a dictation gone takes its undelivered events with it. Added here: open and attach with
 // speakerPresent and takeOver, expiry after `expiryMs` without a session, a kill and a restart
 // that keep the journal (events, cuts, ended parts) and lose the sound, `sendAgainFrom` after the
-// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`.
+// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`, a speaker's
+// welcome saying where it goes on (`nextPart`, `nextPartStart`), and a part left without its cut
+// (its speaker was replaced) cut at what arrived once a later part came and it was quiet.
 
 import { createHash } from "node:crypto";
 
@@ -138,7 +140,7 @@ export class FakeHub {
 
   make(profile) {
     const id = `fd${String(this.nextId++).padStart(4, "0")}`;
-    const r = { id, profile, events: [], sound: new Map(), cuts: new Map(), ended: new Map(), next: 0, waitSince: null, gone: false, sessions: new Set(), speaker: null, expiry: null, rebuilt: false, waitTimer: null };
+    const r = { id, profile, events: [], sound: new Map(), cuts: new Map(), ended: new Map(), next: 0, waitSince: null, gone: false, sessions: new Set(), speaker: null, expiry: null, rebuilt: false, waitTimer: null, highest: -1, end: 0, soundAt: new Map() };
     this.dictations.set(id, r);
     this.expireLater(r);
     return r;
@@ -220,6 +222,7 @@ export class FakeHub {
         r.waitSince = null;
         continue;
       }
+      if (!cut && r.sound.has(r.next)) this.cutByEngine(r, r.next);
       if (cut || r.sound.has(r.next)) break;
       const later = [...r.cuts.keys(), ...r.sound.keys()].filter((p) => p > r.next);
       if (later.length === 0) break;
@@ -236,6 +239,36 @@ export class FakeHub {
       r.next = last + 1;
       r.waitSince = null;
     }
+  }
+
+  /**
+   * As the hub's core: a part with sound and no cut, once a later part came and it had no frame
+   * for the wait, will not get its cut (its speaker was replaced): it is cut at what arrived.
+   */
+  cutByEngine(r, part) {
+    const later = [...r.cuts.keys(), ...r.sound.keys()].some((p) => p > part);
+    if (!later) return;
+    const quietFor = Date.now() - (r.soundAt.get(part) ?? 0);
+    if (quietFor < MISSING_WAIT_MS) {
+      clearTimeout(r.waitTimer);
+      r.waitTimer = setTimeout(() => this.commit(r), MISSING_WAIT_MS - quietFor + 5);
+      return;
+    }
+    const length = this.covered(r, part);
+    r.cuts.set(part, { partStart: r.sound.get(part)[0].partStart, length, voiced: true });
+    for (const s of r.sessions) s.socket.push({ kind: "note", note: { kind: "cutByEngine", part, length } });
+    this.hearLater(r, part);
+  }
+
+  /** Where a speaker goes on: the part after every part seen, the sample after all sound. */
+  nextFree(r) {
+    return { nextPart: Math.max(r.highest + 1, r.next), nextPartStart: r.end };
+  }
+
+  /** A part was seen, up to this sample. */
+  saw(r, part, end) {
+    r.highest = Math.max(r.highest, part);
+    r.end = Math.max(r.end, end);
   }
 
   /** Hears a part once its cut and all its sound are in. */
@@ -298,7 +331,7 @@ export class FakeHub {
     clearTimeout(r.expiry);
     r.expiry = null;
     if (hello.role === "speaker") r.speaker = s;
-    socket.push({ kind: "welcome", dictationId: r.id, role: hello.role, latestSeq: r.events.length });
+    socket.push({ kind: "welcome", dictationId: r.id, role: hello.role, latestSeq: r.events.length, ...(hello.role === "speaker" ? this.nextFree(r) : {}) });
     this.deliver(s);
     if (r.rebuilt && hello.role === "speaker") {
       let part = r.next;
@@ -331,8 +364,10 @@ export class FakeHub {
         const expected = this.covered(r, command.part);
         if (command.offset > expected) return answer({ kind: "refused", why: { kind: "gap", expected } });
         const list = r.sound.get(command.part) ?? [];
-        list.push({ offset: command.offset, pcm: command.pcm });
+        list.push({ offset: command.offset, pcm: command.pcm, partStart: command.partStart });
         r.sound.set(command.part, list);
+        r.soundAt.set(command.part, Date.now());
+        this.saw(r, command.part, command.partStart + command.offset + command.pcm.length);
         answer({ kind: "taken" });
         this.hearLater(r, command.part);
         return;
@@ -340,6 +375,7 @@ export class FakeHub {
       case "cut": {
         if (r.cuts.has(command.part) || r.ended.has(command.part)) return answer({ kind: "alreadyHad" });
         r.cuts.set(command.part, { partStart: command.partStart, length: command.length, voiced: command.voiced, label: command.label, saidAtMs: command.saidAtMs, rehomedFrom: command.rehomedFrom });
+        this.saw(r, command.part, command.partStart + command.length);
         answer({ kind: "taken" });
         this.hearLater(r, command.part);
         return;
@@ -347,6 +383,7 @@ export class FakeHub {
       case "discard": {
         if (r.ended.has(command.part)) return answer({ kind: "alreadyHad" });
         r.ended.set(command.part, "discarded");
+        this.saw(r, command.part, (command.partStart ?? 0) + (command.length ?? 0));
         r.cuts.delete(command.part);
         r.sound.delete(command.part);
         answer({ kind: "taken" });

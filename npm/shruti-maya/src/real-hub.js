@@ -132,7 +132,7 @@ idle_seconds = 600
 websocket_ping_seconds = 30
 
 [hub]
-speaker_takeover = true
+takeover = "explicit"
 
 [journal]
 keep = "files"

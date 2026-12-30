@@ -112,7 +112,7 @@ example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync
 
 | `kind` | Other keys | Who gets it |
 |---|---|---|
-| `welcome` | `dictationId`, `role`, `latestSeq` | the new session, first |
+| `welcome` | `dictationId`, `role`, `latestSeq`; for a speaker also `lease` (given back in a later hello, it resumes this speaker), `nextPart` and `nextPartStart` (the part after every part the hub has seen, and the sample after all its sound: a speaker that took over numbers its parts from there) | the new session, first |
 | `refusal` | `refusal`: `{ kind, limit? }`, `kind` one of `notAllowed`, `unknownProfile`, `gone`, `speakerPresent`, `overLimit`, `noId`, `journalFailed` | a hello that was refused; the session ends |
 | `event` | `event`: `{ seq, at, kind, … }` as in `docs/javascript.md` | every session, once each, in order of `seq` |
 | `snapshot` | `board` (as `dictation.board()` in `docs/javascript.md`, with the cursor as `focus`), `latestSeq` | a session that cannot be sent its missing events one by one |
