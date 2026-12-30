@@ -35,6 +35,7 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | S13 | Silence | 1 tab | 1 s of silence mid-speech; a 10 s fully silent recording | zero rows left; no phrase invented from silence |
 | S14 | Look-back cut | as S1 | lookBackMs 0 vs 300 | with 300: 0 hard cuts landing at hardMax, 0 mid-word hard cuts, no measurable added live-word delay; every part whole |
 | S15 | Key terms and quiet speech | a profile word list (10 terms) | speech at −20 dB with gain control off; pure silence | quiet speech gets the list; silence gets none and no invented words |
+| S16 | Drain and restart | 1 tab speaking; the real hub with its admin listener | the hub drains (admin `POST /v1/admin/drain` or SIGTERM, by the seed; the fake hub's model of a drain), ends with 0, starts again on its journal | P13 (drain → ready → the first resumed frame the restarted hub takes) ≤ 5 s; the drained hub ends with 0 (never counted as a crash); the capture survives; no `micFailed`; zero loss, no duplicates |
 
 ## Fault matrix (engine standard §5, neutral)
 
@@ -47,7 +48,7 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | A second device for the same person | as above, across devices |
 | Laptop sleep / phone lock | a typed state; resume or a clear stop; never silent |
 | Microphone unplugged / switched | a discontinuity is marked; capture continues on the new device |
-| Hub restart / deploy | resume ≤ 5 s from the journals |
+| Hub restart / deploy | resume ≤ 5 s from the journals (S4h: killed; S16: drained, P13 ≤ 5 s) |
 | Host restart | commits wait in the hub; resume on start; exactly once |
 | Host database down 5 min | commits wait (bounded hold); nothing lost; an alert |
 | A recogniser down / slow | fail over to the next; the live pass may pause; the record never loses a part |
