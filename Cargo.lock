@@ -1125,6 +1125,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "kantha-client"
+version = "0.1.0-rc.1"
+source = "git+https://github.com/fahara02/symlab-kantha?rev=d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d#d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d"
+dependencies = [
+ "kantha-core",
+ "kantha-proto",
+]
+
+[[package]]
+name = "kantha-core"
+version = "0.1.0-rc.1"
+source = "git+https://github.com/fahara02/symlab-kantha?rev=d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d#d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d"
+
+[[package]]
+name = "kantha-proto"
+version = "0.1.0-rc.1"
+source = "git+https://github.com/fahara02/symlab-kantha?rev=d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d#d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d"
+dependencies = [
+ "kantha-core",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2297,6 +2319,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "kantha-client",
+ "kantha-core",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
@@ -2312,6 +2336,7 @@ dependencies = [
  "shruti-native",
  "shruti-place",
  "shruti-place-ai",
+ "shruti-sankshep-sidecar",
  "shruti-server",
  "shruti-setu",
  "tokio",
@@ -2354,6 +2379,10 @@ dependencies = [
 [[package]]
 name = "shruti-tula"
 version = "1.0.0"
+dependencies = [
+ "kantha-core",
+ "serde_json",
+]
 
 [[package]]
 name = "shruti-wasm"

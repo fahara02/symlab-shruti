@@ -24,6 +24,10 @@ default = ["ai-placers"]
 # Placers that ask a language model (Claude, or any OpenAI-compatible server). Heard words leave
 # the computer only when a profile names such a placer.
 ai-placers = ["dep:shruti-place-ai"]
+# Speaker turns on parts and words with Kantha (`[kantha]` in the config): its resolver merges the
+# host's part labels, the recognisers' own speaker turns and its supervised sidecar's clustering.
+# Off by default; Kantha is not on crates.io yet, so it comes from its repository, pinned.
+kantha = ["dep:kantha-core", "dep:kantha-client"]
 
 [dependencies]
 shruti-core = { path = "../shruti-core", version = "1.0.0" }
@@ -36,6 +40,10 @@ shruti-sankshep-sidecar = { path = "../shruti-sankshep-sidecar", version = "1.0.
 shruti-native = { path = "../shruti-native", version = "1.0.0" }
 shruti-place = { path = "../shruti-place", version = "1.0.0" }
 shruti-place-ai = { path = "../shruti-place-ai", version = "1.0.0", features = ["anthropic", "openai"], optional = true }
+# Kantha, the family's speaker separation library: the pure resolver and DER, and the supervised
+# sidecar client (std only). MIT. Pinned to a commit of its repository (`deny.toml` allows it).
+kantha-core = { git = "https://github.com/fahara02/symlab-kantha", rev = "d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d", version = "0.1.0-rc.1", optional = true }
+kantha-client = { git = "https://github.com/fahara02/symlab-kantha", rev = "d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d", version = "0.1.0-rc.1", optional = true }
 # The async runtime: sockets, timers, signals, and the blocking pool the hub's calls run on.
 # MIT.
 tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }

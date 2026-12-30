@@ -208,6 +208,8 @@ pub struct ConfigWorlds {
     marks: Option<Arc<crate::marks::Marks>>,
     /// Sankshep's kept packets, when it is enabled.
     sankshep: Option<Arc<crate::sankshep::Sankshep>>,
+    /// The speakers' ears, when speakers are on.
+    ears: Option<Arc<crate::speakers::Ears>>,
 }
 
 impl ConfigWorlds {
@@ -243,7 +245,16 @@ impl ConfigWorlds {
             hooks: None,
             marks: None,
             sankshep: None,
+            ears: None,
         }
+    }
+
+    /// Tells the speakers of each heard part: its recogniser's speaker turns, and its sound
+    /// for their sidecar (`[kantha]`).
+    #[must_use]
+    pub fn with_ears(mut self, ears: Option<Arc<crate::speakers::Ears>>) -> ConfigWorlds {
+        self.ears = ears;
+        self
     }
 
     /// Adds each dictation's key terms from the host's vocabulary hook to the recognisers' word
@@ -318,6 +329,7 @@ impl ConfigWorlds {
             sound,
             compressed: self.sankshep.clone().zip(dictation.cloned()),
             skip_silent: matches!(maker, Maker::Setu(router) if router.skip_silent),
+            speakers: self.ears.clone().zip(dictation.cloned()),
         }))
     }
 
@@ -459,6 +471,7 @@ mod tests {
             sound: None,
             compressed: None,
             skip_silent: true,
+            speakers: None,
         };
         // Room noise: a few frames over the level, far fewer than one in twenty.
         let mut room = vec![20_i16; 32_000];
@@ -507,6 +520,7 @@ mod tests {
             sound: None,
             compressed: None,
             skip_silent: false,
+            speakers: None,
         };
         let words = vec!["turbine".to_owned(), "flange".to_owned()];
         let quiet_speech: Vec<i16> = (0..32_000)
@@ -640,6 +654,7 @@ mod tests {
             sound: Some((Arc::clone(&marks), dictation.clone())),
             compressed: Some((Arc::clone(&sankshep), dictation)),
             skip_silent: false,
+            speakers: None,
         };
         Setup {
             metered,

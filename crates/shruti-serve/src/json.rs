@@ -365,9 +365,7 @@ pub fn server_json(message: &ServerMessage) -> Value {
         } => {
             json!({ "kind": "snapshot", "board": board_json(board, focus), "latestSeq": latest.0 })
         }
-        ServerMessage::Answer { ask, answer } => {
-            json!({ "kind": "answer", "ask": ask, "answer": answer_json(answer) })
-        }
+        ServerMessage::Answer { ask, answer } => answer_message_json(*ask, answer),
         ServerMessage::NotAllowed { ask } => json!({ "kind": "notAllowed", "ask": ask }),
         ServerMessage::Live(live) => json!({ "kind": "live", "live": live_words_json(live) }),
         ServerMessage::Note(note) => json!({ "kind": "note", "note": note_json(note) }),
@@ -387,9 +385,15 @@ pub fn server_json(message: &ServerMessage) -> Value {
             json!({ "kind": "goAway", "retryAfterMs": retry_after_ms })
         }
         ServerMessage::HandingOver { wait_ms } => handing_over_json(*wait_ms),
+        ServerMessage::Speakers(speakers) => crate::speakers::wire::speakers_json(speakers),
         // A message added to shruti-server after this crate; clients ignore unknown kinds.
         _ => json!({ "kind": "unknown" }),
     }
+}
+
+/// `{ kind: "answer", ask, answer }`.
+fn answer_message_json(ask: u64, answer: &shruti_core::Answer) -> Value {
+    json!({ "kind": "answer", "ask": ask, "answer": answer_json(answer) })
 }
 
 /// `{ kind: "handingOver", waitMs }`.
