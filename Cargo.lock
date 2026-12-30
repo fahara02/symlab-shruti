@@ -2312,6 +2312,7 @@ dependencies = [
  "shruti-native",
  "shruti-place",
  "shruti-place-ai",
+ "shruti-sankshep-sidecar",
  "shruti-server",
  "shruti-setu",
  "tokio",
