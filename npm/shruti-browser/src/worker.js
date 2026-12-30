@@ -40,6 +40,14 @@ const speakerHeld = async (dictationId) => {
   return held.some((lock) => lock.name === `shruti:v1:speaker:${dictationId}`);
 };
 const speakerLock = (dictationId, steal, lost) => exclusive(`shruti:v1:speaker:${dictationId}`, steal, lost);
+/**
+ * A dictation's writer lock, held by its capture until its last rows are kept: the next speaker
+ * of this browser waits for it before it reads the journal (see handover.js).
+ */
+const writerLock = (dictationId) =>
+  new Promise((resolve, reject) => {
+    navigator.locks.request(`shruti:v1:writer:${dictationId}`, () => new Promise((release) => resolve(release))).catch(reject);
+  });
 
 /** Resolves when the tab's own lock comes free: the tab closed or crashed. */
 function tabGone(tabId) {
@@ -91,6 +99,7 @@ function start(config) {
     speakerLock,
     watchSpeaker,
     speakerHeld,
+    writerLock,
     tabGone,
     consume: (port, onEvent) => consumeCapture(port, onEvent),
     now: () => performance.now(),

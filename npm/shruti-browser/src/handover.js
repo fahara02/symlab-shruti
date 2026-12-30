@@ -1,0 +1,167 @@
+// Handing a dictation's speaker from one worker or device to another without losing a sample or
+// writing one part number twice. Where there is no SharedWorker each tab has its own worker; the
+// device journal (IndexedDB) and the Web Locks are shared by all of them, the hub by every device.
+//
+// - A capture holds the dictation's writer lock until its last rows are kept; the next speaker on
+//   this device takes it first, so it never reads the journal before the one it replaced is done.
+// - The next speaker sends what the journal keeps for the dictation (the rows of the worker it
+//   replaced too) before its own sound, and numbers its parts after them and after the parts the
+//   hub has seen (its welcome says where to go on): two speakers never share a part number.
+// - A browser whose speaker session the hub closed (another worker or device took over) joins
+//   again as an editor: it keeps seeing the dictation, and its rows of the parts the hub finishes
+//   go.
+// - When the speaker worker of this device goes, a speaker tab's worker sends the rows it left.
+
+import { coded } from "./dictation.js";
+
+/** The longest a new speaker waits for the capture it replaced to keep its last rows. */
+const WRITER_WAIT_MS = 2_000;
+/** How often a worker looks whether another worker took the speaker lock it watches for. */
+const HELD_POLL_MS = 200;
+/** Tries to become the hub's speaker after the speaker worker went (the hub may not know yet). */
+const ADOPT_TRIES = 6;
+const ADOPT_RETRY_MS = 300;
+const GCM_OVERHEAD = 28;
+
+/** A pause; `background`: it does not keep a Node.js process alive (a watch may last long). */
+const sleep = (ms, background = false) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    if (background) timer?.unref?.();
+  });
+
+/**
+ * Before a capture: the hub must let this browser speak. With another device (or worker) holding
+ * the hub's speaker, a plain speak is refused as `speakerElsewhere`; `steal` ("use it here") asks
+ * the hub to take the speaker over. A session that is not the speaker's is raised to it.
+ */
+export async function speakerSession(d, steal) {
+  if (d.hubSpeakerElsewhere && !steal) throw coded("speakerElsewhere", "another device or tab speaks into this dictation");
+  if (d.session && d.sessionRole === "speaker" && !d.hubSpeakerElsewhere) return;
+  d.hubSpeakerElsewhere = false;
+  await d.ensureSession(undefined, steal);
+  if (d.hubSpeakerElsewhere || d.sessionRole !== "speaker") throw coded("speakerElsewhere", "another device or tab speaks into this dictation");
+}
+
+/**
+ * Takes the dictation's writer lock for a capture; waits (bounded) while the capture it replaced
+ * keeps its last rows. Resolves with its release.
+ */
+export async function takeWriter(env, id) {
+  if (!env.writerLock || id === null) return () => {};
+  let late = false;
+  const granted = env.writerLock(id).then(
+    (release) => {
+      if (late) release();
+      return release;
+    },
+    () => null,
+  );
+  const release = await Promise.race([granted, sleep(WRITER_WAIT_MS).then(() => null)]);
+  if (release) return release;
+  late = true;
+  return () => {};
+}
+
+/**
+ * Before a capture: what the device journal keeps for this dictation (the rows of a worker this
+ * one replaced, or of one that went) is sent first, and the parts go on after it.
+ */
+export async function catchUp(d) {
+  const journal = d.env.journal;
+  if (!journal?.locked || d.id === null) return;
+  const rows = await keptRows(journal, d.id);
+  if (rows.length === 0) return;
+  d.learnNext(Math.max(...rows.map((r) => r.part)) + 1, Math.max(...rows.map(rowEnd)));
+  await d.resync(() => d.replayAll());
+}
+
+/** The rows the journal keeps for a dictation now, read again from the store (other workers write it too). */
+async function keptRows(journal, id) {
+  const rows = await journal.locked(() => journal.meta(true));
+  return rows.filter((r) => r.owner === journal.owner && r.dictationId === id && r.kind !== "lost" && !journal.isDone(id, r.part));
+}
+
+/** The sample after a kept row, on the dictation's clock. */
+function rowEnd(row) {
+  const start = row.partStart ?? 0;
+  if (row.kind === "cut") return start + (row.offset ?? 0);
+  if (row.kind === "discard") return start + (row.length ?? 0);
+  return start + (row.offset ?? 0) + Math.max(0, Math.floor(((row.bytes ?? GCM_OVERHEAD) - GCM_OVERHEAD) / 2));
+}
+
+/**
+ * The hub closed this browser's speaker session (another worker or device took over): it joins
+ * again as an editor, so it goes on seeing the dictation and the rows of the parts the hub
+ * finishes go from its journal.
+ */
+export async function rejoinAsEditor(d) {
+  if (d.ended || d.id === null) return;
+  const previous = d.session;
+  d.hubSpeakerElsewhere = true;
+  d.sessionRole = "editor";
+  try {
+    d.session = await d.connectAs({ kind: "attach", dictationId: d.id, role: "editor", receivedSeq: previous?.lastSeq ?? 0 }, "editor");
+  } catch {
+    // Offline or refused: the next speak() or takeover connects again.
+  }
+  previous?.close?.().catch(() => {});
+  d.changed();
+}
+
+/**
+ * Resolves when another worker of this browser held the dictation's speaker lock and let it go.
+ * A lock free now (the thief has not taken it yet, or the speaker is on another device) is
+ * watched for until a worker holds it: free is not the same as gone.
+ */
+export async function watchHeld(env, id, stillWatching) {
+  for (;;) {
+    if (env.speakerHeld) {
+      // First a beat: this worker's own lock, just let go, is free only once its release ran.
+      do {
+        await sleep(HELD_POLL_MS, true);
+        if (!stillWatching()) return;
+      } while (!(await env.speakerHeld(id)));
+    }
+    try {
+      await env.watchSpeaker(id);
+      return;
+    } catch {
+      // Taken from under the watch (a takeover steals it): watched again.
+      if (!env.speakerHeld || !stillWatching()) return;
+    }
+  }
+}
+
+/**
+ * The speaker worker of this browser went (its tab closed or crashed) and may have left rows the
+ * hub has not finished: a worker with a speaker tab of the dictation becomes the hub's speaker
+ * (once the hub let the old one go) and sends them, then numbers on after them. Its tabs keep
+ * showing speakerGone: nothing is captured until one speaks.
+ */
+export async function adopt(d) {
+  const journal = d.env.journal;
+  if (!journal?.locked || !d.env.speakerLock || d.ended || d.capture || d.id === null) return;
+  if (![...d.tabs.values()].some((tab) => tab.role === "speaker")) return;
+  if ((await keptRows(journal, d.id)).length === 0) return;
+  let release;
+  try {
+    release = await d.env.speakerLock(d.id, false, () => {});
+  } catch {
+    return; // another worker adopts it, or speaks
+  }
+  try {
+    for (let tried = 0; tried < ADOPT_TRIES && !d.ended && !d.capture; tried += 1) {
+      if (tried > 0) await sleep(ADOPT_RETRY_MS);
+      d.hubSpeakerElsewhere = false;
+      await d.ensureSession().catch(() => {});
+      if (d.sessionRole === "speaker" && !d.hubSpeakerElsewhere) {
+        await catchUp(d);
+        return;
+      }
+    }
+  } finally {
+    release();
+    d.changed();
+  }
+}

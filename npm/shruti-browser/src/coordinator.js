@@ -4,6 +4,7 @@
 // the same under tests.
 
 import { Dictation, coded } from "./dictation.js";
+import { watchHeld } from "./handover.js";
 
 const TOKEN_WAIT_MS = 10_000;
 /** The longest a refused capture port stays open waiting for its end. */
@@ -286,9 +287,17 @@ export class Coordinator {
         for (const tabId of d.tabs.keys()) this.post(tabId, { t: "renamed", from: oldId, to: newId });
       },
       holdMic: (d, steal, source, lost) => this.holdMic(d, steal, source, lost),
+      // Another worker's speaker lock: watched once a worker holds it (free is not gone).
+      watchSpeaker: this.env.watchSpeaker ? (id) => watchHeld(this.env, id, () => this.watching(id)) : undefined,
       micHolder: () => this.mic,
       onChange: () => this.listChanged(),
     };
+  }
+
+  /** True while a dictation still waits to hear that another worker's speaker went. */
+  watching(id) {
+    const d = this.dictations.get(id);
+    return Boolean(d && !d.ended && !d.capture && d.tabs.size > 0);
   }
 
   async attach(tabId, dictationId, role, onBehalfOf) {

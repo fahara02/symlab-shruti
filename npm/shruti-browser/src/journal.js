@@ -13,6 +13,8 @@ const encoder = new TextEncoder();
 
 /** The row format written now; rows without `v` are of the first format (sealed by the host key). */
 export const ROW_FORMAT = 2;
+/** How long another worker's new recording key is kept though no row is sealed under it yet. */
+const FOREIGN_KEY_GRACE_MS = 30_000;
 
 /** Records kept in memory by their `key`, copied in and out as IndexedDB does. */
 export class MemoryTable {
@@ -174,6 +176,8 @@ export class Journal {
     /** This person's wrapping key for new recordings, once loaded or made. */
     this.wrap = null;
     this.now = now;
+    /** This journal's own mark on the recording keys it makes (another worker may share the store). */
+    this.instance = crypto.randomUUID();
     this.chunkSamples = chunkSamples;
     /** Unwritten sound by dictation and part: { partStart, offset, samples: Int16Array[] , length }. */
     this.open = new Map();
@@ -303,7 +307,9 @@ export class Journal {
   async writingKey(dictationId) {
     const known = this.writing.get(dictationId);
     if (known && this.recordingKeys.has(known)) return { keyId: known, key: this.recordingKeys.get(known) };
-    const records = (await this.keys.list()).filter((r) => r.owner === this.owner && r.dictationId === dictationId).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    // Only a key this journal made: another worker's (one per tab where there is no
+    // SharedWorker) may be let go by that worker whenever its own rows of it are gone.
+    const records = (await this.keys.list()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && r.madeBy === this.instance).sort((a, b) => b.createdAtMs - a.createdAtMs);
     for (const record of records) {
       const key = await this.unwrapRecord(record).catch(() => null);
       if (key) {
@@ -315,7 +321,7 @@ export class Journal {
     const wrap = await this.currentWrap();
     const fresh = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
     const iv = nonce();
-    const record = { key: crypto.randomUUID(), owner: this.owner, dictationId, wrapId: wrap.key, iv: iv.buffer, createdAtMs: this.now() };
+    const record = { key: crypto.randomUUID(), owner: this.owner, dictationId, wrapId: wrap.key, iv: iv.buffer, createdAtMs: this.now(), madeBy: this.instance };
     record.wrapped = await crypto.subtle.wrapKey("raw", fresh, wrap.cryptoKey, { name: "AES-GCM", iv, additionalData: wrapBound(record) });
     await this.keys.put(record);
     // Used from here on as unwrapped again: not extractable, as after a reload.
@@ -351,7 +357,8 @@ export class Journal {
    */
   async forgetRecordingKeys(dictationId) {
     if ([...this.open.values()].some((open) => open.dictationId === dictationId)) return;
-    const records = (await this.keys.list()).filter((r) => r.owner === this.owner && r.dictationId === dictationId);
+    // Another worker's key made a moment ago may have no row yet: its first is being sealed.
+    const records = (await this.keys.list()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && !(r.madeBy !== this.instance && this.now() - r.createdAtMs < FOREIGN_KEY_GRACE_MS));
     const unused = [];
     for (const record of records) if ((await this.refs(record.key)) === 0) unused.push(record.key);
     if (unused.length === 0) return;

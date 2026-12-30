@@ -4,6 +4,7 @@
 
 import { Cutter } from "./cut.js";
 import { finishedParts } from "./journal.js";
+import { adopt, catchUp, rejoinAsEditor, speakerSession, takeWriter } from "./handover.js";
 
 const RANK = { viewer: 0, editor: 1, speaker: 2 };
 /** Ison's codes that mean the microphone itself cannot be used here. */
@@ -221,6 +222,7 @@ export class Dictation {
       if (this.speakerTab !== null) this.tabs.get(this.speakerTab).replaced = true;
       this.stopCapture("replaced").catch(() => {});
       this.watchForSpeakerGone();
+      rejoinAsEditor(this).catch(() => {});
     } else if (reason === "revoked") this.end("revoked", detail);
     else if (reason === "expired") this.refused("gone").catch(() => {});
     else if (reason === "journalFailed") this.end("journalFailed", detail);
@@ -511,6 +513,7 @@ export class Dictation {
         throw Object.assign(coded("quotaFull", error.message), { detail: quota.status() });
       }
     }
+    if (this.hubSpeakerElsewhere && !steal) throw coded("speakerElsewhere", "another device or tab speaks into this dictation");
     if (this.capture && this.capture.tabId !== tabId) {
       if (!steal) throw coded("speakerElsewhere", "another tab speaks");
       this.tabs.get(this.capture.tabId).replaced = true;
@@ -523,11 +526,8 @@ export class Dictation {
     this.micFailed = null;
     this.captureError = null;
     // The hub refused this browser the speaker (another device has it): "use it here" asks the
-    // hub to take it over explicitly.
-    if (steal && this.hubSpeakerElsewhere) {
-      this.hubSpeakerElsewhere = false;
-      await this.ensureSession(undefined, true);
-    }
+    // hub to take it over explicitly; a session that is not the speaker's is raised to it.
+    await speakerSession(this, steal);
     // Another tab's worker (no SharedWorker), or another worker after a deploy, may speak here:
     // the speaker is a Web Lock too. If it is taken from us, this capture stops as replaced.
     let releaseSpeaker = () => {};
@@ -549,6 +549,14 @@ export class Dictation {
       releaseMic();
       releaseSpeaker();
     };
+    // The capture this one replaced keeps its last rows first; what the journal keeps then goes
+    // before this capture's sound, numbered before it (see handover.js).
+    const releaseWriter = await takeWriter(this.env, this.id);
+    try {
+      await catchUp(this);
+    } catch {
+      // the replay goes again after a reconnect
+    }
     if (this.paused) {
       this.enqueue((s) => s.send({ kind: "unpause" }));
       this.paused = null;
@@ -561,7 +569,7 @@ export class Dictation {
     const lookBack = Math.floor(((this.env.cutting?.lookBackMs ?? 0) * 16_000) / 1000);
     const capture = {
       tabId, captureId, cutter, part: this.nextPart, release, close: () => {}, lastFrameAt: this.env.now(),
-      live: !this.feeding, label: null, saidAtMs: null, queue: [], partStart: this.nextStart, lookBack,
+      live: !this.feeding, label: null, saidAtMs: null, queue: [], partStart: this.nextStart, lookBack, releaseWriter,
     };
     this.capture = capture;
     this.spokeOnce = true;
@@ -735,7 +743,12 @@ export class Dictation {
     capture.release?.();
     if (why !== "paused") this.speakerTab = why === "replaced" ? null : this.speakerTab;
     this.changed();
-    await kept;
+    try {
+      await kept;
+    } finally {
+      // Its last rows are kept: the next speaker on this device may read the journal now.
+      capture.releaseWriter?.();
+    }
   }
 
   /** Pause from any tab: the capture stops at once, then the hub is told. */
@@ -783,6 +796,7 @@ export class Dictation {
       this.hubSpeakerElsewhere = false;
       this.speakerGone = { part: this.nextPart, offset: 0 };
       this.changed();
+      adopt(this).catch(() => {});
     });
   }
 
