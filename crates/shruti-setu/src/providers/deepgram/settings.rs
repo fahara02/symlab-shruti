@@ -60,6 +60,7 @@ pub struct DeepgramSettings {
     pub(super) keyterms_max: usize,
     pub(super) smart_format: bool,
     pub(super) accepts: Vec<SoundFormat>,
+    pub(super) diarize_model: Option<String>,
 }
 
 impl DeepgramSettings {
@@ -77,7 +78,35 @@ impl DeepgramSettings {
             keyterms_max: DEEPGRAM_KEYTERMS_MAX,
             smart_format: true,
             accepts: DEEPGRAM_ACCEPTS.to_vec(),
+            diarize_model: None,
         }
+    }
+
+    /// The same settings asking Deepgram to tell speakers apart with this diarization model
+    /// (`diarize_model`, such as `latest`, `v1` or `v2`; its deprecated `diarize=true` is never
+    /// sent), the speaker of each word (`speaker`, with `speaker_confidence`) passed through as
+    /// speaker turns. Off unless set: a request without it is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpSetupError::BadModel`] when it is empty, too long, or holds a character other
+    /// than a letter, a digit, `-`, `_` or `.`.
+    pub fn with_diarize_model(mut self, model: &str) -> Result<DeepgramSettings, HttpSetupError> {
+        let fits = (1..=NAME_CHARS_MAX).contains(&model.len())
+            && model
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte));
+        if !fits {
+            return Err(HttpSetupError::BadModel);
+        }
+        self.diarize_model = Some(model.to_owned());
+        Ok(self)
+    }
+
+    /// The diarization model asked for, when speakers are told apart.
+    #[must_use]
+    pub fn diarize_model(&self) -> Option<&str> {
+        self.diarize_model.as_deref()
     }
 
     /// The same settings with another address, such as a test server's: `https://`, or plain
