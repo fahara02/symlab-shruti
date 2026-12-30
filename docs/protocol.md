@@ -171,8 +171,8 @@ them (`readiness.awaited` shows it). Then:
 - It never comes back: when the hold ends, the open part is cut at what arrived (`cutByEngine`) and the held parts that
   never came are `missing` (in `readiness.missing` too), with the samples where they would have been.
 
-The hold is journalled, as a record of the hub's own beside the events (old journals read as before; a hub older than
-this release refuses a journal holding one). A new hub after a crash or a restart holds the same parts again, from the
+The hold is kept beside the dictation's journal, never in it (the file journal's `<id>.journal.hold`, replaced
+atomically, removed when the hold ends), so the journal reads as before on any hub. A new hub after a crash or a restart holds the same parts again, from the
 first part not committed, until the same moment on its clock, and the replaced speaker comes back to it with its lease
 as if the hub had never stopped. The new hub has none of the sound that came before the crash (no journal holds
 sound): the replaced speaker sends it again with the rest, and if it never comes back, a held part whose sound came

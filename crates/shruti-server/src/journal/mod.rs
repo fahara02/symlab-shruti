@@ -4,8 +4,9 @@
 //! (feature `file-journal`) keeps them on the server's own disk and must be chosen by the host.
 //!
 //! The hub writes one record per call that changed the dictation: the moment it was written and
-//! the canonical encoding of the new events ([`Record`]). Beside them it writes records of its
-//! own, the holds for a replaced speaker (`hold`). A journal stores records as bytes.
+//! the canonical encoding of the new events ([`Record`]). A journal stores records as bytes.
+//! Beside a dictation's journal, never in it, a journal may keep the hub's hold for a replaced
+//! speaker (`hold`), so that a hub of any version reads the journal itself as it always did.
 
 #[cfg(feature = "file-journal")]
 pub mod file;
@@ -17,7 +18,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use shruti_core::{DecodeError, Encoder, Event, TimeMs, decode_events};
 
 use crate::id::DictationId;
-use hold::{HUB_MARK, HubRecord};
 
 /// Where records are kept.
 ///
@@ -28,6 +28,8 @@ use hold::{HUB_MARK, HubRecord};
 /// 2. `records` gives every record appended for the dictation, whole and in order.
 /// 3. After `delete`, nothing of the dictation can be read back, and it is not listed.
 /// 4. It never panics; errors hold no text of a record and no path.
+/// 5. A hold kept with `keep_hold` replaces the one before it whole or not at all, `hold` gives
+///    it back, and `keep_hold(.., None)` and `delete` remove it.
 pub trait Journal: Send {
     /// Adds a record at the end of the dictation's journal, creating it if needed.
     ///
@@ -68,6 +70,32 @@ pub trait Journal: Send {
     fn trim(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
         let _nothing_to_cut = dictation;
         Ok(())
+    }
+
+    /// Keeps the hub's hold for a replaced speaker beside the dictation's journal, in place of
+    /// the one kept before; `None` removes it. The journal's records never hold it. The default
+    /// keeps nothing: a hold is then lost with the process, as before holds were kept.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be kept or removed.
+    fn keep_hold(
+        &mut self,
+        dictation: &DictationId,
+        hold: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        let _kept_nowhere = (dictation, hold);
+        Ok(())
+    }
+
+    /// The hold kept beside the dictation's journal, if any.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be read.
+    fn hold(&mut self, dictation: &DictationId) -> Result<Option<Vec<u8>>, JournalError> {
+        let _none_kept = dictation;
+        Ok(None)
     }
 }
 
@@ -126,6 +154,7 @@ impl Record {
 #[derive(Clone, Debug, Default)]
 pub struct MemoryJournal {
     dictations: Arc<Mutex<BTreeMap<DictationId, Vec<Vec<u8>>>>>,
+    holds: Arc<Mutex<BTreeMap<DictationId, Vec<u8>>>>,
 }
 
 impl MemoryJournal {
@@ -135,14 +164,16 @@ impl MemoryJournal {
         MemoryJournal::default()
     }
 
-    /// Bytes held in all records, to show that nothing is left behind.
+    /// Bytes held in all records and holds, to show that nothing is left behind.
     #[must_use]
     pub fn bytes_held(&self) -> usize {
         let dictations = self
             .dictations
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        dictations.values().flatten().map(Vec::len).sum()
+        let records: usize = dictations.values().flatten().map(Vec::len).sum();
+        let holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        records.saturating_add(holds.values().map(Vec::len).sum())
     }
 }
 
@@ -173,6 +204,9 @@ impl Journal for MemoryJournal {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let _removed = dictations.remove(dictation);
+        drop(dictations);
+        let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        let _hold = holds.remove(dictation);
         Ok(())
     }
 
@@ -183,10 +217,27 @@ impl Journal for MemoryJournal {
             .unwrap_or_else(PoisonError::into_inner);
         Ok(dictations.keys().cloned().collect())
     }
+
+    fn keep_hold(
+        &mut self,
+        dictation: &DictationId,
+        hold: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        let _before = match hold {
+            Some(bytes) => holds.insert(dictation.clone(), bytes.to_vec()),
+            None => holds.remove(dictation),
+        };
+        Ok(())
+    }
+
+    fn hold(&mut self, dictation: &DictationId) -> Result<Option<Vec<u8>>, JournalError> {
+        let holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(holds.get(dictation).cloned())
+    }
 }
 
-/// Reads every record of a dictation into its events and the moment of its last write. The
-/// hub's own records are passed over.
+/// Reads every record of a dictation into its events and the moment of its last write.
 ///
 /// # Errors
 ///
@@ -195,42 +246,15 @@ pub fn read_back(
     journal: &mut dyn Journal,
     dictation: &DictationId,
 ) -> Result<(Vec<Event>, TimeMs), JournalError> {
-    read_all(journal, dictation).map(|read| (read.events, read.last))
-}
-
-/// A dictation's journal as read back.
-pub(crate) struct ReadBack {
-    /// Its events.
-    pub(crate) events: Vec<Event>,
-    /// The hub's own records, in order.
-    pub(crate) hub: Vec<HubRecord>,
-    /// The moment of its last write.
-    pub(crate) last: TimeMs,
-}
-
-/// Reads every record of a dictation: its events, the hub's own records and the moment of its
-/// last write.
-pub(crate) fn read_all(
-    journal: &mut dyn Journal,
-    dictation: &DictationId,
-) -> Result<ReadBack, JournalError> {
     let mut events = Vec::new();
-    let mut hub = Vec::new();
     let mut last = None;
     for bytes in journal.records(dictation)? {
-        let damaged = |_error: DecodeError| JournalError::Damaged;
-        let (moment, rest) = bytes
-            .split_first_chunk::<MOMENT_BYTES>()
-            .ok_or(JournalError::Damaged)?;
-        if rest.first() == Some(&HUB_MARK) {
-            hub.push(HubRecord::decode(rest).map_err(damaged)?);
-        } else {
-            events.extend(Record::decode(&bytes).map_err(damaged)?.events);
-        }
-        last = Some(TimeMs(u64::from_le_bytes(*moment)));
+        let record = Record::decode(&bytes).map_err(|_damaged| JournalError::Damaged)?;
+        events.extend(record.events);
+        last = Some(record.written_at);
     }
     let last = last.ok_or(JournalError::Damaged)?;
-    Ok(ReadBack { events, hub, last })
+    Ok((events, last))
 }
 
 #[cfg(test)]

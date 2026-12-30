@@ -13,9 +13,11 @@ All notable changes to Symlab Shruti are documented here. The format follows
   hub first, or set `segmentMarks: false` in the browser package while older hubs are in use. With it off the parts
   are still cut at the marks and a gap is still a missing part; only the why is not sent. With Ison 1.3 no mark comes
   and nothing changes.
-- The hub journals what it holds for a replaced speaker as a record of its own (see Added). Journals written before
-  read as they did; a hub older than this release refuses a journal holding such a record as damaged and deletes it at
-  its start, so do not go back to an older hub while a dictation holds parts for a replaced speaker.
+- The hub keeps what it holds for a replaced speaker beside the dictation's journal, never in it (see Added); the
+  journal's records are unchanged. Going back to an older hub during a hold only loses the hold: its parts are cut at
+  what arrived or `missing` as they were before holds were kept; the journal is read as always, never refused or
+  deleted. A host's own `Journal` keeps no hold unless it implements the new `keep_hold` and `hold` (both have
+  defaults that keep nothing).
 - `shruti_serve::proto::v1::Hello` gained the optional `hands_over` and `traceparent`, and `ServerEnvelope`'s message
   the `HandingOver` variant: code that builds a `Hello` by its fields adds them (`None`). On the wire both are
   optional, so older gRPC clients and hubs work as before.
@@ -90,10 +92,11 @@ All notable changes to Symlab Shruti are documented here. The format follows
   capture can play Ison 1.4's marks, its fake hub echoes `segment` and says a missing run's `from` and `to` as the core
   does, and its accounting can allow exactly the losses a scenario reports (REQ-ISON-001 to REQ-ISON-007).
 - The hold for a replaced speaker survives a crash or a restart of the hub (`docs/protocol.md`, Handing over). The hub
-  journals the hold and its end as records of its own beside the events: after the record's moment the byte 0 (no
-  record of events starts with it), the encoding's version, the hub record's own version and its kind. A new hub holds
-  again every hold neither ended nor released, from the first part not committed, until the same moment on its clock,
-  and numbers later leases after the held one; the replaced speaker that comes back with its lease sends what it kept
+  keeps the hold beside the dictation's journal, never in its records (`Journal::keep_hold` and `Journal::hold`; the
+  file journal writes `<id>.journal.hold` to a temporary file, syncs it and renames it over the one before), in a
+  versioned form, and removes it when the hold ends or is released and with the journal. A new hub holds the kept hold
+  again, from the first part not committed, until the same moment on its clock, and numbers later leases after the
+  held one; the replaced speaker that comes back with its lease sends what it kept
   as before, so zero loss holds across a crash too. If it never comes back the held parts end when the hold would have;
   a held part whose sound came only before the crash is missing with them, as no journal holds sound. Before, a hold
   was work in hand and its parts became `missing` once the new speaker's parts came after a crash. Maya: the fake hub

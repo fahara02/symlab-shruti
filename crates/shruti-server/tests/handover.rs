@@ -23,7 +23,7 @@ use shruti_server::contract::fixture::{
 };
 use shruti_server::{
     Caller, ClientCommand, ClientMessage, CloseReason, HANDOVER_WAIT_MS, Hello, HubSettings,
-    JoinOptions, Refusal, Role, SendError, ServerMessage, Session, Takeover,
+    JoinOptions, Journal, Record, Refusal, Role, SendError, ServerMessage, Session, Takeover,
 };
 
 fn fixture() -> Fixture {
@@ -461,5 +461,37 @@ fn held_parts_that_never_come_after_a_crash_end_when_the_hold_would_have() {
         last_readiness(&messages).missing,
         vec![(PartNo(1), PartNo(3))]
     );
+    let mut journal = after.journal.clone();
+    assert_eq!(journal.hold(again.dictation()).unwrap(), None, "let go");
     drop(before);
+}
+
+// covers: REQ-SERVER-037
+#[test]
+fn the_journal_of_a_dictation_with_a_hold_is_as_an_older_hub_reads_it() {
+    let fixture = fixture();
+    let (_first, lease, taker, _welcome) = taken_over_while_silent(&fixture);
+    say(&taker, 4).unwrap();
+    let id = taker.dictation().clone();
+    let mut journal = fixture.journal.clone();
+    // Every record is a record of events, as before holds were kept: no hold bytes in it.
+    let records = journal.records(&id).unwrap();
+    assert!(!records.is_empty());
+    for bytes in &records {
+        assert!(Record::decode(bytes).is_ok(), "a record of events only");
+    }
+    assert!(shruti_server::journal::read_back(&mut journal, &id).is_ok());
+    let kept = journal
+        .hold(&id)
+        .unwrap()
+        .expect("the hold, beside the journal");
+    assert!(records.iter().all(|bytes| !bytes.ends_with(&kept)));
+    // The replaced speaker comes back and leaves: the hold is let go.
+    let back = fixture
+        .hub
+        .connect_with(&caller(), &attach(&taker), &JoinOptions::resuming(lease))
+        .unwrap();
+    drop(back);
+    fixture.hub.tick();
+    assert_eq!(journal.hold(&id).unwrap(), None);
 }

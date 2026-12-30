@@ -3,8 +3,9 @@
 //! a whole record. Then every dictation that waited longer than `resume_seconds` since its last
 //! write is deleted, and so is every journal that cannot be read or rebuilt, as its text can no
 //! longer serve anyone. Then every other dictation is rebuilt with `Dictation::rebuild` and
-//! waits for its clients; its speaker is told where to send sound again from. What the hub held
-//! for a replaced speaker is held again until the moment it was held until.
+//! waits for its clients; its speaker is told where to send sound again from. A hold for a
+//! replaced speaker kept beside the journal is held again until the moment it was held until; one
+//! that cannot be read is let go, and the journal kept.
 
 use std::sync::{Arc, Mutex};
 
@@ -13,8 +14,8 @@ use shruti_hear::Driver;
 
 use crate::hub::{Entry, Shared, lock};
 use crate::id::DictationId;
-use crate::journal::hold::HubRecord;
-use crate::journal::{JournalError, read_all};
+use crate::journal::hold::Hold;
+use crate::journal::{JournalError, read_back};
 use crate::room::Room;
 
 /// What a new hub found in its journal.
@@ -60,13 +61,13 @@ pub(crate) fn recover(shared: &Shared) -> Recovery {
     let mut kept = Vec::new();
     for id in ids {
         match read(shared, &id, now) {
-            Ok(Some(read)) => kept.push((id, read)),
+            Ok(Some(events)) => kept.push((id, events)),
             Ok(None) => drop_journal(shared, id, &mut recovery.expired),
             Err(fault) => drop_broken(shared, id, fault, &mut recovery),
         }
     }
-    for (id, journalled) in kept {
-        match rebuild(shared, &id, journalled, now) {
+    for (id, events) in kept {
+        match rebuild(shared, &id, events, now) {
             Ok(()) => recovery.rebuilt.push(id),
             Err(fault) => drop_broken(shared, id, fault, &mut recovery),
         }
@@ -74,29 +75,26 @@ pub(crate) fn recover(shared: &Shared) -> Recovery {
     recovery
 }
 
-/// The events and the hub's own records of a dictation that has not expired; `None` when it has.
+/// The events of a dictation that has not expired; `None` when it has.
 fn read(
     shared: &Shared,
     id: &DictationId,
     now: TimeMs,
-) -> Result<Option<Journalled>, RecoveryFault> {
+) -> Result<Option<Vec<Event>>, RecoveryFault> {
     let mut journal = lock(&shared.journal);
     journal.trim(id).map_err(RecoveryFault::Journal)?;
-    let read = read_all(&mut **journal, id);
+    let read = read_back(&mut **journal, id);
     drop(journal);
-    let read = read.map_err(RecoveryFault::Journal)?;
-    let expired = now.0.saturating_sub(read.last.0) >= shared.settings.resume_ms();
-    Ok((!expired).then_some((read.events, read.hub)))
+    let (events, last) = read.map_err(RecoveryFault::Journal)?;
+    let expired = now.0.saturating_sub(last.0) >= shared.settings.resume_ms();
+    Ok((!expired).then_some(events))
 }
-
-/// A dictation's events and the hub's own records.
-type Journalled = (Vec<Event>, Vec<HubRecord>);
 
 /// Rebuilds one dictation into the registry.
 fn rebuild(
     shared: &Shared,
     id: &DictationId,
-    (events, hub): Journalled,
+    events: Vec<Event>,
     now: TimeMs,
 ) -> Result<(), RecoveryFault> {
     let settings = match events.first().map(|event| &event.kind) {
@@ -109,7 +107,8 @@ fn rebuild(
     let context = shared.context(now);
     let mut room = Room::new(id.clone(), driver, first, &context)
         .map_err(|_refused| RecoveryFault::JournalFailed)?;
-    room.hold_again(hub, &context);
+    let kept = lock(&shared.journal).hold(id).ok().flatten();
+    room.hold_again(kept.and_then(|bytes| Hold::decode(&bytes).ok()), &context);
     let entry = Entry {
         room: Arc::new(Mutex::new(room)),
         sound_ms,

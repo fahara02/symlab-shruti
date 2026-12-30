@@ -8,6 +8,11 @@
 //! when a new hub starts, so the next record follows a whole one. A whole record whose checksum
 //! does not match is damage, and the journal is refused. On Unix the folder is its owner's only
 //! (mode 0700).
+//!
+//! The hub's hold for a replaced speaker is kept beside a journal, never in it:
+//! `<id>.journal.hold`, written whole to `<id>.journal.hold.tmp`, synced and renamed over the one
+//! before, so it is the old hold or the new one, never a mix. A hub that does not know holds lists
+//! and reads the journals as it always did, and leaves the file alone.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -20,6 +25,8 @@ use crate::journal::{Journal, JournalError};
 
 /// The ending of a journal file's name.
 const EXTENSION: &str = "journal";
+/// What a hold's file adds to its journal's name.
+const HOLD_ENDING: &str = "hold";
 /// Bytes of a record's length.
 const LENGTH_BYTES: usize = 4;
 /// Bytes of a record's checksum.
@@ -51,6 +58,14 @@ impl FileJournal {
         self.folder
             .join(format!("{}.{EXTENSION}", dictation.as_str()))
     }
+
+    /// The file of a dictation's hold, beside its journal.
+    fn hold_path(&self, dictation: &DictationId, ending: &str) -> PathBuf {
+        self.folder.join(format!(
+            "{}.{EXTENSION}.{HOLD_ENDING}{ending}",
+            dictation.as_str()
+        ))
+    }
 }
 
 impl Journal for FileJournal {
@@ -80,6 +95,7 @@ impl Journal for FileJournal {
     }
 
     fn delete(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
+        self.keep_hold(dictation, None)?;
         match fs::remove_file(self.path(dictation)) {
             Ok(()) => sync_folder(&self.folder).map_err(io_error),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -101,6 +117,35 @@ impl Journal for FileJournal {
         }
         found.sort();
         Ok(found)
+    }
+
+    fn keep_hold(
+        &mut self,
+        dictation: &DictationId,
+        hold: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        let path = self.hold_path(dictation, "");
+        let Some(bytes) = hold else {
+            return match fs::remove_file(&path) {
+                Ok(()) => sync_folder(&self.folder).map_err(io_error),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(io_error(error)),
+            };
+        };
+        let temporary = self.hold_path(dictation, ".tmp");
+        let mut file = open_new(&temporary).map_err(io_error)?;
+        file.write_all(bytes).map_err(io_error)?;
+        file.sync_data().map_err(io_error)?;
+        fs::rename(&temporary, &path).map_err(io_error)?;
+        sync_folder(&self.folder).map_err(io_error)
+    }
+
+    fn hold(&mut self, dictation: &DictationId) -> Result<Option<Vec<u8>>, JournalError> {
+        match fs::read(self.hold_path(dictation, "")) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(io_error(error)),
+        }
     }
 
     fn trim(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
@@ -148,6 +193,18 @@ fn create_private_folder(folder: &Path) -> io::Result<()> {
 fn open_for_append(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     let _options = options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _private = options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// Opens a hold's file to write it whole, emptied first; private to its owner on Unix.
+fn open_new(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    let _options = options.create(true).write(true).truncate(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -292,6 +349,35 @@ mod tests {
         let _journal = FileJournal::open(&folder).unwrap();
         let mode = fs::metadata(&folder).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+        let _cleaned = fs::remove_dir_all(&folder);
+    }
+
+    // covers: REQ-SERVER-037
+    #[test]
+    fn a_hold_is_kept_beside_the_journal_never_in_it() {
+        let folder = folder("hold");
+        let mut journal = FileJournal::open(&folder).unwrap();
+        let id = DictationId::parse("d-hold").unwrap();
+        journal.append(&id, b"events").unwrap();
+        journal.keep_hold(&id, Some(b"first")).unwrap();
+        journal.keep_hold(&id, Some(b"second")).unwrap();
+        assert_eq!(journal.hold(&id).unwrap(), Some(b"second".to_vec()));
+        assert_eq!(journal.records(&id).unwrap(), vec![b"events".to_vec()]);
+        assert_eq!(journal.dictations().unwrap(), vec![id.clone()]);
+        let names: Vec<String> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !names.iter().any(|name| name.ends_with(".tmp")),
+            "{names:?}"
+        );
+        journal.keep_hold(&id, None).unwrap();
+        assert_eq!(journal.hold(&id).unwrap(), None);
+        journal.keep_hold(&id, Some(b"third")).unwrap();
+        journal.delete(&id).unwrap();
+        assert_eq!(journal.hold(&id).unwrap(), None, "deleted with its journal");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         let _cleaned = fs::remove_dir_all(&folder);
     }
 }

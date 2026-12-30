@@ -1,24 +1,21 @@
-//! The hub's own records in a dictation's journal, beside the records of events: a hold for a
-//! replaced speaker and its end. A hold is the core's work in hand (`Command::Reserve` is kept
-//! over no rebuild), so the hub writes it itself; a new hub reads it back and holds the same parts
-//! again until the same moment on its clock, for the same speaker's lease.
+//! The hub's hold for a replaced speaker, as it is kept beside a dictation's journal
+//! (`Journal::keep_hold`), never in it. A hold is the core's work in hand (`Command::Reserve` is
+//! kept over no rebuild), so the hub keeps it itself; a new hub reads it back and holds the same
+//! parts again until the same moment on its clock, for the same speaker's lease. The journal's
+//! records stay as they were, so a hub older than this one reads them as it always did; it only
+//! loses the hold.
 //!
-//! A hub record starts, after its moment, with the byte 0, which no record of events starts with
-//! (the core's encoding never had a version 0); then, in the core's canonical encoding, its
-//! version and the hub record's own version, its kind and its fields. A journal written before
-//! has no such record and reads as it did; a hub older than this one refuses a journal that holds
-//! one, as a record of another version.
+//! The bytes: the byte 0, then in the core's canonical encoding the encoding's version, the hold's
+//! own version (1), the kind (1, a hold) and its fields. Read strictly: anything else is refused.
 
 use shruti_core::{DecodeError, Decoder, Encoder, PartNo, SampleOffset, TimeMs};
 
-/// The byte after the moment that makes a record the hub's own.
-pub(crate) const HUB_MARK: u8 = 0;
-/// The version of the hub's records.
-const HUB_VERSION: u64 = 1;
+/// The first byte of a hold.
+const HOLD_MARK: u8 = 0;
+/// The version of a hold's bytes.
+const HOLD_VERSION: u64 = 1;
 /// The kind of a hold.
 const HELD_TAG: u8 = 1;
-/// The kind of a hold's end.
-const RELEASED_TAG: u8 = 2;
 
 /// Parts held for a replaced speaker, as the hub held them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,66 +35,41 @@ pub(crate) struct Hold {
     pub(crate) leases: u64,
 }
 
-/// One record of the hub's own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum HubRecord {
-    /// Parts were held.
-    Held(Hold),
-    /// The hold that began at this part ended before its time: the speaker came back and left.
-    Released {
-        /// The first part of the hold.
-        first: PartNo,
-    },
-}
-
-impl HubRecord {
-    /// The record's bytes: the moment as 8 bytes, least significant first, the mark, then the
-    /// encoding's version, the hub record's version, the kind and its fields.
-    pub(crate) fn encode(&self, written_at: TimeMs) -> Vec<u8> {
+impl Hold {
+    /// The hold's bytes.
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = Encoder::new();
-        out.u64(HUB_VERSION);
-        match self {
-            HubRecord::Held(hold) => {
-                out.tag(HELD_TAG);
-                out.option(hold.lease.as_ref());
-                out.u64(u64::from(hold.first.0));
-                out.u64(u64::from(hold.last.0));
-                out.u64(hold.end.0);
-                out.u64(hold.until.0);
-                out.u64(hold.leases);
-            }
-            HubRecord::Released { first } => {
-                out.tag(RELEASED_TAG);
-                out.u64(u64::from(first.0));
-            }
-        }
-        let mut bytes = written_at.0.to_le_bytes().to_vec();
-        bytes.push(HUB_MARK);
+        out.u64(HOLD_VERSION);
+        out.tag(HELD_TAG);
+        out.option(self.lease.as_ref());
+        out.u64(u64::from(self.first.0));
+        out.u64(u64::from(self.last.0));
+        out.u64(self.end.0);
+        out.u64(self.until.0);
+        out.u64(self.leases);
+        let mut bytes = vec![HOLD_MARK];
         bytes.extend_from_slice(out.bytes());
         bytes
     }
 
-    /// Reads the bytes after a record's moment that start with the mark, strictly.
-    pub(crate) fn decode(bytes: &[u8]) -> Result<HubRecord, DecodeError> {
-        let Some((&HUB_MARK, rest)) = bytes.split_first() else {
+    /// Reads a hold, strictly.
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Hold, DecodeError> {
+        let Some((&HOLD_MARK, rest)) = bytes.split_first() else {
             return Err(DecodeError::BadTag { at: 0 });
         };
         let mut input = Decoder::new(rest);
         input.version()?;
         let found = input.u64()?;
-        if found != HUB_VERSION {
+        if found != HOLD_VERSION {
             return Err(DecodeError::UnknownVersion { found });
         }
         let at = input.position();
-        let record = match input.tag()? {
-            HELD_TAG => HubRecord::Held(read_hold(&mut input)?),
-            RELEASED_TAG => HubRecord::Released {
-                first: PartNo(input.narrow()?),
-            },
-            _ => return Err(DecodeError::BadTag { at }),
-        };
+        if input.tag()? != HELD_TAG {
+            return Err(DecodeError::BadTag { at });
+        }
+        let hold = read_hold(&mut input)?;
         input.finish()?;
-        Ok(record)
+        Ok(hold)
     }
 }
 
@@ -116,45 +88,36 @@ fn read_hold(input: &mut Decoder<'_>) -> Result<Hold, DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::Record;
 
-    fn hold() -> HubRecord {
-        HubRecord::Held(Hold {
+    fn hold() -> Hold {
+        Hold {
             lease: Some("d1.1".to_owned()),
             first: PartNo(1),
             last: PartNo(3),
             end: SampleOffset(64_000),
             until: TimeMs(61_000),
             leases: 2,
-        })
+        }
     }
 
     // covers: REQ-SERVER-037
     #[test]
-    fn a_hold_reads_back_and_is_never_taken_for_events() {
-        for record in [hold(), HubRecord::Released { first: PartNo(1) }] {
-            let bytes = record.encode(TimeMs(1_234));
-            let rest = bytes.get(8..).unwrap_or_default();
-            assert_eq!(HubRecord::decode(rest), Ok(record));
-            assert!(
-                Record::decode(&bytes).is_err(),
-                "an older reader refuses it"
-            );
-            assert!(
-                HubRecord::decode(rest.get(..rest.len().saturating_sub(1)).unwrap_or_default())
-                    .is_err()
-            );
-            let mut longer = rest.to_vec();
-            longer.push(0);
-            assert!(HubRecord::decode(&longer).is_err());
-        }
-        let mut other = hold().encode(TimeMs(0));
-        if let Some(version) = other.get_mut(10) {
+    fn a_hold_reads_back_and_nothing_else_does() {
+        let bytes = hold().encode();
+        assert_eq!(Hold::decode(&bytes), Ok(hold()));
+        let short = bytes
+            .get(..bytes.len().saturating_sub(1))
+            .unwrap_or_default();
+        assert!(Hold::decode(short).is_err());
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert!(Hold::decode(&longer).is_err());
+        let mut other = bytes;
+        if let Some(version) = other.get_mut(2) {
             *version = 2;
         }
-        let rest = other.get(8..).unwrap_or_default();
         assert_eq!(
-            HubRecord::decode(rest),
+            Hold::decode(&other),
             Err(DecodeError::UnknownVersion { found: 2 })
         );
     }
