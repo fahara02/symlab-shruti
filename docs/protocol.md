@@ -133,6 +133,7 @@ example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync
 | `answer` | `ask`, `answer` (`taken`, `alreadyHad`, `ignored`, `refused`, `fault`) | the sender only |
 | `notAllowed` | `ask` | the sender only |
 | `live` | `live`: `{ part, settled, moving }` | every session; not numbered, not sent again |
+| `speakers` | `speakers`: `{ part, speaker, turns, people }`, who spoke a part's words (see [Speakers](#speakers)); only from a hub with `[kantha]` | every session, after the part's phrase; not numbered, not journalled; a session that attaches gets the last of each part again, after its events. JSON transports, not gRPC yet |
 | `note` | `note`: `cutByEngine` or `sendAgainFrom` | every session; after a rebuild, a speaker that attaches gets `sendAgainFrom` until it sends sound |
 | `failure` | `failure`, as in a step's failures | every session |
 | `readiness` | `readiness`: `{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }`, as `dictation.readiness()` in `docs/javascript.md` | every session: when it begins (after its events or snapshot) and whenever it changes. It is the core's own answer to "may this be signed?": show it, never work it out in the client |
@@ -144,6 +145,37 @@ example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync
 
 Within one session messages come in order: the answer to a command before the events it caused, and events in the
 order of their numbers.
+
+## Speakers
+
+A hub whose config has `[kantha]` (`docs/server.md`; the cargo feature `kantha`) works out who spoke each part's words,
+with Kantha, at its edge, never in the engine:
+
+```js
+{ kind: "speakers", speakers: { part: 4,
+    speaker: 2,                                       // the speaker of most of the part, or null
+    turns: [ { fromWord: 0, toWord: 6, speaker: 2, confidence: 912 },
+             { fromWord: 7, toWord: 11, speaker: 1, confidence: null } ],
+    people: [ { speaker: 1, role: "interviewer", enrolled: null },
+              { speaker: 2, role: null, enrolled: null } ] } }
+```
+
+- `speaker` is a number for the dictation, from 1, never reused and never changed. Map it to a person through `role`
+  (the `label` of your cuts) or `enrolled`, never through the hub.
+- `turns` are runs of the phrase's words (parted by spaces), both ends included; a word in no run takes `speaker`. A
+  phrase with no word times gets `speaker` only. `confidence` is in thousandths, `null` when the evidence gave none.
+- `people` is every speaker of the dictation known so far, by number.
+- The evidence, in precedence: a cut's `label` (the host's button) over a recognised enrolled voice, over the
+  recogniser's own speaker turns (a recogniser set to `diarize`, `docs/recognisers.md`), over the Kantha sidecar's
+  clustering (`[kantha] command`). An anonymous label that falls mostly under a `label` becomes that speaker. A
+  recogniser's labels hold within one part; the sidecar's hold for the whole dictation.
+- A part's phrase never waits for its speakers: they come after it, as soon as they are known, or not at all (a part
+  nothing speaks for, a full queue). A sidecar that is missing, busy or failing gives nothing at once; the hub waits
+  for its answer at most `[kantha] budget_ms` (and never holds a phrase for it).
+- It is not an event: not numbered, not journalled, not in the committer's pull. The hub keeps the last of each part
+  (at most 4096 parts) and sends them to a session that attaches after its events; after a hub restart they are gone,
+  as the digests of parts heard before it are. Speaker numbers start again after a restart.
+- Enrolled voices are not handed to the hub yet: `enrolled` stays `null`.
 
 ## Handing over
 

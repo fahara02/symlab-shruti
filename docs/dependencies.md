@@ -41,12 +41,15 @@ is at the edges, and most of it only behind a cargo feature you turn on.
 | | `futures-util =0.3.34`, `serde =1.0.230`, `toml =1.2.3`, `serde_json =1.0.157`, `base64 =0.22.1`, `getrandom =0.4.4` | MIT OR Apache-2.0 | WebSocket halves, the config file, JSON messages, sound in JSON, session ids. | |
 | | build: `tonic-prost-build =0.14.11`, `prost-build =0.14.6` | MIT / Apache-2.0 | The gRPC code, generated from `shruti.proto`. | |
 | | build: `protoc-bin-vendored =3.3.0` | Apache-2.0 (protoc: BSD-3-Clause) | So a build needs no system `protoc`. | |
+| | `kantha-core`, `kantha-client` 0.1.0-rc.1 (git, pinned commit) | MIT | Speaker turns: Kantha's resolver and its supervised sidecar client. The family's own library, not on crates.io yet, so it comes from `github.com/fahara02/symlab-kantha` at a pinned `rev` (the one repository `deny.toml` allows). Pure and std only; no dependency beyond Kantha's own crates. | `kantha` |
 | `shruti-place-ai` | `serde_json =1.0.157` | MIT OR Apache-2.0 | The question's schema and the model's answer. | |
 | | `ureq =3.6.0`, `rustls =0.23.49` | as above | Calling the model's API. | `anthropic` or `openai` |
 | `shruti-setu` | `tungstenite =0.29.0` (no TLS feature) | MIT OR Apache-2.0 | A blocking WebSocket client for streaming recognisers. | |
 | | `rustls =0.23.49` (ring), `rustls-platform-verifier =0.7.1` | Apache-2.0 OR ISC OR MIT (verifier: MIT OR Apache-2.0) | TLS under the socket, with the system's trusted roots. | |
 | | `serde_json =1.0.157`, `data-encoding =2.11.1` | MIT OR Apache-2.0 / MIT | Streaming services' JSON messages; sound as base64. | |
 | `shruti-bench` | `serde =1.0.230`, `toml =1.2.3`, `serde_json =1.0.157` | MIT OR Apache-2.0 | The manifest and the report. | |
+| `shruti-tula` | `kantha-core` 0.1.0-rc.1 (git, pinned commit) | MIT | The diarization error rate, as Kantha scores it. | `kantha` |
+| | dev: `serde_json =1.0.157` | MIT OR Apache-2.0 | Reading the shared DER vectors in the tests. | tests |
 
 Crates these pull in are under the same family of licences (MIT, Apache-2.0, ISC, BSD, Unicode-3.0, Zlib); `ring`
 is Apache-2.0 AND ISC. Three permissive licences outside that family appear, none of them linked into any crate on

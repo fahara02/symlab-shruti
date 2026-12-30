@@ -1,13 +1,13 @@
 # Maya: the seeded fault simulator
 
-Maya runs the browser engine's scenarios ([maya-scenarios.md](maya-scenarios.md): S1 to S19 and the fault matrix)
+Maya runs the browser engine's scenarios ([maya-scenarios.md](maya-scenarios.md): S1 to S21 and the fault matrix)
 as seeded tests, against a fake hub and against the real `shruti-server`, and fails the build on any red result. It
 is the package `@fhr-den/symlab-shruti-maya` in `npm/shruti-maya`: plain JavaScript, Node.js built-ins only.
 
 ## Running it
 
 ```sh
-cargo build -p shruti-serve --bin shruti-server            # the real hub (a debug build is fine)
+cargo build -p shruti-serve --features kantha --bin shruti-server  # the real hub (debug is fine)
 export SHRUTI_SERVER=$PWD/target/debug/shruti-server
 node npm/shruti-maya/bin/maya.js --hub both --profile fast --jobs 2  # what CI runs
 node npm/shruti-maya/bin/maya.js --scenario S5 --seed 42 --hub fake
@@ -16,7 +16,7 @@ node npm/shruti-maya/bin/maya.js --matrix                   # the fault matrix: 
 
 | Option | Meaning |
 |---|---|
-| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S19`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MD-offline`, `MD-crash`, `MS`, `MF`, `MQ`). Default: all. |
+| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S21`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MD-offline`, `MD-crash`, `MS`, `MF`, `MQ`). Default: all. |
 | `--seed <n>` | The seed (0 to 4294967295). Default 1. A scenario run several times (S5) derives one seed per run. |
 | `--hub fake\|real\|both` | Which hub. `both` runs the two side by side. The real hub needs `SHRUTI_SERVER`; without it every real run is `skipped`. |
 | `--profile fast\|full` | `fast` (CI) scales long waits down; `full` (or `MAYA_FULL=1`) uses the lengths the scenarios name. |
@@ -142,6 +142,13 @@ Matrix rows not covered yet are listed by `--matrix` with their reason (`not yet
   where the last cut part before it ended to where the next part starts): the zero-loss check becomes "sample
   accounting (loss only where reported)", which allows that `missing` event and no other, and is red when it never
   comes.
+
+- **S21, speakers.** The scripted recogniser, with `speakers`, gives words with times and a speaker each (the first
+  speaker always saying more, so the speaker of a part is never a tie); the real hub reads them through
+  `answer.word_speaker` and runs `[kantha]` with a sidecar (`src/kantha-failing-sidecar.js`) that exits at once, so its
+  supervisor answers every part `Unavailable`. The fake hub gives the same speakers from the same script
+  (`src/fake-speakers.js`). A real hub whose binary has no `kantha` feature refuses the config, and S21 is
+  `skipped`.
 
 ## Adding a scenario
 

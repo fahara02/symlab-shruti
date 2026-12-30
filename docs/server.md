@@ -312,7 +312,8 @@ word_list_max = 100
 answer = { text = "text", words = "words", word_text = "text", word_type = "type",
            word_type_word = "word", word_type_spacing = "spacing", word_logprob = "logprob",
            word_start = "start", word_end = "end" }
-# answer may also name word_confidence (0 to 1), provisional and silence (flags)
+# answer may also name word_confidence (0 to 1), provisional and silence (flags), and
+# word_speaker (each word's speaker label: the server's own diarization, for [kantha])
 
 [recognisers.stand-in]       # scripted words, part after part: to try the server without a model
 kind = "scripted"
@@ -328,6 +329,13 @@ keyterms_max = 100           # the most key terms each stream is sent (the langu
 daily_seconds = 36000        # optional: seconds of sound a day it may be sent
 tenant_daily_seconds = 7200  # optional: seconds a day for one tenant
 skip_silent = true          # a part with no speech-like sound is answered empty, no member asked (off unless set)
+
+[kantha]                     # optional, cargo feature `kantha`: speakers on parts and words
+command = "/usr/local/bin/kantha-sidecar"   # optional: Kantha's sidecar; left out, none
+arguments = []               # its arguments
+budget_ms = 2000             # one part's diarization, 100 to 30000; a phrase never waits for it
+queue_max = 4                # parts waiting for the sidecar, 1 to 64; a part that finds it full has none
+join_gap_ms = 0              # one speaker's turns this close become one, up to 10000
 
 [profiles.inspection.settings]   # the settings of docs/javascript.md, in TOML
 language = "en"
@@ -373,6 +381,15 @@ fallback = "rules"               # the rule placer takes over when the model fai
   supervised sidecar (`decoder`, `pinned`, `timeout_ms`, `restarts_max`, `store_bytes_max`). A `scribe` or `deepgram`
   recogniser's `accepts` (`["pcm16", "ogg-opus"]` by default, from the providers' documentation) says whether it may be
   sent a part's Ogg file as it is. See [sankshep.md](sankshep.md) and [sankshep-providers.md](sankshep-providers.md).
+- `[kantha]` turns speakers on: after each phrase, every session gets the part's `speakers` (who spoke its words,
+  `docs/protocol.md`), worked out with Kantha's resolver from the cut's `label`, the recogniser's own speaker turns
+  (a recogniser with `diarize = true`, or an `http-json` one with `answer.word_speaker`, `docs/recognisers.md`) and,
+  with `command`, Kantha's sidecar, which is supervised (restarted with a growing pause) and fed through a bounded
+  queue: a sidecar that is missing, busy or failing gives no turns, at once. A phrase never waits for any of it.
+  Without the section no `speakers` message is sent, and a recogniser's `diarize` is refused. The binary is built
+  with the cargo feature `kantha` (off by default: `cargo build -p shruti-serve --features kantha`); one built without
+  it refuses the section. Kantha is not on crates.io yet: the feature fetches it from its repository, at a pinned
+  commit.
 
 ## The transports in detail
 

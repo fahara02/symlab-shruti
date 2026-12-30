@@ -8,6 +8,18 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Upgrading
 
+- Speaker turns are new and off: nothing changes unless a hub built with the cargo feature `kantha` has `[kantha]` in
+  its config. Then every session gets a new message, `speakers`, after each phrase. Clients of this release keep it
+  (`Session.speakers`, the browser package's `onSpeakers`); an older client hands it to `onMessage` like any message
+  it does not know, so a page that refuses unknown kinds must be updated first. A recogniser's `diarize` (and an
+  `http-json` recogniser's `answer.word_speaker`) needs `[kantha]`.
+- `shruti_server::ServerMessage` gained `Speakers` (it is `#[non_exhaustive]`), `shruti_hear::Recognise` gained
+  `hear_diarized` with a default that gives no turns, and `ScribeSettings`, `DeepgramSettings` and `HttpJsonSettings`
+  gained builders (`with_diarize`, `with_diarize_model`, `with_word_speaker`); nothing existing changed.
+- The cargo features `kantha` of `shruti-serve` and `shruti-tula` take Kantha from its repository at a pinned commit
+  (`deny.toml` allows that one repository): it is not on crates.io yet. Until it is, a crate whose `kantha` feature
+  names it cannot be published to crates.io; publish Kantha first.
+
 - Sankshep, the compressed sound path, is new in this release. It uses the Opus codec. It is
   **off by default everywhere and gated**: leave it off until the gate in `docs/sankshep.md` has
   passed with real recognisers (Tula on the benchmark clips at 24 and 32 kbit/s, a WER rise of at
@@ -84,6 +96,36 @@ All notable changes to Symlab Shruti are documented here. The format follows
   (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
 
 ### Added
+
+- **Speaker turns** (`docs/protocol.md`, "Speakers"), with Kantha, the family's speaker separation library, at the
+  hub's edge (shruti-core never sees them; cargo feature `kantha`, off by default; `[kantha]` in the config):
+  - After each phrase, every session gets `{ kind: "speakers", speakers: { part, speaker, turns: [{ fromWord, toWord,
+    speaker, confidence }], people: [{ speaker, role, enrolled }] } }`, worked out by the dictation's Kantha resolver
+    from the cut's `label` (the host's button, which wins), the recogniser's own speaker turns and, with
+    `[kantha] command`, Kantha's supervised sidecar. Speaker numbers never change within a dictation. Not numbered
+    and not journalled; the hub keeps the last of each part (4096 at most) for a session that attaches. gRPC leaves
+    it out for now.
+  - A phrase never waits for its speakers: the hub's watcher only queues each phrase for the speakers' desk, a part's
+    sound goes to the sidecar's bounded queue or nowhere, and a sidecar that is missing, busy or failing gives no
+    turns at once; the desk waits for a sidecar's answer at most `budget_ms`.
+  - Recognisers' own speaker labels, passed through, off unless asked for per recogniser: `scribe` with
+    `diarize = true` (`diarize=true`, each word's `speaker_id`), `deepgram` with `diarize = true` and
+    `diarize_model` (`latest` by default; each word's `speaker` and `speaker_confidence`), `http-json` with
+    `answer.word_speaker`; Setu's router passes the answering member's turns through. New in shruti-hear:
+    `SpeakerTurn`, `Diarized`, `Recognise::hear_diarized`, `turns_of_labels`, `turns_fit`.
+  - In shruti-server: `ServerMessage::Speakers`, `Speakers`, `WordTurn`, `Person`, `Hub::speakers` (never waits:
+    `Delivered::Busy` for a dictation busy hearing) and `Hub::downgrade` (`WeakHub`).
+  - The client keeps the last speakers of each part (`Session.speakers`, with typings); the browser package passes
+    them to the page (`DictationHandle.onSpeakers`, `speakers()`), and a tab that attaches gets those its worker kept.
+  - Tula scores diarization: `shruti_tula::diarization` (cargo feature `kantha`) is kantha-core's DER and RTTM
+    (`der_of_rttm`), and its JavaScript port (`parseRttm`, `der`, `derPermille`, `derPlus` in `npm/shruti-tula`) gives
+    the same numbers on the same RTTM files and vectors (`crates/shruti-tula/tests/der`).
+  - Maya's scenario S21 (on both hubs): the scripted recogniser says who spoke each word, the page labels some parts,
+    and the real hub's sidecar fails at once with a 30 s budget; every phrase has its speakers after it, a label is
+    one speaker everywhere, numbers never change, a viewer attaching later gets them, and nothing waits. The real hub
+    for Maya is built with `--features kantha` (a hub without it skips S21).
+  - `cargo xtask check` lints and tests the code behind the feature (`kantha clippy`, `kantha serve tests`,
+    `kantha tula tests`).
 
 - Sankshep (gated, off by default; `docs/sankshep.md`). On a weak link, or when unconfirmed sound
   piles up, a browser may send a whole part as Opus packets that Ison encoded once on the device.
