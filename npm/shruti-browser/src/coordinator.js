@@ -103,10 +103,20 @@ export class Coordinator {
     this.env.tabGone(tabId).then(() => this.removeTab(tabId));
   }
 
+  /**
+   * A tab went (closed, crashed, or hidden into the back/forward cache). Its dictations hear of it
+   * while the tab is still known, so the `stopCapture` they send reaches it: a hidden page that
+   * comes back must have let its microphone go, not go on capturing into nothing.
+   */
   async removeTab(tabId) {
-    if (!this.tabs.has(tabId)) return;
-    this.tabs.delete(tabId);
-    for (const dictation of this.dictations.values()) if (dictation.tabs.has(tabId)) await dictation.tabGone(tabId);
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.going) return;
+    tab.going = true;
+    try {
+      for (const dictation of [...this.dictations.values()]) if (dictation.tabs.has(tabId)) await dictation.tabGone(tabId);
+    } finally {
+      this.tabs.delete(tabId);
+    }
     this.listChanged();
   }
 

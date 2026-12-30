@@ -618,3 +618,18 @@ test("after a reconnect a discard is sent again with the same range and why", as
   assert.deepEqual(again, first, "the same parts, ranges and whys");
   assert.ok(again.every((d) => d.why === "silent" || d.why === "short"));
 });
+
+test("a speaking tab that goes (hidden into the cache, closed) is still told to stop its capture", async () => {
+  const { call, tabs, gone, stateOf } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "viewer" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port, captureId: 7 });
+  speakFor(port, 1_000);
+  gone.get("a")();
+  await until(() => stateOf("b", "v1")?.kind === "speakerGone");
+  const stop = tabs.a.find((m) => m.t === "stopCapture");
+  assert.ok(stop, "the page hears stopCapture, so its microphone is let go");
+  assert.equal(stop.captureId, 7);
+  assert.equal(stop.why, "gone");
+});
