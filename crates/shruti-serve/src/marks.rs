@@ -61,6 +61,9 @@ pub struct PartMark {
     pub segment: Option<Segment>,
     /// The digest of its samples as the hub heard them ([`sound_sha256`]).
     pub sound_sha256: Option<String>,
+    /// For a Sankshep part, the digest of its packets as the client sent them
+    /// (`compressedSha256`, `shruti_sankshep_sidecar::ogg::compressed_sha256`).
+    pub compressed_sha256: Option<String>,
 }
 
 /// The lowercase hexadecimal SHA-256 of samples as 16-bit little-endian bytes, two per sample in
@@ -121,6 +124,7 @@ fn was_cut(mark: &PartMark) -> bool {
         || mark.said_at_ms.is_some()
         || mark.rehomed_from.is_some()
         || mark.sound_sha256.is_some()
+        || mark.compressed_sha256.is_some()
 }
 
 /// The marks of every dictation.
@@ -139,7 +143,10 @@ impl Marks {
             _ => PartMark {
                 sound_sha256: mark
                     .sound_sha256
-                    .or_else(|| old.and_then(|old| old.sound_sha256)),
+                    .or_else(|| old.as_ref().and_then(|old| old.sound_sha256.clone())),
+                compressed_sha256: mark
+                    .compressed_sha256
+                    .or_else(|| old.and_then(|old| old.compressed_sha256)),
                 ..mark
             },
         });
@@ -151,6 +158,16 @@ impl Marks {
         kept.put((dictation.to_owned(), part), |old| PartMark {
             part,
             sound_sha256: Some(digest),
+            ..old.unwrap_or_default()
+        });
+    }
+
+    /// Keeps the digest of a Sankshep part's packets (`compressedSha256`); its other marks stay.
+    pub fn compressed(&self, dictation: &str, part: u32, digest: String) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.put((dictation.to_owned(), part), |old| PartMark {
+            part,
+            compressed_sha256: Some(digest),
             ..old.unwrap_or_default()
         });
     }
@@ -317,11 +334,19 @@ pub fn add(value: &mut Value, mark: &PartMark) {
         let from = json!({ "dictationId": from.dictation, "part": from.part });
         let _old = phrase.insert("rehomedFrom".to_owned(), from);
     }
+    add_digests(phrase, mark);
+    if let Some(segment) = &mark.segment {
+        let _old = phrase.insert("segment".to_owned(), segment.to_json());
+    }
+}
+
+/// Adds a part's digests to its phrase: `soundSha256`, and `compressedSha256` for a Sankshep part.
+fn add_digests(phrase: &mut serde_json::Map<String, Value>, mark: &PartMark) {
     if let Some(digest) = &mark.sound_sha256 {
         let _old = phrase.insert("soundSha256".to_owned(), Value::from(digest.as_str()));
     }
-    if let Some(segment) = &mark.segment {
-        let _old = phrase.insert("segment".to_owned(), segment.to_json());
+    if let Some(digest) = &mark.compressed_sha256 {
+        let _old = phrase.insert("compressedSha256".to_owned(), Value::from(digest.as_str()));
     }
 }
 

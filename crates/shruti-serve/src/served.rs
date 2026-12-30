@@ -86,6 +86,9 @@ pub struct Served {
     pub device_lost: crate::device_lost::Reports,
     /// Rung by `POST /v1/admin/drain`: the server's run drains and stops ([`crate::drain`]).
     pub drain: crate::drain::Bell,
+    /// Sankshep, set once when the config enables it; empty (the default) the hub takes no
+    /// Sankshep part and its welcomes do not offer it.
+    pub sankshep: std::sync::OnceLock<Arc<crate::sankshep::Sankshep>>,
 }
 
 impl Served {
@@ -111,6 +114,7 @@ impl Served {
             marks,
             device_lost: crate::device_lost::Reports::default(),
             drain: crate::drain::Bell::default(),
+            sankshep: std::sync::OnceLock::new(),
             options: parts.options,
             sessions,
         })

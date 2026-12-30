@@ -63,6 +63,12 @@ impl Started {
         }
     }
 
+    /// What the transports share: the hub, the marks, Sankshep.
+    #[must_use]
+    pub const fn served(&self) -> &Arc<Served> {
+        &self.served
+    }
+
     /// The hub it serves.
     #[must_use]
     pub fn hub(&self) -> shruti_server::Hub {
@@ -148,7 +154,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let nadi = crate::nadi::Nadi::new(plan.nadi.site.clone());
     let metrics = Arc::new(Metrics::with_nadi(nadi));
     log_privacy(&plan);
-    let (worlds, marks) = worlds_of(&mut plan, &metrics)?;
+    let (worlds, marks, sankshep) = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
     let clock: SharedClock = Arc::new(WallClock::new());
@@ -160,7 +166,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     parts.observe = metrics.clone();
     let hub = rebuild(parts, &metrics)?;
     let (stop, shutdown) = watch::channel(false);
-    let served = Served::with_marks(
+    let served = served_of(
         ServedParts {
             hub,
             options: serve_options(&plan, ready, access.is_local()),
@@ -170,7 +176,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
             ticker: Arc::new(Notify::new()),
             metrics,
         },
-        marks,
+        (marks, sankshep),
     );
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
     let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
@@ -338,16 +344,42 @@ async fn bind_metrics(
 
 /// The recognisers, keeping heard sound in the spool for profiles that forward it, and the marks
 /// they keep each heard part's digest in, for the transports to add to its phrase.
-fn worlds_of(
-    plan: &mut Plan,
-    metrics: &Arc<Metrics>,
-) -> Result<(crate::worlds::ConfigWorlds, Arc<crate::marks::Marks>), StartError> {
+fn worlds_of(plan: &mut Plan, metrics: &Arc<Metrics>) -> Result<WorldsOf, StartError> {
     let spool = spool_of(plan)?;
     let marks = Arc::new(crate::marks::Marks::default());
+    let sankshep = plan
+        .sankshep
+        .as_ref()
+        .map(|sankshep| Arc::new(crate::sankshep::Sankshep::from_plan(sankshep)));
     let worlds = plan
         .start_recognisers_with(Arc::clone(metrics), spool)
-        .with_marks(Some(Arc::clone(&marks)));
-    Ok((worlds, marks))
+        .with_marks(Some(Arc::clone(&marks)))
+        .with_sankshep(sankshep.clone());
+    Ok((worlds, marks, sankshep))
+}
+
+/// The worlds, the marks they keep digests in, and Sankshep when the config enables it.
+type WorldsOf = (
+    crate::worlds::ConfigWorlds,
+    Arc<crate::marks::Marks>,
+    Option<Arc<crate::sankshep::Sankshep>>,
+);
+
+/// What the transports share, with these marks, and taking Sankshep parts (and offering them
+/// in welcomes) when it is enabled.
+fn served_of(
+    parts: ServedParts,
+    (marks, sankshep): (
+        Arc<crate::marks::Marks>,
+        Option<Arc<crate::sankshep::Sankshep>>,
+    ),
+) -> Arc<Served> {
+    let served = Served::with_marks(parts, marks);
+    if let Some(sankshep) = sankshep {
+        let _first = served.sankshep.set(sankshep);
+        crate::log::line("sankshep", &[("enabled", &"true")]);
+    }
+    served
 }
 
 /// The spool of forwarded sound (`[admin] sound_spool`), given to the admin plan too.

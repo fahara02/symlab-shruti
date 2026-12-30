@@ -130,7 +130,7 @@ impl Spool {
     ) {
         let name = format!("{}.{part}", dictation.as_str());
         let wav_path = self.folder.join(format!("{name}.wav"));
-        if wav_path.exists() {
+        if wav_path.exists() || self.folder.join(format!("{name}.ogg")).exists() {
             return;
         }
         let body = wav(samples, rate);
@@ -151,6 +151,43 @@ impl Spool {
             meta.to_string().as_bytes(),
         )
         .and_then(|()| write_then_rename(&wav_path, &body));
+        if written.is_err() {
+            self.fail(dictation.as_str(), part, "spoolFailed");
+        }
+    }
+
+    /// Keeps a heard Sankshep part for its host as its Ogg file, made from the packets the
+    /// client sent (never encoded again), with `compressedSha256` and the decoded samples'
+    /// `soundSha256`; once per part.
+    pub fn keep_compressed(
+        &self,
+        (dictation, part): (&DictationId, u32),
+        (kept, ogg): (&crate::sankshep::Kept, &[u8]),
+        (plan, trace): (&ForwardPlan, Option<String>),
+    ) {
+        let name = format!("{}.{part}", dictation.as_str());
+        let ogg_path = self.folder.join(format!("{name}.ogg"));
+        if ogg_path.exists() || self.folder.join(format!("{name}.wav")).exists() {
+            return;
+        }
+        let size = u64::try_from(ogg.len()).unwrap_or(u64::MAX);
+        if self.bytes().saturating_add(size) > self.bytes_max {
+            self.fail(dictation.as_str(), part, "spoolFull");
+            return;
+        }
+        let meta = json!({
+            "dictationId": dictation.as_str(), "part": part, "sha256": sha256_hex(ogg),
+            "soundSha256": kept.sound_sha256, "compressedSha256": kept.compressed_sha256,
+            "file": "ogg", "contentType": shruti_sankshep_sidecar::ogg::MIME,
+            "url": plan.url,
+            "timeoutMs": u64::try_from(plan.timeout.as_millis()).unwrap_or(u64::MAX),
+            "token": plan.token, "keptAtMs": now_ms(), "traceparent": trace,
+        });
+        let written = write_then_rename(
+            &self.folder.join(format!("{name}.json")),
+            meta.to_string().as_bytes(),
+        )
+        .and_then(|()| write_then_rename(&ogg_path, ogg));
         if written.is_err() {
             self.fail(dictation.as_str(), part, "spoolFailed");
         }
@@ -194,7 +231,8 @@ impl Spool {
             let _gone = fs::remove_file(meta_path);
             return;
         };
-        let wav_path = meta_path.with_extension("wav");
+        let file = meta.get("file").and_then(Value::as_str) == Some("ogg");
+        let wav_path = meta_path.with_extension(if file { "ogg" } else { "wav" });
         let hold_ms = u64::try_from(self.hold.as_millis()).unwrap_or(u64::MAX);
         if now.saturating_sub(kept_at) > hold_ms {
             self.release(meta_path, &wav_path, &key);
@@ -286,6 +324,7 @@ fn optional_headers(
     let text = |key: &str| meta.get(key).and_then(Value::as_str).map(str::to_owned);
     [
         ("Shruti-Sound-Sha256", text("soundSha256")),
+        ("Shruti-Compressed-Sha256", text("compressedSha256")),
         ("Shruti-Part-Start", start.map(|start| start.to_string())),
         ("Shruti-Tenant", tenant.map(str::to_owned)),
         ("Shruti-OnBehalfOf", person.map(str::to_owned)),
@@ -319,9 +358,10 @@ fn post(
         .max_redirects(0)
         .build()
         .into();
+    let content_type = meta.get("contentType").and_then(Value::as_str);
     let mut request = agent
         .post(url)
-        .header("Content-Type", "audio/wav")
+        .header("Content-Type", content_type.unwrap_or("audio/wav"))
         .header("Shruti-Dictation", dictation)
         .header("Shruti-Part", part.to_string())
         .header(
@@ -397,6 +437,46 @@ mod tests {
         let again =
             crate::marks::hex(ring::digest::digest(&ring::digest::SHA256, samples).as_ref());
         assert_eq!(again, pcm, "the samples after the 44-byte header");
+        let _gone = fs::remove_dir_all(folder);
+    }
+
+    // covers: REQ-SANKSHEP-006
+    #[test]
+    fn a_sankshep_part_is_forwarded_as_its_ogg_file_with_both_digests() {
+        let folder =
+            std::env::temp_dir().join(format!("shruti-forward-ogg-{}", std::process::id()));
+        let spool = Spool::new(folder.clone(), 1_000_000, Duration::from_secs(60)).unwrap();
+        let plan = ForwardPlan {
+            url: "http://127.0.0.1:9/".to_owned(),
+            timeout: Duration::from_millis(10),
+            token: None,
+        };
+        let packets = shruti_sankshep_sidecar::fake::encode(&[5; 640]);
+        let kept = crate::sankshep::Kept {
+            compressed_sha256: shruti_sankshep_sidecar::ogg::compressed_sha256(&packets),
+            sound_sha256: crate::marks::sound_sha256(&[5; 640]),
+            packets: packets.into(),
+            pre_skip: 0,
+            samples: 640,
+        };
+        let ogg = kept.ogg();
+        let dictation = DictationId::parse("d-2").unwrap();
+        spool.keep_compressed((&dictation, 1), (&kept, &ogg), (&plan, None));
+        spool.keep((&dictation, 1), (&[1, -1], 16_000), &plan);
+        let (meta, _dictation, _part, _kept) = read_meta(&folder.join("d-2.1.json")).unwrap();
+        let text = |key: &str| meta.get(key).and_then(Value::as_str).unwrap().to_owned();
+        assert_eq!(fs::read(folder.join("d-2.1.ogg")).unwrap(), ogg);
+        assert!(!folder.join("d-2.1.wav").exists(), "once per part");
+        assert_eq!(text("contentType"), "audio/ogg; codecs=opus");
+        assert_eq!(text("compressedSha256"), kept.compressed_sha256);
+        assert_eq!(text("soundSha256"), kept.sound_sha256);
+        assert_eq!(text("sha256"), sha256_hex(&ogg));
+        let headers = optional_headers(&meta, Some(0), (None, None));
+        assert!(
+            headers
+                .iter()
+                .any(|(name, _)| *name == "Shruti-Compressed-Sha256")
+        );
         let _gone = fs::remove_dir_all(folder);
     }
 

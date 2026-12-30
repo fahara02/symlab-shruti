@@ -23,8 +23,10 @@ use crate::worlds::{ConfigWorlds, Maker, MakerPlan};
 mod host;
 mod nadi;
 mod recognisers;
+mod sankshep;
 
 pub use nadi::NadiPlan;
+pub use sankshep::SankshepPlan;
 
 use recognisers::{RecogniserSection, check_names, recognisers};
 
@@ -46,6 +48,8 @@ struct File {
     admin: Option<AdminSection>,
     #[serde(default)]
     nadi: nadi::NadiSection,
+    #[serde(default)]
+    sankshep: sankshep::SankshepSection,
 }
 
 /// `[admin]`: the host's listener (`docs/host-api.md`).
@@ -195,6 +199,8 @@ pub struct Plan {
     pub websocket_ping: std::time::Duration,
     /// The telemetry: the `site` label and the OTLP export (`[nadi]`).
     pub nadi: NadiPlan,
+    /// Sankshep, the compressed sound path (`[sankshep]`): `None` when off, the default.
+    pub sankshep: Option<SankshepPlan>,
 }
 
 impl Plan {
@@ -251,6 +257,7 @@ pub fn check(
     let recognisers = recognisers(&file.recognisers, environment, &mut problems);
     check_names(&file, &hub, &mut problems);
     let nadi = nadi::nadi_plan(&file.nadi, environment, &mut problems);
+    let sankshep = sankshep::sankshep_plan(&file.sankshep, &mut problems);
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -274,6 +281,7 @@ pub fn check(
         connection: crate::server_limits::connection_limits(&file.server),
         websocket_ping: crate::server_limits::websocket_ping(&file.server),
         nadi,
+        sankshep,
     })
 }
 

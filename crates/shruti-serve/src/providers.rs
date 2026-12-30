@@ -6,6 +6,7 @@
 //! [recognisers.scribe]
 //! kind = "scribe"
 //! key_env = "SCRIBE_KEY"
+//! accepts = ["pcm16", "ogg-opus"]      # the default for scribe and deepgram
 //!
 //! [recognisers.scribe-or]
 //! kind = "openrouter"
@@ -15,7 +16,7 @@
 //! ```
 
 use serde::Deserialize;
-use shruti_hear::{Recognise, Secret};
+use shruti_hear::{Recognise, Secret, SoundFormat};
 use shruti_setu::providers::openrouter::Mode;
 use shruti_setu::providers::{
     DeepgramProvider, DeepgramSettings, OpenRouterProvider, OpenRouterSettings, ScribeProvider,
@@ -36,6 +37,8 @@ pub struct ProviderSection {
     address: Option<String>,
     /// The most key terms it is sent.
     keyterms_max: Option<usize>,
+    /// The sound formats it is sent (`"pcm16"`, `"ogg-opus"`); its documented ones by default.
+    accepts: Option<Vec<String>>,
     /// Whether it reads live words.
     #[serde(default)]
     pub live: bool,
@@ -106,6 +109,9 @@ fn scribe(name: &str, section: &ProviderSection, key: Secret) -> Result<ScribeSe
             .with_keyterms_max(terms)
             .map_err(shown("keyterms_max"))?;
     }
+    if let Some(accepts) = accepts(section, true)? {
+        settings = settings.with_accepts(&accepts);
+    }
     no_mode(section)?;
     Ok(settings)
 }
@@ -129,6 +135,9 @@ fn deepgram(
     if let Some(terms) = section.keyterms_max {
         settings = settings.with_keyterms_max(terms);
     }
+    if let Some(accepts) = accepts(section, true)? {
+        settings = settings.with_accepts(&accepts);
+    }
     no_mode(section)?;
     Ok(settings)
 }
@@ -148,6 +157,7 @@ fn openrouter(
         Some("transcription") => Mode::Transcription,
         _ => return Err("mode: \"chat\" or \"transcription\"".to_owned()),
     };
+    let _pcm_only = accepts(section, false)?;
     let mut settings = OpenRouterSettings::new(name, model, mode, key)
         .map_err(|why| format!("model or name: {why:?}"))?;
     if let Some(address) = &section.address {
@@ -161,10 +171,68 @@ fn openrouter(
     Ok(settings)
 }
 
+/// The formats of `accepts`, when given: known ids, PCM among them, and Opus in Ogg only for an
+/// endpoint whose documentation lists it (`ogg`; `docs/sankshep-providers.md`).
+fn accepts(section: &ProviderSection, ogg: bool) -> Result<Option<Vec<SoundFormat>>, String> {
+    let Some(ids) = &section.accepts else {
+        return Ok(None);
+    };
+    let formats = ids
+        .iter()
+        .map(|id| {
+            SoundFormat::from_id(id)
+                .ok_or_else(|| format!("accepts: {id:?} is not \"pcm16\" or \"ogg-opus\""))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !formats.contains(&SoundFormat::Pcm16) {
+        return Err("accepts: must hold \"pcm16\"".to_owned());
+    }
+    if !ogg && formats.contains(&SoundFormat::OggOpus) {
+        return Err("accepts: this endpoint's documentation lists no Ogg Opus".to_owned());
+    }
+    Ok(Some(formats))
+}
+
 /// Refuses `mode` where it means nothing.
 fn no_mode(section: &ProviderSection) -> Result<(), String> {
     match section.mode {
         Some(_) => Err("mode: only for kind = \"openrouter\"".to_owned()),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn planned(kind: &str, extra: &str) -> Result<ProviderPlan, String> {
+        let text = format!("key_env = \"K\"\n{extra}");
+        let section: ProviderSection = toml::from_str(&text).unwrap();
+        let key = |_: &str| Some("key-of-the-test-0123".to_owned());
+        plan((kind, "p"), &section, &key)
+    }
+
+    // covers: REQ-SANKSHEP-009
+    #[test]
+    fn accepts_defaults_to_the_documented_formats_and_refuses_what_the_docs_do_not_list() {
+        let both = [SoundFormat::Pcm16, SoundFormat::OggOpus];
+        let Ok(ProviderPlan::Scribe(scribe)) = planned("scribe", "") else {
+            panic!("no scribe");
+        };
+        assert_eq!(scribe.accepts(), &both);
+        let pcm = "accepts = [\"pcm16\"]";
+        let Ok(ProviderPlan::Deepgram(deepgram)) = planned("deepgram", pcm) else {
+            panic!("no deepgram");
+        };
+        assert_eq!(deepgram.accepts(), &[SoundFormat::Pcm16]);
+        let routed = "mode = \"chat\"\nmodel = \"vendor/m\"\naccepts = [\"pcm16\", \"ogg-opus\"]";
+        assert!(
+            planned("openrouter", routed)
+                .unwrap_err()
+                .contains("Ogg Opus")
+        );
+        let no_pcm = planned("scribe", "accepts = [\"ogg-opus\"]");
+        assert!(no_pcm.unwrap_err().contains("pcm16"));
+        assert!(planned("scribe", "accepts = [\"opus\"]").is_err());
     }
 }

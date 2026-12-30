@@ -88,7 +88,8 @@ pub async fn open(
     let welcome = link.pull();
     match served.sessions.keep(&caller, link) {
         Ok(id) => {
-            let welcome = welcome.as_ref().map_or(Value::Null, server_json);
+            let mut welcome = welcome.as_ref().map_or(Value::Null, server_json);
+            crate::sankshep::announce(&served, &mut welcome);
             reply(
                 StatusCode::CREATED,
                 &json!({ "session": id, "welcome": welcome }),
@@ -138,9 +139,10 @@ pub async fn events(
         Err(response) => return response,
     };
     let active = Arc::clone(&session);
+    let offers = served.sankshep.get().is_some();
     let stream = ReceiverStream::new(out_in).map(move |outgoing| {
         active.touch();
-        Ok::<Event, Infallible>(sse(outgoing))
+        Ok::<Event, Infallible>(sse(outgoing, offers))
     });
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
@@ -233,11 +235,15 @@ pub(crate) async fn reattach(
     }
 }
 
-/// One thing of the stream as a server-sent event.
-fn sse(outgoing: Outgoing) -> Event {
+/// One thing of the stream as a server-sent event; a welcome offers Sankshep when the hub does.
+fn sse(outgoing: Outgoing, offers: bool) -> Event {
     match outgoing {
         Outgoing::Message(message) => {
-            let event = Event::default().data(server_json(&message).to_string());
+            let mut value = server_json(&message);
+            if offers {
+                crate::sankshep::offer(&mut value);
+            }
+            let event = Event::default().data(value.to_string());
             if let ServerMessage::Event(happened) = &message {
                 event.id(happened.seq.0.to_string())
             } else if let ServerMessage::Snapshot { latest, .. } = &message {
@@ -271,7 +277,7 @@ pub async fn command(
     let Some(session) = find(&served, caller.as_ref(), &id) else {
         return gone();
     };
-    if let Some(answered) = own(&served, &session, &body).await {
+    if let Some(answered) = own(&served, (&id, &session), &body).await {
         return answered;
     }
     match frame_marked(&body) {
@@ -287,10 +293,17 @@ pub async fn command(
     }
 }
 
-/// A message the hub answers itself (`lostOnDevice`, `stats`), or where it does not fit; `None`
-/// for any other.
-async fn own(served: &Served, session: &HttpSession, body: &[u8]) -> Option<Response> {
+/// A message the hub answers itself (`lostOnDevice`, `stats`) or decodes first (a Sankshep
+/// sound), or where it does not fit; `None` for any other.
+async fn own(
+    served: &Served,
+    (id, session): (&str, &HttpSession),
+    body: &[u8],
+) -> Option<Response> {
     let text = std::str::from_utf8(body).ok()?;
+    if let Some(sound) = crate::sankshep::read(text) {
+        return Some(crate::sankshep::over_http(served, id, session, sound).await);
+    }
     if let Some(lost) = crate::device_lost::read(text) {
         return Some(match lost {
             Ok((ask, lost)) => lost_on_device(served, session, ask, lost).await,
@@ -381,7 +394,7 @@ pub async fn leave(State(served): Shared, Who(caller): Who, Path(id): Path<Strin
 }
 
 /// Sends a command and answers with what the core said.
-async fn send(
+pub(crate) async fn send(
     served: &Served,
     id: &str,
     session: &HttpSession,

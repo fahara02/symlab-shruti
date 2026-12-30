@@ -85,6 +85,8 @@ pub mod providers;
 #[doc(hidden)]
 pub mod pump;
 pub mod router;
+/// Sankshep, the optional compressed sound path: off by default, gated.
+pub mod sankshep;
 pub mod served;
 mod server_limits;
 mod sessions;

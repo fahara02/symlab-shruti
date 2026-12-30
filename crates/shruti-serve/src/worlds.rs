@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use shruti_core::{RecogniserNo, Settings, fnv1a};
 use shruti_hear::fakes::{Scripted, ScriptedRecogniser};
@@ -23,8 +23,10 @@ use crate::placers;
 use crate::profiles::ProfilePlan;
 
 mod gates;
+mod metered;
 
 use gates::{LiveGate, quiet, silent_answer};
+use metered::Metered;
 
 /// How a native worker is started: program, arguments, environment, start budget.
 pub type NativeParts = (
@@ -204,6 +206,8 @@ pub struct ConfigWorlds {
     spool: Option<Arc<crate::forward::Spool>>,
     hooks: Option<Arc<crate::hooks::HttpHooks>>,
     marks: Option<Arc<crate::marks::Marks>>,
+    /// Sankshep's kept packets, when it is enabled.
+    sankshep: Option<Arc<crate::sankshep::Sankshep>>,
 }
 
 impl ConfigWorlds {
@@ -238,6 +242,7 @@ impl ConfigWorlds {
             spool: None,
             hooks: None,
             marks: None,
+            sankshep: None,
         }
     }
 
@@ -262,6 +267,17 @@ impl ConfigWorlds {
     #[must_use]
     pub fn with_marks(mut self, marks: Option<Arc<crate::marks::Marks>>) -> ConfigWorlds {
         self.marks = marks;
+        self
+    }
+
+    /// Gives each heard Sankshep part's Ogg file to the recognisers that accept it and to the
+    /// spool, with its `compressedSha256` in the part's marks.
+    #[must_use]
+    pub fn with_sankshep(
+        mut self,
+        sankshep: Option<Arc<crate::sankshep::Sankshep>>,
+    ) -> ConfigWorlds {
+        self.sankshep = sankshep;
         self
     }
 
@@ -300,6 +316,7 @@ impl ConfigWorlds {
             tee,
             vocabulary,
             sound,
+            compressed: self.sankshep.clone().zip(dictation.cloned()),
             skip_silent: matches!(maker, Maker::Setu(router) if router.skip_silent),
         }))
     }
@@ -412,114 +429,6 @@ impl Recognise for SharedNative {
     }
 }
 
-/// A dictation's recogniser whose every hearing is counted and timed, by its name only.
-struct Metered {
-    name: String,
-    inner: Box<dyn Recognise + Send>,
-    metrics: Arc<Metrics>,
-    /// The spool, dictation and sink that keep each heard part's sound for the host.
-    tee: Option<(
-        Arc<crate::forward::Spool>,
-        DictationId,
-        crate::forward::ForwardPlan,
-    )>,
-    /// The host's vocabulary hook and the dictation, for its key terms.
-    vocabulary: Option<(Arc<crate::hooks::HttpHooks>, DictationId)>,
-    /// The marks and the dictation that keep each heard part's digest (`soundSha256`).
-    sound: Option<(Arc<crate::marks::Marks>, DictationId)>,
-    /// Whether a part without speech-like sound is answered empty without a call.
-    skip_silent: bool,
-}
-
-impl Metered {
-    /// Counts one hearing.
-    fn count<T>(&self, heard: &Result<T, HearFailure>, began: Instant) {
-        let outcome = match heard {
-            Ok(_) => "answered",
-            Err(HearFailure::EmptyClip) => "emptyClip",
-            Err(HearFailure::Refused) => "refused",
-            Err(HearFailure::Unavailable) => "unavailable",
-            Err(HearFailure::TimedOut) => "timedOut",
-            Err(HearFailure::Crashed) => "crashed",
-            Err(HearFailure::Broken) => "broken",
-            Err(HearFailure::Error) => "error",
-            Err(HearFailure::BudgetSpent) => "budgetSpent",
-            Err(_) => "other",
-        };
-        self.metrics.heard(&self.name, outcome, began.elapsed());
-    }
-}
-
-impl Metered {
-    /// The request's word list with the dictation's key terms from the host added (empty when
-    /// there are none to add).
-    fn with_terms(&self, request: &Request<'_>) -> Vec<String> {
-        let Some((hooks, dictation)) = &self.vocabulary else {
-            return Vec::new();
-        };
-        let trace = self.metrics.nadi().traceparent(dictation.as_str());
-        let extra = hooks.vocabulary_traced(dictation.as_str(), trace.as_deref());
-        if extra.is_empty() {
-            return Vec::new();
-        }
-        request
-            .words
-            .iter()
-            .chain(extra.iter().filter(|word| !request.words.contains(word)))
-            .take(crate::hooks::VOCABULARY_WORDS_MAX)
-            .cloned()
-            .collect()
-    }
-}
-
-impl Recognise for Metered {
-    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        let began = Instant::now();
-        let heard = self.inner.hear(request);
-        self.count(&heard, began);
-        heard
-    }
-
-    fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
-        let began = Instant::now();
-        if let (Some((marks, dictation)), Some(part)) = (&self.sound, request.part) {
-            let digest = crate::marks::sound_sha256(request.sound);
-            marks.heard(dictation.as_str(), part.0, digest);
-        }
-        let heard = if self.skip_silent && quiet(request.sound) {
-            // A part without speech-like sound is not sent to the recogniser at all: it costs a
-            // paid call and can only come back empty or invented. It is answered empty here, so
-            // the core ends it as silence, or as not understood when the client heard a voice.
-            self.metrics
-                .heard(&self.name, "silentSkipped", began.elapsed());
-            Ok(silent_answer())
-        } else {
-            let merged = self.with_terms(request);
-            let mut with_terms = *request;
-            if !request.voiced || quiet(request.sound) {
-                // A word list on a near-silent clip is how a recogniser comes to "hear" its
-                // terms in the silence: a part the client heard no voice in, or a quiet part,
-                // is heard with none, neither the profile's nor the host's key terms.
-                with_terms.words = &[];
-            } else if !merged.is_empty() {
-                with_terms.words = &merged;
-            }
-            let heard = self.inner.hear_keyed(&with_terms, key);
-            self.count(&heard, began);
-            heard
-        };
-        if let (Some((spool, dictation, plan)), Some(part)) = (&self.tee, request.part) {
-            let trace = self.metrics.nadi().traceparent(dictation.as_str());
-            spool.keep_traced(
-                (dictation, part.0),
-                (request.sound, request.sample_rate.0),
-                (plan, trace),
-            );
-        }
-        heard
-    }
-}
-
 /// A recogniser that could not be made: every clip fails as unavailable.
 struct Unavailable;
 
@@ -548,6 +457,7 @@ mod tests {
             tee: None,
             vocabulary: None,
             sound: None,
+            compressed: None,
             skip_silent: true,
         };
         // Room noise: a few frames over the level, far fewer than one in twenty.
@@ -595,6 +505,7 @@ mod tests {
             tee: None,
             vocabulary: None,
             sound: None,
+            compressed: None,
             skip_silent: false,
         };
         let words = vec!["turbine".to_owned(), "flange".to_owned()];
@@ -665,5 +576,108 @@ mod tests {
         );
         metrics.stop_live(false);
         assert!(gate.hear(&request).is_ok());
+    }
+    /// Says how long the compressed sound of each request was, if any.
+    struct SeesCompressed(Arc<Mutex<Vec<Option<usize>>>>);
+
+    impl Recognise for SeesCompressed {
+        fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+            let length = request.compressed.map(|compressed| compressed.bytes.len());
+            self.0.lock().unwrap().push(length);
+            Ok(silent_answer().heard)
+        }
+    }
+
+    fn sankshep_with(sound: &[i16]) -> Arc<crate::sankshep::Sankshep> {
+        struct Never;
+        impl shruti_sankshep_sidecar::Decode for Never {
+            fn decode(
+                &self,
+                _part: shruti_sankshep_sidecar::Part<'_>,
+            ) -> Result<Vec<i16>, shruti_sankshep_sidecar::DecodeError> {
+                Err(shruti_sankshep_sidecar::DecodeError::Unavailable)
+            }
+        }
+        let sankshep = crate::sankshep::Sankshep::new(Arc::new(Never), 1 << 20);
+        let packets = shruti_sankshep_sidecar::fake::encode(sound);
+        let kept = crate::sankshep::Kept {
+            compressed_sha256: shruti_sankshep_sidecar::ogg::compressed_sha256(&packets),
+            sound_sha256: crate::marks::sound_sha256(sound),
+            packets: packets.into(),
+            pre_skip: 0,
+            samples: u32::try_from(sound.len()).unwrap(),
+        };
+        sankshep.store().keep("d-7", 2, kept);
+        Arc::new(sankshep)
+    }
+
+    /// A recogniser of dictation `d-7` that keeps digests, forwards to a spool in `folder` and
+    /// knows a Sankshep part 2 of `sound`; what it saw and its marks.
+    struct Setup {
+        metered: Metered,
+        seen: Arc<Mutex<Vec<Option<usize>>>>,
+        marks: Arc<crate::marks::Marks>,
+        sankshep: Arc<crate::sankshep::Sankshep>,
+    }
+
+    fn setup(sound: &[i16], folder: &std::path::Path) -> Setup {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let marks = Arc::new(crate::marks::Marks::default());
+        let dictation = DictationId::parse("d-7").unwrap();
+        let spool = crate::forward::Spool::new(folder.to_owned(), 1 << 20, Duration::from_secs(60));
+        let plan = crate::forward::ForwardPlan {
+            url: "http://127.0.0.1:9/".to_owned(),
+            timeout: Duration::from_millis(10),
+            token: None,
+        };
+        let sankshep = sankshep_with(sound);
+        let metered = Metered {
+            name: "accurate".to_owned(),
+            inner: Box::new(SeesCompressed(Arc::clone(&seen))),
+            metrics: Arc::new(Metrics::new()),
+            tee: Some((Arc::new(spool.unwrap()), dictation.clone(), plan)),
+            vocabulary: None,
+            sound: Some((Arc::clone(&marks), dictation.clone())),
+            compressed: Some((Arc::clone(&sankshep), dictation)),
+            skip_silent: false,
+        };
+        Setup {
+            metered,
+            seen,
+            marks,
+            sankshep,
+        }
+    }
+
+    // covers: REQ-SANKSHEP-006, REQ-SANKSHEP-007
+    #[test]
+    fn a_heard_sankshep_part_offers_its_ogg_file_and_keeps_both_digests() {
+        let folder = std::env::temp_dir().join(format!("shruti-metered-{}", std::process::id()));
+        let sound: Vec<i16> = (0..3_200)
+            .map(|n| if n % 2 == 0 { 900 } else { -900 })
+            .collect();
+        let mut setup = setup(&sound, &folder);
+        let mut request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(2_000));
+        request.part = Some(PartNo(2));
+        assert!(setup.metered.hear_keyed(&request, 1).is_ok());
+        let kept = setup.sankshep.store().get("d-7", 2).unwrap();
+        assert_eq!(setup.seen.lock().unwrap()[0], Some(kept.ogg().len()));
+        let mark = setup.marks.of("d-7", 2).unwrap();
+        assert_eq!(
+            mark.compressed_sha256.as_ref(),
+            Some(&kept.compressed_sha256)
+        );
+        assert_eq!(mark.sound_sha256.as_ref(), Some(&kept.sound_sha256));
+        assert_eq!(std::fs::read(folder.join("d-7.2.ogg")).unwrap(), kept.ogg());
+        let other: Vec<i16> = sound
+            .iter()
+            .map(|sample| sample.saturating_div(2))
+            .collect();
+        let mut request = Request::new(&other, SampleRate(16_000), "en", DurationMs(2_000));
+        request.part = Some(PartNo(2));
+        assert!(setup.metered.hear_keyed(&request, 2).is_ok());
+        let seen = setup.seen.lock().unwrap()[1];
+        assert_eq!(seen, None, "another clip is not this part's packets");
+        let _gone = std::fs::remove_dir_all(folder);
     }
 }

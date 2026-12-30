@@ -34,6 +34,7 @@ use crate::json::{
 use crate::link::{ConnectError, Link};
 use crate::nadi::trace::{TraceParent, of_hello};
 use crate::pump::Outgoing;
+use crate::sankshep::Step;
 use crate::served::{Served, Who};
 
 /// The WebSocket subprotocol of this protocol's first version.
@@ -94,29 +95,7 @@ async fn session(served: Arc<Served>, caller: Caller, socket: WebSocket) {
     let Duplex { pump, control, out } = Duplex::new(&served, &link);
     let heard = Arc::new(AtomicBool::new(true));
     let writing = tokio::spawn(write(Arc::clone(&served), sink, out, Arc::clone(&heard)));
-    let marks = Arc::clone(&served.marks);
-    let dictation = link
-        .session()
-        .map(|session| session.dictation().as_str().to_owned());
-    let (own_served, own_link) = (Arc::clone(&served), link.clone());
-    let reads = stream.map(move |message| {
-        heard.store(true, Ordering::Relaxed);
-        let (read, mark, own) = read(message);
-        if let (Some(mark), Some(dictation)) = (mark, &dictation) {
-            marks.keep(dictation, mark);
-        }
-        // A report of parts lost on the device, or of the device's stats, is the hub's own to
-        // answer, after what is queued.
-        match own {
-            Some(Own::Lost((ask, lost))) => {
-                Read::Reply(crate::device_lost::take(&own_served, &own_link, ask, lost))
-            }
-            Some(Own::Stats((ask, stats))) => {
-                Read::Reply(crate::nadi::take_stats(&own_served, &own_link, ask, stats))
-            }
-            None => read,
-        }
-    });
+    let reads = reads_of(&served, &link, stream, heard);
     duplex::run(Arc::clone(&served), link, (pump, control), reads).await;
     // The socket closes only once the client is detached, so a client that saw it close may
     // attach again at once.
@@ -126,6 +105,49 @@ async fn session(served: Arc<Served>, caller: Caller, socket: WebSocket) {
         }
         close(&served, &mut sink, code).await;
     }
+}
+
+/// The socket's messages as the session reads them: marks kept, the hub's own messages
+/// answered, and a Sankshep sound decoded before the next message is read, so order holds.
+fn reads_of(
+    served: &Arc<Served>,
+    link: &Link,
+    stream: SplitStream<WebSocket>,
+    heard: Arc<AtomicBool>,
+) -> impl futures_util::Stream<Item = Read> + Unpin + use<> {
+    let marks = Arc::clone(&served.marks);
+    let dictation = link
+        .session()
+        .map(|session| session.dictation().as_str().to_owned());
+    let (own_served, own_link) = (Arc::clone(served), link.clone());
+    let reads = stream.map(move |message| {
+        heard.store(true, Ordering::Relaxed);
+        if let Ok(Message::Text(text)) = &message
+            && let Some(sound) = crate::sankshep::read(text.as_str())
+        {
+            return Step::Sankshep(sound);
+        }
+        let (read, mark, own) = read(message);
+        if let (Some(mark), Some(dictation)) = (mark, &dictation) {
+            marks.keep(dictation, mark);
+        }
+        // A report of parts lost on the device, or of the device's stats, is the hub's own to
+        // answer, after what is queued.
+        Step::Ready(match own {
+            Some(Own::Lost((ask, lost))) => {
+                Read::Reply(crate::device_lost::take(&own_served, &own_link, ask, lost))
+            }
+            Some(Own::Stats((ask, stats))) => {
+                Read::Reply(crate::nadi::take_stats(&own_served, &own_link, ask, stats))
+            }
+            None => read,
+        })
+    });
+    let (step_served, step_link) = (Arc::clone(served), link.clone());
+    Box::pin(reads.then(move |step| {
+        let (served, link) = (Arc::clone(&step_served), step_link.clone());
+        async move { step.resolve(&served, &link).await }
+    }))
 }
 
 /// Reads the hello and attaches the caller; on a refusal or a problem, says so and closes.
@@ -305,7 +327,11 @@ async fn ping(served: &Served, sink: &mut Sink, heard: &AtomicBool) -> Option<u1
 /// Sends one thing of the pump as text; the code to close with when the socket must close.
 async fn forward(served: &Served, sink: &mut Sink, outgoing: Outgoing) -> Option<u16> {
     let (text, code) = match outgoing {
-        Outgoing::Message(message) => (server_json(&message).to_string(), CLOSE_NORMAL),
+        Outgoing::Message(message) => {
+            let mut value = server_json(&message);
+            crate::sankshep::announce(served, &mut value);
+            (value.to_string(), CLOSE_NORMAL)
+        }
         Outgoing::Marked(message, mark) => {
             let mut value = server_json(&message);
             crate::marks::add(&mut value, &mark);
