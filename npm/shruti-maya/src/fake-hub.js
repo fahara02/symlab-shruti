@@ -10,12 +10,22 @@
 // restart (`goAway` to every session, `draining` refusals, hearings under way finished); a
 // speaker's welcome saying where it goes on (`nextPart`, `nextPartStart`), and a part left
 // without its cut (its speaker was replaced) cut at what arrived once a later part came and it
-// was quiet.
+// was quiet; speaker leases, and the hub-led handover of a speaker that says `handsOver`: the old
+// speaker is told `handingOver` and the new one welcomed once it left, or after HANDOVER_WAIT_MS,
+// when its open part, a few parts after it and the sound it may still have are held for it until
+// it comes back with its lease (the held parts it did not send then discarded) or the hold ends
+// (what never came is missing).
 
 import { createHash } from "node:crypto";
 
 const HEADER_BYTES = 28;
 const MISSING_WAIT_MS = 400;
+/** As the real hub: the wait for a speaker that hands over, and what is held when it runs out. */
+const HANDOVER_WAIT_MS = 1_500;
+const HOLD_MARGIN_MS = 1_000;
+const HOLD_SILENCE_MAX_MS = 10_000;
+const HOLD_PARTS_AFTER_MAX = 3;
+const RATE = 16_000;
 
 function digest(chunks) {
   const hash = createHash("sha256");
@@ -147,7 +157,7 @@ export class FakeHub {
 
   make(profile) {
     const id = `fd${String(this.nextId++).padStart(4, "0")}`;
-    const r = { id, profile, events: [], sound: new Map(), cuts: new Map(), ended: new Map(), next: 0, waitSince: null, gone: false, sessions: new Set(), speaker: null, expiry: null, rebuilt: false, waitTimer: null, highest: -1, end: 0, soundAt: new Map() };
+    const r = { id, profile, events: [], sound: new Map(), cuts: new Map(), ended: new Map(), next: 0, waitSince: null, gone: false, sessions: new Set(), speaker: null, expiry: null, rebuilt: false, waitTimer: null, highest: -1, end: 0, soundAt: new Map(), leases: 0, lease: null, pending: null, held: null, open: null, openAt: 0 };
     this.dictations.set(id, r);
     this.expireLater(r);
     return r;
@@ -234,7 +244,7 @@ export class FakeHub {
         continue;
       }
       if (!cut && r.sound.has(r.next)) this.cutByEngine(r, r.next);
-      if (cut || r.sound.has(r.next)) break;
+      if (cut || r.sound.has(r.next) || this.isHeld(r, r.next)) break;
       const later = [...r.cuts.keys(), ...r.sound.keys()].filter((p) => p > r.next);
       if (later.length === 0) break;
       if (r.waitSince === null) {
@@ -257,6 +267,7 @@ export class FakeHub {
    * for the wait, will not get its cut (its speaker was replaced): it is cut at what arrived.
    */
   cutByEngine(r, part) {
+    if (this.isHeld(r, part)) return;
     const later = [...r.cuts.keys(), ...r.sound.keys()].some((p) => p > part);
     if (!later) return;
     const quietFor = Date.now() - (r.soundAt.get(part) ?? 0);
@@ -273,7 +284,13 @@ export class FakeHub {
 
   /** Where a speaker goes on: the part after every part seen, the sample after all sound. */
   nextFree(r) {
-    return { nextPart: Math.max(r.highest + 1, r.next), nextPartStart: r.end };
+    const held = r.held ?? { last: -1, end: 0 };
+    return { nextPart: Math.max(r.highest + 1, r.next, held.last + 1), nextPartStart: Math.max(r.end, held.end) };
+  }
+
+  /** True while a part is held for a replaced speaker. */
+  isHeld(r, part) {
+    return r.held !== null && part >= r.held.first && part <= r.held.last;
   }
 
   /** A part was seen, up to this sample. */
@@ -333,25 +350,119 @@ export class FakeHub {
     if (hello.kind === "open") r = this.make(hello.profile);
     else r = this.dictations.get(hello.dictationId);
     if (!r || r.gone) return socket.end({ kind: "refusal", refusal: { kind: "gone" } });
+    const s = { socket, dictationId: r.id, role: hello.role, delivered: hello.kind === "attach" ? Math.min(hello.receivedSeq ?? 0, r.events.length) : 0, soundSince: false, handsOver: hello.handsOver === true };
+    // The replaced speaker back with its lease while parts are held for it: it sends them.
+    if (hello.role === "speaker" && r.held && !r.held.member && typeof hello.lease === "string" && hello.lease === r.held.lease) {
+      s.late = true;
+      r.held.member = s;
+      this.join(r, s, hello.lease);
+      socket.push({ kind: "handingOver", waitMs: Math.max(0, r.held.until - Date.now()) });
+      return;
+    }
+    if (hello.role === "speaker" && r.pending) return socket.end({ kind: "refusal", refusal: { kind: "speakerPresent" } });
     if (hello.role === "speaker" && r.speaker && r.speaker.socket.readyState === 1) {
-      if (!(hello.takeOver && this.speakerTakeover)) return socket.end({ kind: "refusal", refusal: { kind: "speakerPresent" } });
+      const leased = typeof hello.lease === "string" && hello.lease === r.lease;
+      if (!leased && !(hello.takeOver && this.speakerTakeover)) return socket.end({ kind: "refusal", refusal: { kind: "speakerPresent" } });
       const old = r.speaker;
+      if (!leased && old.handsOver) {
+        // The old speaker hands over: it is told so, and this one waits for its welcome.
+        socket.session = s;
+        r.pending = { s, old, timer: setTimeout(() => this.handedOver(r), HANDOVER_WAIT_MS) };
+        old.socket.push({ kind: "handingOver", waitMs: HANDOVER_WAIT_MS });
+        return;
+      }
       old.socket.end({ kind: "closed", reason: "replaced" });
+      r.sessions.delete(old);
       r.speaker = null;
     }
-    const s = { socket, dictationId: r.id, role: hello.role, delivered: hello.kind === "attach" ? Math.min(hello.receivedSeq ?? 0, r.events.length) : 0, soundSince: false };
+    const resumed = hello.role === "speaker" && typeof hello.lease === "string" && hello.lease === r.lease;
+    this.join(r, s, hello.role === "speaker" ? (resumed ? r.lease : this.newLease(r)) : null);
+  }
+
+  /** A session joins: its welcome (with its lease, for a speaker), the events it lacks, a note. */
+  join(r, s, lease) {
+    const { socket } = s;
     socket.session = s;
     r.sessions.add(s);
     clearTimeout(r.expiry);
     r.expiry = null;
-    if (hello.role === "speaker") r.speaker = s;
-    socket.push({ kind: "welcome", dictationId: r.id, role: hello.role, latestSeq: r.events.length, ...(hello.role === "speaker" ? this.nextFree(r) : {}) });
+    if (s.role === "speaker" && !s.late) r.speaker = s;
+    socket.push({ kind: "welcome", dictationId: r.id, role: s.role, latestSeq: r.events.length, ...(s.role === "speaker" ? { lease, ...this.nextFree(r) } : {}) });
     this.deliver(s);
-    if (r.rebuilt && hello.role === "speaker") {
+    if (r.rebuilt && s.role === "speaker") {
       let part = r.next;
       while (r.ended.has(part)) part += 1;
       socket.push({ kind: "note", note: { kind: "sendAgainFrom", part, offset: 0 } });
     }
+  }
+
+  newLease(r) {
+    r.leases += 1;
+    r.lease = `${r.id}.${r.leases}`;
+    return r.lease;
+  }
+
+  /**
+   * The handover ends: the old speaker left, or the wait ran out. Then its open part, a few parts
+   * after it and the sound it may still have are held for it, and its session ends as replaced.
+   */
+  handedOver(r) {
+    const pending = r.pending;
+    if (!pending) return;
+    r.pending = null;
+    clearTimeout(pending.timer);
+    const { old, s } = pending;
+    if (r.sessions.has(old)) {
+      this.hold(r);
+      r.sessions.delete(old);
+      if (r.speaker === old) r.speaker = null;
+      old.socket.end({ kind: "closed", reason: "replaced" });
+    }
+    if (s.socket.readyState !== 1) return;
+    this.join(r, s, this.newLease(r));
+  }
+
+  hold(r) {
+    if (r.open === null) return;
+    const first = r.open;
+    const { nextPart, nextPartStart } = this.nextFree(r);
+    const heldMs = Math.min(Date.now() - r.openAt, HOLD_SILENCE_MAX_MS) + HOLD_MARGIN_MS;
+    const last = Math.max(first + Math.min(Math.floor(heldMs / 1_000), HOLD_PARTS_AFTER_MAX), nextPart - 1);
+    const end = nextPartStart + Math.floor((heldMs * RATE) / 1_000);
+    r.held = { lease: r.lease, first, last, end, open: first, until: Date.now() + this.expiryMs, used: new Set(), member: null };
+    r.held.timer = setTimeout(() => {
+      // The hold ends: what has not come is missing; an open part is cut at what arrived.
+      if (r.held?.first !== first) return;
+      r.held = null;
+      this.commit(r);
+    }, this.expiryMs);
+    r.highest = Math.max(r.highest, last);
+    r.open = null;
+  }
+
+  /** The replaced speaker came back and left: the held parts it did not send are discarded. */
+  release(r) {
+    const held = r.held;
+    if (!held) return;
+    r.held = null;
+    clearTimeout(held.timer);
+    for (let part = held.first; part <= held.last; part += 1) {
+      if (held.used.has(part) || part === held.open || r.ended.has(part) || r.cuts.has(part) || r.sound.has(part)) continue;
+      r.ended.set(part, "discarded");
+      this.emit(r, { kind: "discarded", part });
+    }
+    this.commit(r);
+  }
+
+  /** What a replaced speaker that came back may send: sound, cuts and discards of held parts within the held sound. */
+  heldTakes(r, command) {
+    const held = r.held;
+    if (!held || !["sound", "cut", "discard"].includes(command.kind)) return false;
+    if (command.part < held.first || command.part > held.last) return false;
+    const end = command.kind === "sound" ? command.partStart + command.offset + command.pcm.length : command.kind === "cut" ? command.partStart + command.length : 0;
+    if (end > held.end) return false;
+    held.used.add(command.part);
+    return true;
   }
 
   disconnected(socket) {
@@ -359,8 +470,14 @@ export class FakeHub {
     if (!s) return;
     const r = this.dictations.get(s.dictationId);
     if (!r) return;
+    if (r.pending?.s === s) {
+      clearTimeout(r.pending.timer);
+      r.pending = null;
+    }
     r.sessions.delete(s);
     if (r.speaker === s) r.speaker = null;
+    if (r.pending?.old === s) this.handedOver(r);
+    if (r.held?.member === s) this.release(r);
     this.expireLater(r);
   }
 
@@ -369,8 +486,14 @@ export class FakeHub {
     const r = this.dictations.get(s.dictationId);
     const answer = (value) => socket.push({ kind: "answer", ask, answer: value });
     if (r.gone) return socket.end({ kind: "closed", reason: "expired" });
+    // A replaced speaker back to send what is held for it sends only that.
+    if (s.late && !this.heldTakes(r, command)) return socket.push({ kind: "notAllowed", ask });
     // Only the speaker's session may send sound and cut, discard or pause (as the hub's roles).
-    if (["sound", "cut", "discard", "pause", "unpause"].includes(command.kind) && r.speaker !== s) return socket.push({ kind: "notAllowed", ask });
+    if (!s.late && ["sound", "cut", "discard", "pause", "unpause"].includes(command.kind) && r.speaker !== s) return socket.push({ kind: "notAllowed", ask });
+    if (r.speaker === s && command.kind === "sound") {
+      r.open = command.part;
+      r.openAt = Date.now();
+    } else if (r.speaker === s && (command.kind === "cut" || command.kind === "discard") && r.open === command.part) r.open = null;
     switch (command.kind) {
       case "sound": {
         r.rebuilt = false;
@@ -427,6 +550,12 @@ export class FakeHub {
       for (const [part, cut] of r.cuts) if (!r.ended.has(part)) r.cuts.set(part, { ...cut, hearing: false, result: undefined });
       r.sessions.clear();
       r.speaker = null;
+      // A handover under way and what was held for a replaced speaker are work in hand: gone.
+      clearTimeout(r.pending?.timer);
+      clearTimeout(r.held?.timer);
+      r.pending = null;
+      r.held = null;
+      r.open = null;
     }
   }
 

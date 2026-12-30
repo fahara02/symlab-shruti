@@ -118,3 +118,71 @@ test("a speaker that takes over is told where to go on; the part its predecessor
   await second.close();
   await first.close().catch(() => {});
 });
+
+/** Waits until `ready()`, at most `ms`. */
+async function until(ready, ms = 3_000) {
+  for (let waited = 0; waited < ms && !ready(); waited += 10) await wait(10);
+}
+
+// covers: REQ-MAYA-010
+test("a speaker that hands over and does not answer: its parts are held, it sends them when it comes back, the rest is discarded", async () => {
+  const rand = seeded(8);
+  const hub = new FakeHub(rand, script(rand, { latency: [1, 5] }), { expiryMs: 10_000 });
+  const got = [];
+  const first = await client(hub, { kind: "open", profile: "p", role: "speaker", handsOver: true }, got);
+  const id = first.dictationId;
+  const lease = got.find((m) => m.kind === "welcome").lease;
+  assert.equal(typeof lease, "string");
+  await first.sound({ part: 0, partStart: 0, offset: 0, pcm: voice(3_000, 1) });
+  // The first speaker is told to hand over and does not; the second is welcomed after the wait.
+  const other = [];
+  const began = Date.now();
+  const second = await client(hub, { kind: "attach", dictationId: id, role: "speaker", receivedSeq: 0, takeOver: true, handsOver: true }, other);
+  assert.ok(Date.now() - began >= 1_400, "the welcome waited for the old speaker");
+  await until(() => got.some((m) => m.kind === "handingOver"));
+  assert.ok(got.some((m) => m.kind === "handingOver"), "the old speaker was told to hand over");
+  await until(() => got.some((m) => m.kind === "closed"));
+  assert.ok(got.some((m) => m.kind === "closed" && m.reason === "replaced"));
+  const welcome = other.find((m) => m.kind === "welcome");
+  assert.equal(welcome.nextPart, 3, "part 0 and two after it held");
+  assert.ok(welcome.nextPartStart >= 3_000 + 40_000, `the held sound: to ${welcome.nextPartStart}`);
+  await second.sound({ part: 3, partStart: welcome.nextPartStart, offset: 0, pcm: voice(2_000, 2) });
+  await second.send({ kind: "cut", part: 3, partStart: welcome.nextPartStart, length: 2_000 });
+  await wait(600);
+  assert.ok(!other.some((m) => m.event?.kind === "missing" || m.note?.kind === "cutByEngine"), "nothing held is missing or cut at what arrived");
+  // Back with its lease: it sends the rest of part 0 and its cut, nothing else.
+  const back = [];
+  const late = await client(hub, { kind: "attach", dictationId: id, role: "speaker", receivedSeq: 0, lease }, back);
+  await until(() => back.some((m) => m.kind === "handingOver"));
+  assert.ok(back.some((m) => m.kind === "handingOver"), "asked to hand over at once");
+  assert.equal((await late.sound({ part: 0, partStart: 0, offset: 3_000, pcm: voice(1_000, 3) })).kind, "taken");
+  assert.equal((await late.send({ kind: "cut", part: 0, partStart: 0, length: 4_000 })).kind, "taken");
+  assert.equal((await late.sound({ part: 3, partStart: welcome.nextPartStart, offset: 0, pcm: voice(320, 4) })).kind, "notAllowed");
+  await late.close();
+  await until(() => other.filter((m) => m.event?.kind === "phrase").length >= 2);
+  const ended = other.filter((m) => m.kind === "event" && ["phrase", "discarded", "missing"].includes(m.event.kind)).map((m) => `${m.event.kind} ${m.event.phrase?.part ?? m.event.part}`);
+  assert.deepEqual(ended, ["phrase 0", "discarded 1", "discarded 2", "phrase 3"]);
+  assert.equal(other.find((m) => m.event?.phrase?.part === 0).event.phrase.length, 4_000);
+  await second.close();
+  await first.close().catch(() => {});
+});
+
+// covers: REQ-MAYA-010
+test("held parts that never come are missing when the hold ends", async () => {
+  const rand = seeded(9);
+  const hub = new FakeHub(rand, script(rand, { latency: [1, 5] }), { expiryMs: 300 });
+  const got = [];
+  const first = await client(hub, { kind: "open", profile: "p", role: "speaker", handsOver: true }, got);
+  await first.sound({ part: 0, partStart: 0, offset: 0, pcm: voice(3_000, 1) });
+  const other = [];
+  const second = await client(hub, { kind: "attach", dictationId: first.dictationId, role: "speaker", receivedSeq: 0, takeOver: true }, other);
+  const at = other.find((m) => m.kind === "welcome");
+  await second.sound({ part: at.nextPart, partStart: at.nextPartStart, offset: 0, pcm: voice(2_000, 2) });
+  await second.send({ kind: "cut", part: at.nextPart, partStart: at.nextPartStart, length: 2_000 });
+  await until(() => other.some((m) => m.event?.kind === "missing"), 4_000);
+  assert.ok(other.some((m) => m.note?.kind === "cutByEngine" && m.note.part === 0), "the open part is cut at what arrived");
+  const missing = other.find((m) => m.event?.kind === "missing")?.event.missing;
+  assert.deepEqual([missing?.part, missing?.last], [1, at.nextPart - 1]);
+  await second.close();
+  await first.close().catch(() => {});
+});

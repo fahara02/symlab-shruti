@@ -115,6 +115,68 @@ const secondDevice = {
   },
 };
 
+/**
+ * A second device takes over while the first is gone: at the takeover the first device drops off
+ * the network without a word and its speaking tab dies (its worker lives on, keeping what it did
+ * not send). The hub waits for it, then holds its open part and what it may still have, and
+ * welcomes the second device after them. 30 s later the first device is back: it sends what it
+ * kept under its own part numbers and samples, inside what the hub held.
+ */
+const secondDeviceOffline = {
+  id: "MD-offline",
+  name: "A second device takes over while the first is offline",
+  async run(ctx) {
+    const one = await ctx.browser();
+    const two = await ctx.browser();
+    const a = await one.openTab("A");
+    const logA = await a.open(ctx.profileName, "speaker");
+    const id = logA.handle.dictationId;
+    const sound = ctx.talk(ctx.scale(12_000, 20_000));
+    await a.speak(logA, sound.samples, { speed: 1 });
+    await ctx.sleep(2_000 + ctx.rand.int(0, 1_000));
+    const b = await two.openTab("B");
+    const logB = await b.attach(id, "speaker");
+    await ctx.waitState(logB, "speakerElsewhere", 3_000);
+    const second = ctx.talk(ctx.scale(6_000, 10_000));
+    // The first device goes: off the network, its speaking tab dead.
+    one.offline();
+    a.crash("killed");
+    const began = Date.now();
+    const capB = await b.speak(logB, second.samples, { speed: 1, takeOver: true });
+    const waited = Date.now() - began;
+    ctx.expect("the takeover waits for the gone speaker at most the hub's handover wait (1.5 s)", waited <= 3_500, `B was welcomed after ${waited} ms`);
+    await ctx.finish(b, logB, capB);
+    await ctx.sleep(Math.max(0, 30_000 - (Date.now() - began)));
+    const keptBefore = one.rows().filter((r) => r.dictationId === id).length;
+    one.online();
+    await ctx.account(40_000);
+    const l = ctx.ledger();
+    ctx.note(`device one kept ${keptBefore} row(s) while away`);
+    // The timeline: parts in order, none overlapping another; the only gap is the unused rest of
+    // the sound the hub held (it ends where the second device began).
+    const spans = [
+      ...[...l.phrases, ...l.notHeard].map((p) => ({ part: p.part, start: p.start, length: p.length, dictationId: p.dictationId })),
+      ...l.discarded.filter((d) => Number.isSafeInteger(d.partStart) && d.length > 0).map((d) => ({ part: d.part, start: d.partStart, length: d.length, dictationId: d.dictationId })),
+      ...[...l.cuts.values()].filter((c) => c.voiced === false).map((c) => ({ part: c.part, start: c.partStart, length: c.length, dictationId: c.dictationId })),
+    ];
+    const byPart = new Map(spans.filter((p) => p.dictationId === id).map((p) => [p.part, p]));
+    const ends = [...byPart.values()].sort((x, y) => x.part - y.part);
+    const problems = [];
+    let gaps = 0;
+    for (let i = 1; i < ends.length; i += 1) {
+      const before = ends[i - 1];
+      const end = before.start + before.length;
+      if (ends[i].start < end) problems.push(`part ${ends[i].part} starts at ${ends[i].start}, inside part ${before.part} (to ${end})`);
+      else if (ends[i].start > end) gaps += 1;
+    }
+    if (gaps > 1) problems.push(`${gaps} gaps in the timeline`);
+    ctx.expect("no collision: parts in order, none overlapping; at most the held rest as a gap", problems.length === 0 && ends.length > 0, `${ends.length} part(s), ${gaps} gap(s)${problems.length ? `; ${problems.slice(0, 3).join("; ")}` : ""}`);
+    ctx.expect("nothing reported missing once the first device is back", l.missing.length === 0, l.missing.map((m) => `${m.part}-${m.last}`).join(", ") || "none");
+    await ctx.orphans(one, { label: " (device 1)" });
+    await ctx.orphans(two, { label: " (device 2)" });
+  },
+};
+
 /** Laptop sleep: the microphone gives nothing and the network stalls, then both come back. */
 const sleep = {
   id: "MS",
@@ -170,14 +232,14 @@ const recogniserDown = {
   },
 };
 
-export const MATRIX_TESTS = [networkOff, browserRestart, secondDevice, sleep, recogniserDown];
+export const MATRIX_TESTS = [networkOff, browserRestart, secondDevice, secondDeviceOffline, sleep, recogniserDown];
 
 export const MATRIX = [
   { fault: "Network off 10 s / 3 min / 30 min mid-speech", by: "MN (10 s; 3 min in the full profile), S4 (65 s), S5 (130 s)", status: "covered", note: "30 min: not yet (longer than the suite)" },
   { fault: "Speaker tab killed while recording", by: "S8 (the worker survives), MR (with the worker)", status: "emulated" },
   { fault: "Browser and OS restart", by: "MR", status: "emulated" },
   { fault: "A second tab on the same target", by: "S2, S6", status: "covered" },
-  { fault: "A second device for the same person", by: "MD", status: "covered" },
+  { fault: "A second device for the same person", by: "MD, MD-offline (the first device gone at the takeover, back after 30 s)", status: "covered" },
   { fault: "Laptop sleep / phone lock", by: "MS", status: "emulated", note: "a real sleep also freezes the page's timers" },
   { fault: "Microphone unplugged / switched", by: "-", status: "not yet", note: "the engine has no discontinuity mark to check; Ison's track end ends the capture" },
   { fault: "Hub restart / deploy", by: "S4h (killed), S16 (drained: P13 <= 5 s)", status: "covered" },

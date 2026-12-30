@@ -65,22 +65,64 @@ export class Scope {
     const asBrowser = browser.hub.kind === "real";
     this.WebSocket = class extends Base {
       constructor(address, protocols) {
-        super(address, protocols);
+        // A device offline (`Browser.offline`) reaches nothing: the connection fails.
+        const refused = browser.isOffline;
+        super(refused && asBrowser ? "ws://127.0.0.1:9/" : address, protocols);
         scope.sockets.add(this);
-        if (!asBrowser) return;
+        this.mayaRefused = refused;
+        // While its device is offline a connection that was open passes nothing either way, and
+        // neither side hears it close; the device sees the close once it is back online.
+        const gate = (name) => {
+          let handler = null;
+          Object.defineProperty(this, name, {
+            get: () => (asBrowser ? handler : (event) => this.mayaPass(name, handler, event)),
+            set: (fn) => (handler = fn),
+            configurable: true,
+          });
+          return () => handler;
+        };
+        if (!asBrowser) {
+          gate("onmessage");
+          gate("onclose");
+          gate("onopen");
+          return;
+        }
         // As a browser's WebSocket: a failed connection fires `error`, then always `close`.
         // (Node.js 22's WebSocket fires only `error` when the connection drops during the
         // handshake, and stays CONNECTING.) `close` reaches `onclose` once.
-        let handler = null;
+        const onclose = gate("onclose");
+        const onmessage = gate("onmessage");
         let closed = false;
         const fire = (event) => {
           if (closed) return;
+          if (this.mayaOff) {
+            this.mayaClosedWhileOff = event;
+            return;
+          }
           closed = true;
-          handler?.call(this, event);
+          onclose()?.call(this, event);
         };
-        Object.defineProperty(this, "onclose", { get: () => handler, set: (fn) => (handler = fn), configurable: true });
+        this.mayaFire = fire;
+        this.addEventListener("message", (event) => {
+          if (!this.mayaOff) onmessage()?.call(this, event);
+        });
         this.addEventListener("close", fire);
         this.addEventListener("error", () => setTimeout(() => fire({ type: "close", code: 1006, reason: "", wasClean: false }), 0));
+      }
+
+      /** The fake hub's events, through the device's network. */
+      mayaPass(name, handler, event) {
+        if (name === "onopen" && this.mayaRefused) return this.drop(1006);
+        if (this.mayaOff) {
+          if (name === "onclose") this.mayaClosedWhileOff = event;
+          return;
+        }
+        handler?.call(this, event);
+      }
+
+      send(data) {
+        if (this.mayaOff) return;
+        super.send(data);
       }
     };
     this.setTimeout = (fn, ms, ...args) => {
@@ -316,6 +358,35 @@ export class Browser {
     await this.kill();
     this.locks = new LockManager();
     return this.start();
+  }
+
+  /**
+   * The device goes offline without a word (out of range, the radio off): its open connections
+   * pass nothing and the hub does not hear them go; new ones fail. `online()` ends them as the
+   * device sees it then, and the client connects again.
+   */
+  offline() {
+    this.isOffline = true;
+    for (const socket of this.sockets()) socket.mayaOff = true;
+  }
+
+  online() {
+    this.isOffline = false;
+    for (const socket of this.sockets()) {
+      if (!socket.mayaOff) continue;
+      socket.mayaOff = false;
+      const closed = socket.mayaClosedWhileOff;
+      if (this.hub.kind === "real") {
+        if (closed) socket.mayaFire?.(closed);
+        else socket.close();
+      } else if (closed) socket.onclose?.(closed);
+      else socket.drop(1006);
+    }
+  }
+
+  sockets() {
+    const scopes = [...this.allWorkers, ...this.tabs.map((tab) => tab.scope)];
+    return scopes.flatMap((scope) => [...(scope?.sockets ?? [])]);
   }
 
   /** Orphan rows: every row of the journal now. */
