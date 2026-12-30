@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, "../bin/maya.js");
 const root = path.join(here, "../../..");
 
-/** A small scenario: one tab speaks a few seconds; `lose` makes the fake hub drop one part. */
+/** A small scenario: one tab speaks a few seconds; `lose` makes the fake hub lose taken sound. */
 function tiny(lose) {
   return {
     id: "T1",
@@ -21,13 +21,17 @@ function tiny(lose) {
       const tab = await browser.openTab("A");
       const log = await tab.open(ctx.profileName, "speaker");
       if (lose) {
-        // The fake hub forgets a cut it took: that part never ends (a lost part).
+        // The fake hub loses sound it said it took: the last frame of the first part is gone
+        // when its cut comes. (A dropped cut is no loss: the hub cuts the part at what arrived.)
         const command = ctx.hub.command.bind(ctx.hub);
         let dropped = false;
         ctx.hub.command = (socket, ask, c) => {
           if (c.kind === "cut" && !dropped) {
-            dropped = true;
-            return socket.push({ kind: "answer", ask, answer: { kind: "taken" } });
+            const frames = ctx.hub.dictations.get(socket.session.dictationId).sound.get(c.part);
+            if (frames && frames.length > 1) {
+              dropped = true;
+              frames.pop();
+            }
           }
           return command(socket, ask, c);
         };
