@@ -96,6 +96,8 @@ feature-detects them (1.4's frames carry a `segment`), so with Ison 1.3 nothing 
   hears the hint `noWakeLock`.
 - Older hubs refuse `segment`: set `segmentMarks: false` while they are in use. The parts are still cut at the marks,
   and a gap is still reported missing.
+- Hubs before 1.1.0-rc.8 refuse a discard's `partStart`, `length` and `why`: set `discardRanges: false` while they are
+  in use, and each discard says its part only.
 
 ## Notes
 

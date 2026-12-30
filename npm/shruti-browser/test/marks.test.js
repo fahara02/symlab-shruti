@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Coordinator } from "../src/coordinator.js";
 import { Journal, MemoryStore } from "../src/journal.js";
 import { mergeSegment, segmentOf } from "../src/marks.js";
+import { workerSettings } from "../src/settings.js";
 
 // Ison 1.4's marks through a fake capture port: frames carry `segment`, marks come between them
 // at the exact sample where the frame before ended (as Ison ends a frame at a mark).
@@ -55,7 +56,7 @@ function fakeHub() {
   return hub;
 }
 
-async function setup({ segmentMarks } = {}) {
+async function setup({ segmentMarks, settings = {} } = {}) {
   const hub = fakeHub();
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   const journal = new Journal(new MemoryStore(), { owner: "ann", key: async () => key }, { chunkSamples: 1_600 });
@@ -76,6 +77,7 @@ async function setup({ segmentMarks } = {}) {
     },
     now: () => Date.now(),
     ...(segmentMarks === undefined ? {} : { segmentMarks }),
+    ...settings,
   });
   const inbox = [];
   coordinator.addTab("a", (message) => inbox.push(message));
@@ -289,4 +291,71 @@ test("segment ends with no sample between them: a gap is never hidden, and two g
   assert.deepEqual(mergeSegment(gap, lost), gap);
   assert.deepEqual(mergeSegment(gap, { ...gap, why: "drift" }), { after: "gap", why: "drift", samples: 20 });
   assert.deepEqual(segmentOf({ type: "micLost", atSample: 0, segment: 1, why: "not a word" }), { after: "micLost" });
+});
+
+/** The config a page's openShrutiBrowser sends its worker in `init`, through a fake dedicated worker. */
+async function initConfig(options) {
+  const sent = [];
+  class FakeWorker {
+    postMessage(message) {
+      sent.push(message);
+      const answer = message.t === "init" ? { t: "ready" } : { t: "reply", req: message.req, ok: true, value: null };
+      setTimeout(() => this.onmessage?.({ data: answer }), 0);
+    }
+    terminate() {}
+  }
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const locks = { request: (name, a, b) => Promise.resolve((typeof a === "function" ? a : b)({ name })) };
+  Object.defineProperty(globalThis, "navigator", { value: { locks }, configurable: true });
+  globalThis.Worker = FakeWorker;
+  try {
+    const { openShrutiBrowser } = await import("../index.js");
+    const api = await openShrutiBrowser({ url: "http://hub", cutting: "engine", workerUrl: "worker.js", ...options });
+    await api.close();
+    return sent.find((m) => m.t === "init").config;
+  } finally {
+    delete globalThis.Worker;
+    if (saved) Object.defineProperty(globalThis, "navigator", saved);
+  }
+}
+
+// covers: REQ-ISON-008
+test("the page's segmentMarks false reaches the worker, and a cut after a capture mark then carries no segment", async () => {
+  const config = await initConfig({ segmentMarks: false, shedPreviewsAtBuffers: 6 });
+  assert.equal(config.segmentMarks, false, "the worker is told");
+  assert.equal(config.shedPreviewsAtBuffers, 6);
+  const settings = workerSettings(config);
+  assert.equal(settings.segmentMarks, false);
+  assert.equal(settings.shedPreviewsAtBuffers, 6);
+  assert.equal(workerSettings(await initConfig({})).segmentMarks, true, "on by default");
+  const { call, port, record } = await setup({ settings: { segmentMarks: settings.segmentMarks } });
+  const before = speakFor(port, 3_000);
+  port.onEvent({ type: "micLost", atSample: before, segment: 1, why: "muted" });
+  speakFor(port, 2_000, 1);
+  await call({ t: "stopSpeaking", dictationId: "v1" });
+  await until(() => partsOf(record().commands).length === 2);
+  const parts = partsOf(record().commands);
+  assert.equal(parts[1].partStart, before, "still cut at the mark");
+  assert.ok(parts.every((c) => c.segment === undefined), "no segment");
+});
+
+// covers: REQ-SANCHAY-017
+test("discardRanges false (hubs before 1.1.0-rc.8) sends a bare discard, live and again after a reconnect; on by default", async () => {
+  const config = await initConfig({ discardRanges: false });
+  assert.equal(config.discardRanges, false, "the worker is told");
+  assert.equal(workerSettings(await initConfig({})).discardRanges, true, "on by default");
+  const { call, port, record, hub } = await setup({ settings: { discardRanges: workerSettings(config).discardRanges } });
+  const before = speakFor(port, 3_000);
+  port.onEvent({ type: "micLost", atSample: before, segment: 1, why: "interrupted" });
+  speakFor(port, 100, 1);
+  await call({ t: "stopSpeaking", dictationId: "v1" });
+  const discards = () => record().commands.filter((c) => c.kind === "discard");
+  await until(() => discards().length === 1);
+  assert.deepEqual(discards()[0], { kind: "discard", part: 1 }, "the part only");
+  const sentBefore = record().commands.length;
+  hub.sessions.at(-1).drop();
+  hub.sessions.at(-1).back();
+  await until(() => record().commands.slice(sentBefore).some((c) => c.kind === "discard"));
+  const again = record().commands.slice(sentBefore).filter((c) => c.kind === "discard");
+  assert.ok(again.length > 0 && again.every((c) => c.part === 1 && Object.keys(c).length === 2), JSON.stringify(again));
 });

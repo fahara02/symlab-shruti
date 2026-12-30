@@ -8,6 +8,7 @@ import { Coordinator } from "./coordinator.js";
 import { IdbMarker, IdbStore } from "./idb-store.js";
 import { Journal } from "./journal.js";
 import { Quota } from "./quota.js";
+import { workerSettings } from "./settings.js";
 
 let coordinator = null;
 let journalOwner = null;
@@ -86,15 +87,10 @@ function openJournal(journal) {
 
 function start(config) {
   coordinator = new Coordinator({
+    ...workerSettings(config),
     connect,
-    url: config.url,
-    transport: config.transport ?? "ws",
-    cutting: config.cutting,
-    detector: config.detector ?? {},
     journal: journalFor(config),
     quota: quotaFor(config),
-    quotaEveryMs: config.quota?.everyMs,
-    reportLost: config.journal?.reportLost !== false,
     micLock,
     speakerLock,
     watchSpeaker,
@@ -103,13 +99,8 @@ function start(config) {
     tabGone,
     consume: (port, onEvent) => consumeCapture(port, onEvent),
     now: () => performance.now(),
-    speakerSilentMs: config.speakerSilentMs,
-    handOver: config.handOver !== false,
-    // Older hubs refuse a cut or discard that says `segment`: false sends none (the bridge).
-    segmentMarks: config.segmentMarks !== false,
     every: (ms, work) => setInterval(() => work().catch(() => {}), ms),
     cancelEvery: (timer) => clearInterval(timer),
-    nadi: config.nadi ?? {},
   });
   journalOwner = config.journal ? config.journal.owner : null;
   const journal = coordinator.env.journal;

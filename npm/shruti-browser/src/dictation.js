@@ -592,6 +592,11 @@ export class Dictation {
 
   /** Sends a discard, live or again from the journal. */
   sendDiscard(part, partStart, length, why, segment) {
+    // A hub before 1.1.0-rc.8 knows only the part (option `discardRanges: false`): nothing else is said.
+    if (this.env.discardRanges === false) {
+      this.enqueue((s) => s.send({ kind: "discard", part }));
+      return;
+    }
     const field = this.env.segmentMarks !== false ? segmentField(segment) : null;
     this.enqueue((s) => s.send(discardCommand(part, partStart, length, why, field)));
   }

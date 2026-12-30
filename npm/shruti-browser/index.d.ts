@@ -148,6 +148,11 @@ export interface BrowserOptions {
    * gap's samples are reported missing, either way.
    */
   segmentMarks?: boolean;
+  /**
+   * Every discard says its part's `partStart`, `length` and `why` (default true). Hubs before
+   * 1.1.0-rc.8 refuse them: set false while they are in use, and a discard says its part only.
+   */
+  discardRanges?: boolean;
   /** No sound shed while Ison's buffers climb: past this many out, live previews stop first. */
   shedPreviewsAtBuffers?: number;
 }
