@@ -45,7 +45,7 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | Speaker tab killed while recording | the next open shows the kept recording and sends it |
 | Browser and OS restart | as above |
 | A second tab on the same target | viewer; "listening in another tab"; explicit takeover only |
-| A second device for the same person | as above, across devices |
+| A second device for the same person | as above, across devices; the takeover loses nothing (MD: the first device hands over its open part and look-back before the second is welcomed; MD-offline below) |
 | Laptop sleep / phone lock | a typed state; resume or a clear stop; never silent |
 | Microphone unplugged / switched | a discontinuity is marked; capture continues on the new device |
 | Hub restart / deploy | resume ≤ 5 s from the journals (S4h: killed; S16: drained, P13 ≤ 5 s) |
@@ -56,6 +56,13 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | Storage nearly full | a warning at the low mark; refuse a new recording at the high mark; never evict unconfirmed rows |
 | Device clock jump | ordering by sample counters; no reordering |
 | Site data cleared mid-recording | `keyLost` / `evicted` reported once; the hub records the parts as lost |
+
+### Matrix tests with their own pass criteria
+
+| # | Name | Setup | Fault | Pass criteria (in addition to the common ones) |
+|---|---|---|---|---|
+| MD | A second device for the same person | device 1 speaks; device 2 attaches as speaker | a plain `speak()` on device 2; then an explicit takeover | device 2 shows `speakerElsewhere` and a plain speak is refused; after the takeover device 1 shows `replaced`; zero loss: device 1's open part and look-back reach the hub before device 2 is welcomed (the hub-led handover) |
+| MD-offline | The second device takes over while the first is gone | as MD | at the takeover device 1 drops off the network without a word and its speaking tab dies (its worker lives on); device 1 comes back 30 s later | device 2 is welcomed within the hub's handover wait (1.5 s, ≤ 3.5 s with the ticker); what device 1 kept is heard under its own part numbers and samples, inside what the hub held; zero loss, nothing `missing`; parts in order, none overlapping, the only gap the unused rest of the held sound |
 
 ## Seeds and determinism
 

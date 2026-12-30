@@ -6,15 +6,12 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
-### Known
-
-- When a speaker on another device takes over with `takeover = "explicit"`, the sound the
-  replaced device had not yet sent (its look-back buffer and anything in flight, a few hundred
-  milliseconds) does not reach the hub: the hub ends that part at what it received. A hub-led
-  handover that lets the replaced speaker finish its open part first is planned.
-
 ### Upgrading
 
+- A browser package of this release says `handsOver` in every speaker hello, which a hub older than this release
+  refuses as an unknown key: ship the hub first, or set `handOver: false` in the browser package while older hubs are
+  in use. Older clients keep working with this hub: a speaker that does not say `handsOver` is replaced at once, as
+  before.
 - Ship the hub before the browser package. A hub older than this release ends the session on
   the new `lostOnDevice` command (and refuses a cut carrying `rehomedFrom`). While older hubs are
   still in use, set `journal.reportLost: false` in the browser package: that is the bridge
@@ -61,6 +58,19 @@ All notable changes to Symlab Shruti are documented here. The format follows
   (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
 
 ### Added
+
+- Lossless speaker takeover between devices (`docs/protocol.md`, Handing over). A speaker that says `handsOver` in its
+  hello and is taken over is sent `handingOver { waitMs }`; it stops, sends the rest of its sound (its look-back and
+  anything in flight, its open part cut where it ends) and leaves, and only then is the new speaker welcomed, numbering
+  after everything the old one sent. When the old speaker has not left after 1.5 s (offline, frozen, gone), the hub
+  holds its open part, up to three parts after it and the sound it may still have for the resume time (the core's new
+  `Command::Reserve`), welcomes the new speaker after them and closes the old session as replaced. The replaced speaker
+  that comes back with its lease sends what it kept under its own part numbers and samples; the held parts it did not
+  send are discarded. Held parts that never come are `missing` when the hold ends, in readiness too. shruti-browser
+  hands over on `handingOver` and comes back with what it kept (option `handOver`, default true); shruti-client sends
+  `handsOver` again on reconnects; `Observe::handed_over` tells a host's watcher whether the wait ran out. Maya: the
+  fake hub leads handovers as the real hub, and scenario MD-offline covers a first device gone at the takeover and
+  back 30 s later. REQ-SERVER-033 to 036, REQ-SERVE-061, REQ-SANCHAY-015, REQ-MAYA-010.
 
 - Graceful drain and fast resume (`shruti-server`, `shruti-serve`, the clients). On SIGTERM or SIGINT, or
   `POST /v1/admin/drain` with an optional `{ graceMs }`, the server drains: `/readyz` answers 503 at once (`/healthz`

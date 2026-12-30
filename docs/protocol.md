@@ -45,7 +45,8 @@ kept like a key. The hub also asks the host's authorisation hook for every hello
 
 - A command outside the role is answered `notAllowed` and changes nothing; the session goes on.
 - A second speaker is refused (`speakerPresent`), unless the host lets a new speaker take over; then the first one's
-  session is closed as `replaced`.
+  session is closed as `replaced`, or, when it said it hands over, it hands over first (see
+  [Handing over](#handing-over)).
 - The host's hook decides who may have which role. With no hook nobody gets in. When the hook withdraws a right, the
   session is closed as `revoked` at its next message (or at once, when the host calls revoke).
 - A command sent twice (a resend after a reconnect, two devices) counts once: the second answer is `alreadyHad`.
@@ -73,6 +74,12 @@ Two things differ from the JavaScript package, because the hub sends its own wis
 ```
 
 `receivedSeq` is the last event the client has; 0 for none.
+
+A speaker's hello may also say `takeOver: true` (take the speaker from a speaker who is there, when the hub's `takeover`
+allows it), `lease` (the lease its welcome gave it: it resumes that speaker) and `handsOver: true` (when another speaker
+takes over, this one hands over first; see [Handing over](#handing-over)). The client sends `handsOver` again with every
+hello of that speaker. A hub older than this release refuses `handsOver` as an unknown key. WebSocket and HTTP; not
+gRPC yet.
 
 A service that opens sessions for people adds `onBehalfOf: "<person>"` to either hello (gRPC: `Hello.on_behalf_of`).
 Only a caller allowed to delegate may send it; the hub checks that right again for every message, and a revoke by
@@ -123,12 +130,45 @@ example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync
 | `failure` | `failure`, as in a step's failures | every session |
 | `readiness` | `readiness`: `{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }`, as `dictation.readiness()` in `docs/javascript.md` | every session: when it begins (after its events or snapshot) and whenever it changes. It is the core's own answer to "may this be signed?": show it, never work it out in the client |
 | `closed` | `reason`: `left`, `tooSlow`, `replaced`, `revoked`, `expired`, `journalFailed` or `draining` | the session, last |
+| `handingOver` | `waitMs` | a speaker that said `handsOver`, when another takes over; and a replaced speaker that came back with its lease to send what the hub held for it, right after its catch-up. See [Handing over](#handing-over) |
 | `goAway` | `retryAfterMs` | every session, last, when the hub drains before a restart or a deploy (in place of `closed`). Attach again to the same address after `retryAfterMs`, after the last event you have; it is not a failure, and kept sound stays kept. WebSocket closes with 1012 after it; gRPC `ServerEnvelope.go_away` |
 | `synced` | `ask` | the session that sent the sync |
 | `problem` | `path`, `problem` | a client whose message did not fit the protocol; the session ends (WebSocket closes with 1007, gRPC ends with `INVALID_ARGUMENT`, HTTP answers 400) |
 
 Within one session messages come in order: the answer to a command before the events it caused, and events in the
 order of their numbers.
+
+## Handing over
+
+A speaker that says `handsOver: true` in its hello hands the speaker over without losing sound when a hello that asks
+to take over (`takeOver`) comes from another device:
+
+1. The hub sends it `{ kind: "handingOver", waitMs: 1500 }` and keeps the new speaker's welcome back. Meanwhile any
+   other speaker is refused as `speakerPresent`.
+2. The old speaker stops taking sound, sends what it has not sent (its look-back and anything kept: the open part is
+   cut where its sound ends), waits for the answers, attaches again as an editor if it likes, and leaves its speaker
+   session. Leaving is its answer.
+3. Then the new speaker gets its welcome: its `nextPart` and `nextPartStart` come after everything the old one sent,
+   so the two never share a part number or a sample.
+
+When the old speaker has not left after `waitMs` (it is offline, frozen or gone), the hub falls back: it **holds** the
+old speaker's open part (the part it sent sound of and no cut), up to three parts after it and the sound it may still
+have (the time since its last sound came, at most 10 s, and a second more), for the hub's resume time; the new
+speaker's welcome comes after the held range; the old session is closed as `replaced`. While a part is held it is
+neither cut at what arrived nor reported missing, and later parts wait for it, as parts wait for every part before
+them (`readiness.awaited` shows it). Then:
+
+- The replaced speaker comes back with its lease (a reconnect of the same client): it is attached as the speaker of
+  what is held, its catch-up ends with `handingOver`, and it may send only the sound, cuts and discards of held parts,
+  within the held sound, under their own numbers; anything else is answered `notAllowed`. When it leaves, the held
+  parts it sent nothing for are discarded, and an open part it did not finish is cut at what arrived.
+- It never comes back: when the hold ends, the open part is cut at what arrived (`cutByEngine`) and the held parts that
+  never came are `missing` (in `readiness.missing` too), with the samples where they would have been.
+
+The hold is work in hand, not journalled: after a crash of the hub its parts are treated as any part that did not
+come. A speaker that did not say `handsOver` (an older client) is replaced at once, as before. The hub's own command
+for the hold is `Command::Reserve` in shruti-core (written as `{ kind: "reserve", first, last, end, waitMs }` in logs;
+a client never sends it).
 
 ## Resume, snapshot and expiry
 
