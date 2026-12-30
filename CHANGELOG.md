@@ -129,6 +129,16 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Fixed
 
+- `shruti-browser`, tabs and workers: a speaker page hidden into the back/forward cache (or closed) is told to stop its
+  capture before the worker forgets the tab, so it lets its microphone go. Where there is no SharedWorker,
+  `close()` ends the dedicated worker without an error (after its sends, bounded); a plain `speak()` while the hub has
+  the speaker elsewhere is refused as `speakerElsewhere`; a tab or device the hub replaced shows `replaced` (not
+  `speakerGone`) and joins again as an editor; the next speaker waits for the replaced capture's last rows, sends what
+  the device journal keeps first and numbers its parts after them and after the hub's; when a speaker tab's worker
+  goes, a speaker tab still there sends the rows it left. The journal seals only under recording keys its own worker
+  made, and keeps another worker's new key while its first row is sealed.
+- A speaker's welcome carries `nextPart` and `nextPartStart` (`shruti-server` `ServerMessage::Welcome::next`, core
+  `Dictation::next_free`): a speaker that takes over goes on after every part the hub has seen.
 - `shruti-browser`: a refused `speak()` (`speakerElsewhere`, `micElsewhere`, `quotaFull`, `ended` …) still reads the
   capture port it was handed and answers its end as drained at once, so the page's `stop()` of that capture no longer
   waits for Ison's drain timeout.
