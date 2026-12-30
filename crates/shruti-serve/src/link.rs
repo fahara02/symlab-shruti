@@ -13,6 +13,12 @@ use shruti_server::{
 };
 use tokio::sync::Notify;
 
+/// The longest a new session waits for its welcome: a speaker taking over waits while the one
+/// it replaces hands over (`HANDOVER_WAIT_MS`), and the hub's ticker may see that wait end up to
+/// a second late.
+const WELCOME_WAIT: std::time::Duration =
+    std::time::Duration::from_millis(shruti_server::HANDOVER_WAIT_MS + 2_000);
+
 /// Why no link was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -66,6 +72,14 @@ impl Link {
         let ready = Arc::new(Notify::new());
         let waker = Arc::clone(&ready);
         session.on_ready(Arc::new(move || waker.notify_one()));
+        // A speaker taking over from one that hands over waits for its welcome (at most the
+        // hub's wait and a margin), so every transport begins with it, HTTP's response too.
+        let welcomed = async {
+            while session.pending() == 0 && session.closed().is_none() {
+                ready.notified().await;
+            }
+        };
+        let _waited = tokio::time::timeout(WELCOME_WAIT, welcomed).await;
         // The welcome and the catch-up were queued before the callback was set.
         ready.notify_one();
         Ok(Link {

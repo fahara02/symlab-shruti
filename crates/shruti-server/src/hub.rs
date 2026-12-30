@@ -226,7 +226,9 @@ impl Hub {
         options: &JoinOptions,
     ) -> Result<Session, Refusal> {
         match hello {
-            Hello::Open { profile, role } => self.open(caller, profile, *role),
+            Hello::Open { profile, role } => {
+                self.open_joining(caller, profile, (*role, options.hands_over))
+            }
             Hello::Attach {
                 dictation,
                 role,
@@ -238,6 +240,7 @@ impl Hub {
                     received: *received,
                     take_over: options.take_over,
                     lease: options.lease.as_deref(),
+                    hands_over: options.hands_over,
                 };
                 self.attach(dictation, joining)
             }
@@ -251,6 +254,16 @@ impl Hub {
     /// Not allowed, an unknown profile, a limit reached, no id, a journal that failed, or a hub
     /// that drains.
     pub fn open(&self, caller: &Caller, profile: &str, role: Role) -> Result<Session, Refusal> {
+        self.open_joining(caller, profile, (role, false))
+    }
+
+    /// Opens a dictation and attaches the caller with a role, saying whether it hands over.
+    fn open_joining(
+        &self,
+        caller: &Caller,
+        profile: &str,
+        (role, hands_over): (Role, bool),
+    ) -> Result<Session, Refusal> {
         self.refuse_while_draining()?;
         let shared = &self.shared;
         if !self.may_delegate(caller)
@@ -276,6 +289,7 @@ impl Hub {
             received: Seq(0),
             take_over: false,
             lease: None,
+            hands_over,
         };
         // Started outside the registry: its first records are synced to the journal.
         let (room, attached) = self.start_room(&id, settings, (joining, &accountable))?;

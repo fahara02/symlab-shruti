@@ -48,6 +48,8 @@ pub fn envelope(message: &ServerMessage) -> wire::ServerEnvelope {
         ServerMessage::GoAway { retry_after_ms } => Message::GoAway(wire::GoAway {
             retry_after_ms: *retry_after_ms,
         }),
+        // No gRPC hello says `handsOver` yet, so no gRPC session is told to hand over.
+        ServerMessage::HandingOver { .. } => return wire::ServerEnvelope { message: None },
         // A message added to shruti-server after this crate is sent as an empty envelope.
         _ => return wire::ServerEnvelope { message: None },
     };

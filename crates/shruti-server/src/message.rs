@@ -134,6 +134,10 @@ pub struct JoinOptions {
     pub take_over: bool,
     /// The lease a welcome gave this speaker, when it resumes.
     pub lease: Option<String>,
+    /// This speaker hands over (`handsOver`): when another takes it over, the hub sends it
+    /// [`ServerMessage::HandingOver`] and welcomes the new speaker once it has sent the rest of
+    /// its sound and left, or after a bounded wait.
+    pub hands_over: bool,
 }
 
 impl JoinOptions {
@@ -143,6 +147,7 @@ impl JoinOptions {
         JoinOptions {
             take_over: true,
             lease: None,
+            hands_over: false,
         }
     }
 
@@ -152,6 +157,7 @@ impl JoinOptions {
         JoinOptions {
             take_over: false,
             lease: Some(lease),
+            hands_over: false,
         }
     }
 }
@@ -232,6 +238,15 @@ pub enum ServerMessage {
     /// `Dictation::readiness` says: sent when a session begins and whenever it changes, so that
     /// no client works it out for itself.
     Readiness(Box<Readiness>),
+    /// To a speaker that hands over (`JoinOptions::hands_over`): another speaker takes over.
+    /// Stop taking sound, send the rest of what you have (the open part cut where it ends), then
+    /// leave; the new speaker is welcomed then, or after `wait_ms`, when what has not come is held
+    /// for you (see [`crate::Takeover`]). Also the first message after the welcome of a replaced
+    /// speaker that comes back with its lease to send what it kept.
+    HandingOver {
+        /// How long the hub waits, in milliseconds.
+        wait_ms: u64,
+    },
     /// The last message of a session.
     Closed(CloseReason),
     /// The last message of a session, with the host's own reason for it (a withdrawn right, for

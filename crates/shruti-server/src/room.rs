@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use shruti_core::{Answer, InternalFault, Note, Readiness, Seq, Step, TimeMs};
+use shruti_core::{Answer, InternalFault, Note, PartNo, Readiness, Seq, Step, TimeMs};
 use shruti_hear::Driver;
 
 use crate::id::DictationId;
@@ -21,6 +21,10 @@ use crate::role::{Caller, Role};
 use crate::settings::{HubSettings, Takeover};
 
 mod committed;
+mod handover;
+mod messages;
+
+pub use handover::HANDOVER_WAIT_MS;
 /// What a room needs from the hub for one call.
 pub(crate) struct Context<'a> {
     /// The journal.
@@ -38,6 +42,10 @@ struct Member {
     role: Role,
     caller: Caller,
     outbox: SharedOutbox,
+    /// It hands over when another speaker takes over (`handsOver`).
+    hands_over: bool,
+    /// A replaced speaker back to send what the hub holds for it, and nothing else.
+    late: bool,
 }
 
 /// One dictation and its sessions.
@@ -60,6 +68,12 @@ pub(crate) struct Room {
     /// Leases given so far; the next is numbered after them. A lease tells this speaker from a
     /// stale connection of the same caller, so a number is enough: it is not a secret.
     leases: u64,
+    /// A speaker waiting for its welcome while the one it replaces hands over.
+    pending: Option<handover::Pending>,
+    /// What is held for a speaker replaced before it sent everything.
+    held: Option<handover::Held>,
+    /// The speaker's part with sound and no cut yet, and when its last sound came.
+    open: (Option<PartNo>, TimeMs),
 }
 
 /// A client that asks to attach.
@@ -75,6 +89,8 @@ pub(crate) struct Joining<'a> {
     pub(crate) take_over: bool,
     /// The lease of the speaker it resumes.
     pub(crate) lease: Option<&'a str>,
+    /// It hands over when another speaker takes over (`handsOver`).
+    pub(crate) hands_over: bool,
 }
 
 /// A new session: its number in the room and its queue.
@@ -112,6 +128,9 @@ impl Room {
             leases: 0,
             acked: Seq(0),
             done_at: None,
+            pending: None,
+            held: None,
+            open: (None, context.now),
         };
         room.resend = first
             .iter()
@@ -133,22 +152,36 @@ impl Room {
         joining: Joining<'_>,
         context: &Context<'_>,
     ) -> Result<Attached, Refusal> {
+        if self.ended.is_some() {
+            return Err(Refusal::Gone);
+        }
+        if let Some(attached) = self.attach_late(&joining, context) {
+            return Ok(attached);
+        }
+        if let Some(old) = self.make_room_for(&joining, context.settings)? {
+            if self.hands_over(old, &joining) {
+                return Ok(self.begin_handover(old, &joining, context));
+            }
+            self.close_member(old, CloseReason::Replaced);
+        }
+        Ok(self.join(&joining, context))
+    }
+
+    /// A new member after its welcome and catch-up: a speaker gets a lease.
+    fn join(&mut self, joining: &Joining<'_>, context: &Context<'_>) -> Attached {
         let Joining {
             caller,
             role,
             received,
             ..
-        } = joining;
-        if self.ended.is_some() {
-            return Err(Refusal::Gone);
-        }
-        self.make_room_for(&joining, context.settings)?;
+        } = *joining;
         let capacity = usize::try_from(context.settings.queue_messages_max).unwrap_or(usize::MAX);
         let outbox = Outbox::shared(capacity);
         {
             let mut queue = outbox::lock(&outbox);
-            let lease = (role == Role::Speaker).then(|| self.lease_for(&joining));
-            for message in self.catch_up((role, lease), received, context.settings) {
+            let lease = (role == Role::Speaker).then(|| self.lease_for(joining));
+            let most = context.settings.resume_events_max;
+            for message in self.catch_up((role, lease), received, most) {
                 let _queued = queue.push(message);
             }
         }
@@ -159,11 +192,13 @@ impl Room {
             role,
             caller,
             outbox: outbox.clone(),
+            hands_over: joining.hands_over,
+            late: false,
         };
         let _none = self.members.insert(member, entry);
         self.observe.attached(role);
         self.alone_since = None;
-        Ok(Attached { member, outbox })
+        Attached { member, outbox }
     }
 
     /// Takes one message of a session into the dictation.
@@ -181,6 +216,10 @@ impl Room {
             self.send_to(member, ServerMessage::NotAllowed { ask: message.ask });
             return Err(SendError::NotAllowed { role });
         }
+        if !self.screen(member, &message.command, context.now) {
+            self.send_to(member, ServerMessage::NotAllowed { ask: message.ask });
+            return Err(SendError::NotAllowed { role });
+        }
         if matches!(message.command, ClientCommand::Sound(_)) {
             self.resend = None;
         }
@@ -192,6 +231,7 @@ impl Room {
             |step| step.answer,
         );
         self.publish(steps, Some((member, message.ask, answer)), context);
+        self.settle(context);
         match self.ended {
             Some(reason) => Err(SendError::Closed(reason)),
             None => Ok(answer),
@@ -200,6 +240,7 @@ impl Room {
 
     /// Sends a tick when a deadline has come.
     pub(crate) fn tick(&mut self, context: &Context<'_>) {
+        self.settle(context);
         if self.ended.is_none() {
             let steps = self.driver.tick();
             if !steps.is_empty() {
@@ -210,19 +251,32 @@ impl Room {
 
     /// When to tick next.
     pub(crate) fn next_deadline(&self) -> Option<TimeMs> {
+        let waits = [
+            self.pending.as_ref().map(|pending| pending.until),
+            self.held.as_ref().map(|held| held.until),
+        ];
         self.ended
             .is_none()
-            .then(|| self.driver.next_deadline())
-            .flatten()
+            .then(|| waits.into_iter().chain([self.driver.next_deadline()]))
+            .and_then(|due| due.flatten().min())
     }
 
-    /// Detaches a session that left.
-    pub(crate) fn detach(&mut self, member: u64, now: TimeMs) {
+    /// Detaches a session that left: a speaker that handed over, a speaker waiting for its
+    /// welcome, or one that came back to send what was held for it.
+    pub(crate) fn detach(&mut self, member: u64, context: &Context<'_>) {
         if let Some(gone) = self.members.remove(&member) {
             outbox::lock(&gone.outbox).close(CloseReason::Left);
             self.observe.detached(gone.role);
         }
-        self.note_if_alone(now);
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.member == member)
+        {
+            self.pending = None;
+        }
+        self.settle(context);
+        self.note_if_alone(context.now);
     }
 
     /// Ends every session of this caller, with the host's reason when it gave one.
@@ -236,6 +290,7 @@ impl Room {
         for number in gone {
             self.close_member_for(number, CloseReason::Revoked, detail.map(str::to_owned));
         }
+        self.drop_pending(|caller| caller.named(principal), CloseReason::Revoked);
         self.note_if_alone(now);
     }
 
@@ -267,6 +322,9 @@ impl Room {
     /// Ends every session with `goAway` as its last message: the hub drains. The dictation goes
     /// on (a hearing under way ends and is journalled) and waits for its clients.
     pub(crate) fn go_away(&mut self, retry_after_ms: u64, now: TimeMs) {
+        if let Some(pending) = self.pending.take() {
+            outbox::lock(&pending.outbox).go_away(retry_after_ms);
+        }
         let members = std::mem::take(&mut self.members);
         for gone in members.into_values() {
             self.observe.detached(gone.role);
@@ -288,6 +346,7 @@ impl Room {
         for member in members {
             self.close_member(member, reason);
         }
+        self.drop_pending(|_anyone| true, reason);
         self.ended = Some(reason);
     }
 
@@ -310,6 +369,11 @@ impl Room {
         {
             return resumed.to_owned();
         }
+        self.fresh_lease()
+    }
+
+    /// A new speaker's lease; the one before resumes nothing.
+    fn fresh_lease(&mut self) -> String {
         self.leases = self.leases.saturating_add(1);
         let lease = format!("{}.{}", self.id.as_str(), self.leases);
         self.lease = Some(lease.clone());
@@ -319,16 +383,20 @@ impl Room {
     /// Refuses a session over the limit, and a second speaker unless it may take over: the
     /// same speaker resuming with its lease; a hello that asks to take over, when the hub's
     /// `Takeover` allows it; the same caller resuming without a lease, under
-    /// `Takeover::SameCaller` (1.0's rule); or any speaker, under 1.0's `speaker_takeover`.
+    /// `Takeover::SameCaller` (1.0's rule); or any speaker, under 1.0's `speaker_takeover`. No
+    /// speaker while a handover is under way. The speaker to be replaced, if any.
     fn make_room_for(
         &mut self,
         joining: &Joining<'_>,
         settings: &HubSettings,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<u64>, Refusal> {
+        if joining.role == Role::Speaker && self.pending.is_some() {
+            return Err(Refusal::SpeakerPresent);
+        }
         let speaker = self
             .members
             .iter()
-            .find(|(_number, member)| member.role == Role::Speaker)
+            .find(|(_number, member)| member.role == Role::Speaker && !member.late)
             .map(|(number, member)| (*number, member.caller == *joining.caller));
         let resuming = joining.received > Seq(0);
         let leased = joining
@@ -351,51 +419,14 @@ impl Room {
         let staying = self
             .members
             .len()
+            .saturating_add(usize::from(self.pending.is_some()))
             .saturating_sub(usize::from(replaced.is_some()));
         if u64::try_from(staying).unwrap_or(u64::MAX) >= settings.sessions_max {
             return Err(Refusal::OverLimit {
                 limit: "sessions_max",
             });
         }
-        if let Some(speaker) = replaced {
-            self.close_member(speaker, CloseReason::Replaced);
-        }
-        Ok(())
-    }
-
-    /// The first messages of a new session.
-    fn catch_up(
-        &self,
-        (role, lease): (Role, Option<String>),
-        received: Seq,
-        settings: &HubSettings,
-    ) -> Vec<ServerMessage> {
-        let dictation = self.driver.dictation();
-        let latest = dictation.events().last().map_or(Seq(0), |event| event.seq);
-        let next = (role == Role::Speaker).then(|| dictation.next_free());
-        let mut messages = vec![ServerMessage::Welcome {
-            dictation: self.id.clone(),
-            role,
-            latest,
-            lease,
-            next,
-        }];
-        let after = dictation.events_after(received);
-        let count = u64::try_from(after.len()).unwrap_or(u64::MAX);
-        if received > latest || count > settings.resume_events_max {
-            messages.push(ServerMessage::Snapshot {
-                board: Box::new(dictation.board().clone()),
-                focus: dictation.durable().focus.clone(),
-                latest,
-            });
-        } else {
-            messages.extend(after.iter().cloned().map(ServerMessage::Event));
-        }
-        messages.push(ServerMessage::Readiness(Box::new(self.readiness.clone())));
-        if let (Role::Speaker, Some(note)) = (role, self.resend) {
-            messages.push(ServerMessage::Note(note));
-        }
-        messages
+        Ok(replaced)
     }
 
     /// The role of a session that is still attached.
@@ -428,7 +459,7 @@ impl Room {
         if let Some((member, ask, answer)) = answer {
             self.send_to(member, ServerMessage::Answer { ask, answer });
         }
-        let mut messages = broadcast(steps);
+        let mut messages = messages::broadcast(steps);
         let readiness = self.driver.dictation().readiness();
         if readiness != self.readiness {
             self.readiness = readiness.clone();
@@ -505,19 +536,6 @@ impl Room {
             self.alone_since = Some(now);
         }
     }
-}
-
-/// What every session gets from the steps, in order: per step its events, live words, notes
-/// and failures. Wishes are the hub's own work and are not sent.
-fn broadcast(steps: Vec<Step>) -> Vec<ServerMessage> {
-    let mut messages = Vec::new();
-    for step in steps {
-        messages.extend(step.events.into_iter().map(ServerMessage::Event));
-        messages.extend(step.live.into_iter().map(ServerMessage::Live));
-        messages.extend(step.notes.into_iter().map(ServerMessage::Note));
-        messages.extend(step.failures.into_iter().map(ServerMessage::Failure));
-    }
-    messages
 }
 
 /// Locks a room. A panic inside a step would leave the dictation as the core left it, and the

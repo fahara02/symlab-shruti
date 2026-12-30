@@ -141,8 +141,8 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let now = self.shared.clock.now();
-        room::lock(&self.room).detach(self.member, now);
+        let context = self.shared.context(self.shared.clock.now());
+        room::lock(&self.room).detach(self.member, &context);
     }
 }
 

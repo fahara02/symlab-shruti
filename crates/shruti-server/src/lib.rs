@@ -71,5 +71,6 @@ pub use observe::{Observe, Observed, Unobserved};
 pub use outbox::Notify;
 pub use recovery::{Recovery, RecoveryFault};
 pub use role::{Ask, Authorise, Caller, DenyAll, Role};
+pub use room::HANDOVER_WAIT_MS;
 pub use session::Session;
 pub use settings::{CuttingHints, Description, HubSettings, Profile, ProfileDescription, Takeover};

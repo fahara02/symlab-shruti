@@ -37,7 +37,8 @@ pub struct Greeting {
     pub hello: Hello,
     /// The person a service acts for (`onBehalfOf`); the hook must allow it to delegate.
     pub on_behalf_of: Option<String>,
-    /// Whether it asks to take over the speaker (`takeOver`), and the lease it resumes (`lease`).
+    /// Whether it asks to take over the speaker (`takeOver`), the lease it resumes (`lease`), and
+    /// whether it hands over when taken over (`handsOver`).
     pub join: shruti_server::JoinOptions,
 }
 
@@ -120,6 +121,7 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
         "onBehalfOf",
         "takeOver",
         "lease",
+        "handsOver",
     ];
     let object = Object::open(value, "message", &known)?;
     let on_behalf_of = object.optional_string("onBehalfOf")?;
@@ -131,6 +133,7 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
     let hello = hello_of(value)?;
     let mut join = shruti_server::JoinOptions::default();
     join.take_over = object.bool_or("takeOver", false)?;
+    join.hands_over = object.bool_or("handsOver", false)?;
     join.lease = object.optional_string("lease")?;
     if join
         .lease
@@ -153,7 +156,15 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
 /// `{ kind: "attach", dictationId, role, receivedSeq }`, each with an optional `onBehalfOf`.
 fn hello_of(value: &Value) -> Result<Hello, JsonProblem> {
     if Object::kind_of(value, "message")? == "open" {
-        let known = ["kind", "profile", "role", "onBehalfOf", "takeOver", "lease"];
+        let known = [
+            "kind",
+            "profile",
+            "role",
+            "onBehalfOf",
+            "takeOver",
+            "lease",
+            "handsOver",
+        ];
         let object = Object::open(value, "message", &known)?;
         return Ok(Hello::Open {
             profile: object.string("profile")?,
@@ -168,6 +179,7 @@ fn hello_of(value: &Value) -> Result<Hello, JsonProblem> {
         "onBehalfOf",
         "takeOver",
         "lease",
+        "handsOver",
     ];
     let object = Object::open(value, "message", &known)?;
     let id = object.string("dictationId")?;
@@ -201,12 +213,6 @@ fn read_client_command(value: &Value, path: &str) -> Result<ClientCommand, JsonP
     if Object::kind_of(value, path)? == "sound" {
         return read_sound(value, path).map(ClientCommand::Sound);
     }
-    let not_for_clients = || {
-        JsonProblem::new(
-            path,
-            "the hub sends ticks and results itself; late text is not taken from clients yet",
-        )
-    };
     Ok(match read_command(value, path)? {
         Command::Cut {
             part,
@@ -228,15 +234,23 @@ fn read_client_command(value: &Value, path: &str) -> Result<ClientCommand, JsonP
         Command::Answer { question, reply } => ClientCommand::Answer { question, reply },
         Command::Edited { items } => ClientCommand::Edited { items },
         Command::Stop { next_part } => ClientCommand::Stop { next_part },
-        Command::Sound(_) | Command::Tick | Command::Result { .. } | Command::LateText { .. } => {
-            return Err(not_for_clients());
-        }
+        Command::Sound(_)
+        | Command::Tick
+        | Command::Result { .. }
+        | Command::LateText { .. }
+        | Command::Reserve { .. } => return Err(not_for_clients(path)),
         Command::PlaceAgain | Command::AddField { .. } => {
             let problem =
                 "placeAgain and addField are taken by the core and shruti-wasm, not by the hub yet";
             return Err(JsonProblem::new(&format!("{path}.kind"), problem));
         }
     })
+}
+
+/// A command only the hub gives itself.
+fn not_for_clients(path: &str) -> JsonProblem {
+    let problem = "the hub sends ticks and results itself; late text is not taken from clients yet";
+    JsonProblem::new(path, problem)
 }
 
 /// Reads `{ kind: "sound", part, partStart, offset, pcm16le }`.
@@ -368,9 +382,15 @@ pub fn server_json(message: &ServerMessage) -> Value {
         ServerMessage::GoAway { retry_after_ms } => {
             json!({ "kind": "goAway", "retryAfterMs": retry_after_ms })
         }
+        ServerMessage::HandingOver { wait_ms } => handing_over_json(*wait_ms),
         // A message added to shruti-server after this crate; clients ignore unknown kinds.
         _ => json!({ "kind": "unknown" }),
     }
+}
+
+/// `{ kind: "handingOver", waitMs }`.
+fn handing_over_json(wait_ms: u64) -> Value {
+    json!({ "kind": "handingOver", "waitMs": wait_ms })
 }
 
 /// The name of a close reason.
@@ -510,6 +530,33 @@ mod tests {
         ));
         let path = r#"{ "kind": "attach", "dictationId": "../x", "role": "viewer" }"#;
         assert!(read_client_frame(path).is_err());
+    }
+
+    // covers: REQ-SERVE-061
+    #[test]
+    fn a_speaker_says_it_hands_over_and_is_told_to() {
+        let hello = r#"{ "kind": "attach", "dictationId": "d-1", "role": "speaker",
+            "takeOver": true, "handsOver": true }"#;
+        let ClientFrame::Hello(greeting) = read_client_frame(hello).unwrap() else {
+            panic!("a hello");
+        };
+        assert!(greeting.join.hands_over && greeting.join.take_over);
+        let open = r#"{ "kind": "open", "profile": "notes", "role": "speaker",
+            "handsOver": true }"#;
+        let ClientFrame::Hello(greeting) = read_client_frame(open).unwrap() else {
+            panic!("a hello");
+        };
+        assert!(greeting.join.hands_over);
+        let plain = r#"{ "kind": "open", "profile": "notes", "role": "speaker" }"#;
+        let ClientFrame::Hello(greeting) = read_client_frame(plain).unwrap() else {
+            panic!("a hello");
+        };
+        assert!(!greeting.join.hands_over, "off unless said");
+        let bad = r#"{ "kind": "open", "profile": "notes", "role": "speaker",
+            "handsOver": 1 }"#;
+        assert!(read_client_frame(bad).is_err());
+        let told = server_json(&ServerMessage::HandingOver { wait_ms: 1_500 });
+        assert_eq!(told, json!({ "kind": "handingOver", "waitMs": 1_500 }));
     }
 
     // covers: REQ-SERVE-001

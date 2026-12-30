@@ -1,5 +1,5 @@
 //! What a host may watch, for monitoring: every call's steps after they were journalled, the
-//! sessions attached and detached by role, and the sessions closed as too slow. The hub calls the
+//! sessions attached and detached by role, the sessions closed as too slow, and handovers. The hub calls the
 //! host's [`Observe`] under the dictation's lock, so it must be quick; it gets the steps
 //! themselves, text included, and must keep no text or sound of its own (count, never copy).
 
@@ -58,6 +58,13 @@ pub trait Observe: Send + Sync {
 
     /// A session was closed because its queue was full.
     fn too_slow(&self, role: Role);
+
+    /// A speaker that hands over was taken over: it left after sending the rest of its sound,
+    /// or (`timed_out`) the wait ended first and what it may still have is held for it. Nothing
+    /// by default.
+    fn handed_over(&self, timed_out: bool) {
+        let _unwatched = timed_out;
+    }
 }
 
 /// Watches nothing: the watcher a hub has until the host gives it one.
