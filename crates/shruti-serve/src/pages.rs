@@ -1,6 +1,7 @@
 //! What the binary serves besides the transports: the console page at `/` (when the config turns
-//! it on), `GET /healthz` (the process answers) and `GET /readyz` (its recognisers are loaded and
-//! its journal writes). Neither health answer needs a caller or tells more than yes or no.
+//! it on), `GET /healthz` (the process answers) and `GET /readyz` (its recognisers are loaded,
+//! its journal writes, and it does not drain). Neither health answer needs a caller or tells
+//! more than yes or no.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
@@ -79,12 +80,13 @@ pub async fn alive() -> Response {
     (StatusCode::OK, "ok\n").into_response()
 }
 
-/// `GET /readyz`: 200 when the recognisers are loaded and no journal write has failed; 503
-/// otherwise. No detail either way.
+/// `GET /readyz`: 200 when the recognisers are loaded, no journal write has failed and the server
+/// does not drain; 503 otherwise. No detail either way.
 pub async fn ready(State(served): State<Arc<Served>>) -> Response {
     let loaded = served.options.ready.load(Ordering::Relaxed);
     let journal_writes = served.metrics.counts().journal_failures == 0;
-    if loaded && journal_writes {
+    let draining = served.metrics.phases().draining || served.hub.draining();
+    if loaded && journal_writes && !draining {
         (StatusCode::OK, "ready\n").into_response()
     } else {
         (StatusCode::SERVICE_UNAVAILABLE, "not ready\n").into_response()

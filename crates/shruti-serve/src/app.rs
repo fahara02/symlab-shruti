@@ -1,22 +1,26 @@
 //! The server the binary runs from a checked config: the hub with its journal, random ids, wall
-//! clock, access list and recognisers; every listener; the ticker. It stops accepting when told
-//! to stop, gives open connections their grace period, and leaves the journal for the next start.
+//! clock, access list and recognisers; every listener; the ticker. Its start rebuilds every
+//! dictation from its journal before it listens, and says how long that and getting ready took.
+//! On a signal or the admin's call it drains ([`crate::drain`]), gives open connections their
+//! grace period, and leaves the journal for the next start.
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use shruti_native::NativeRecogniser;
 use shruti_server::{
     FileJournal, Hub, HubParts, Journal, MemoryJournal, RandomIds, Recovery, SharedClock, WallClock,
 };
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::config::{JournalPlan, ListenerPlan, Plan};
+use crate::drain::{self, Drained};
 use crate::listen::{self, ConnectionLimits, Listening, TlsError, tls_acceptor};
 use crate::log;
 use crate::metrics::Metrics;
@@ -46,6 +50,8 @@ pub struct Started {
     pub addresses: Vec<SocketAddr>,
     stop: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
+    served: Arc<Served>,
+    drain_grace: Duration,
 }
 
 impl Started {
@@ -56,14 +62,65 @@ impl Started {
             let _finished = task.await;
         }
     }
+
+    /// The hub it serves.
+    #[must_use]
+    pub fn hub(&self) -> shruti_server::Hub {
+        self.served.hub.clone()
+    }
+
+    /// Serves until a signal comes or the admin asks for a drain (`POST /v1/admin/drain`), then
+    /// drains ([`crate::drain`]) and stops; how the drain ended. A second signal during the
+    /// drain ends it at once ([`Drained::AtOnce`]): the caller then ends the process with the
+    /// journal held ([`crate::drain::exit_with_journal_held`]), as the binary does.
+    pub async fn until_drained(self, mut signals: mpsc::Receiver<()>) -> Drained {
+        let asked = tokio::select! {
+            () = drain::next_signal(&mut signals) => None,
+            grace = self.served.drain.rung() => grace,
+        };
+        let began = Instant::now();
+        let grace = asked.unwrap_or(self.drain_grace);
+        let again = drain::next_signal(&mut signals);
+        tokio::pin!(again);
+        let how = drain::drain_hub(&self.served, grace, again.as_mut()).await;
+        if how == Drained::AtOnce {
+            return how;
+        }
+        self.stop_after_drain(began, how, again).await
+    }
+
+    /// Stops the listeners and holds the journal a moment after a drain, unless `again` (a second
+    /// signal) comes first; how the drain ended.
+    async fn stop_after_drain(
+        self,
+        began: Instant,
+        how: Drained,
+        again: Pin<&mut impl Future<Output = ()>>,
+    ) -> Drained {
+        let (served, hub) = (Arc::clone(&self.served), self.hub());
+        let stopped = async move {
+            tokio::time::sleep(drain::GO_AWAY_LINGER).await;
+            self.shutdown().await;
+            let _held = tokio::task::spawn_blocking(move || hub.with_journal_held(|| ())).await;
+        };
+        tokio::select! {
+            biased;
+            () = again => return Drained::AtOnce,
+            () = stopped => {}
+        }
+        drain::drained(&served.metrics, began, how);
+        how
+    }
 }
 
-/// Runs the server until `stop` completes, then shuts it down.
+/// Runs the server until a signal comes (each `()` on `signals`, from `SIGTERM` or `SIGINT`) or
+/// the admin asks for a drain, then drains and stops. A second signal, or a hearing that outlives
+/// the drain's grace, ends the process at once with the journal held.
 ///
 /// # Errors
 ///
 /// Why it did not start.
-pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), StartError> {
+pub async fn run(plan: Plan, signals: mpsc::Receiver<()>) -> Result<(), StartError> {
     let console = plan.console;
     let started = start(plan).await?;
     for address in &started.addresses {
@@ -72,9 +129,11 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
     if let (true, Some(address)) = (console, started.addresses.first()) {
         log::line("console", &[("url", &format!("http://{address}/"))]);
     }
-    stop.await;
-    log::line("stopping", &[]);
-    started.shutdown().await;
+    let hub = started.hub();
+    let how = started.until_drained(signals).await;
+    if how != Drained::Quiet {
+        drain::exit_with_journal_held(&hub);
+    }
     log::line("stopped", &[]);
     Ok(())
 }
@@ -85,12 +144,12 @@ pub async fn run(plan: Plan, stop: impl Future<Output = ()>) -> Result<(), Start
 ///
 /// Why it did not start.
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
+    let began = Instant::now();
     let metrics = Arc::new(Metrics::new());
     log_privacy(&plan);
     let (worlds, marks) = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
-    let local_only = access.is_local();
     let clock: SharedClock = Arc::new(WallClock::new());
     let settings = std::mem::take(&mut plan.hub);
     let mut parts = HubParts::new(settings, Box::new(worlds), Box::new(RandomIds));
@@ -98,28 +157,54 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     parts.clock = Arc::clone(&clock);
     parts.authorise = access.clone();
     parts.observe = metrics.clone();
-    let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
-    log_recovery(&recovery);
+    let hub = rebuild(parts)?;
     let (stop, shutdown) = watch::channel(false);
     let served = Served::with_marks(
         ServedParts {
             hub,
+            options: serve_options(&plan, ready, access.is_local()),
             identify: access,
             limits: plan.limits,
             shutdown: shutdown.clone(),
             ticker: Arc::new(Notify::new()),
             metrics,
-            options: serve_options(&plan, ready, local_only),
         },
         marks,
     );
     let mut tasks = vec![tokio::spawn(ticker::run(Arc::clone(&served), clock))];
     let addresses = listen_all(&plan, &served, &shutdown, &mut tasks).await?;
+    drop(tokio::spawn(note_ready(Arc::clone(&served), began)));
     Ok(Started {
         addresses,
         stop,
         tasks,
+        served,
+        drain_grace: plan.listen.drain_grace,
     })
+}
+
+/// Starts the hub: every dictation its journal holds is rebuilt before anything listens; the
+/// counts and the time it took are logged.
+fn rebuild(parts: HubParts) -> Result<Hub, StartError> {
+    let rebuilding = Instant::now();
+    let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
+    log_recovery(&recovery, rebuilding.elapsed());
+    Ok(hub)
+}
+
+/// Notes when the server became ready (its journals rebuilt, it listens, its models loaded),
+/// from its start: `shruti_ready_seconds` and a log line. It gives up when the models never load.
+async fn note_ready(served: Arc<Served>, began: Instant) {
+    let given_up = began.checked_add(MODEL_LOAD_MAX).unwrap_or(began);
+    while !served.options.ready.load(Ordering::Relaxed) {
+        if Instant::now() >= given_up {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let took = began.elapsed();
+    served.metrics.ready_after(took);
+    log::line("ready", &[("ms", &drain::millis(took))]);
 }
 
 /// The console page, readiness and the browser checks of the plan.
@@ -342,15 +427,17 @@ fn log_sound(recognisers: &std::collections::BTreeMap<String, crate::worlds::Mak
     }
 }
 
-/// What the hub found in its journal, as counts.
-fn log_recovery(recovery: &Recovery) {
+/// What the hub found in its journal, as counts, and how long rebuilding took.
+fn log_recovery(recovery: &Recovery, took: Duration) {
     let rebuilt = recovery.rebuilt.len();
     let expired = recovery.expired.len();
     let broken = recovery.broken.len();
-    let fields: [(&str, &dyn std::fmt::Display); 3] = [
+    let ms = drain::millis(took);
+    let fields: [(&str, &dyn std::fmt::Display); 4] = [
         ("rebuilt", &rebuilt),
         ("expired", &expired),
         ("broken", &broken),
+        ("ms", &ms),
     ];
     log::line("journal", &fields);
     if recovery.unlisted.is_some() {

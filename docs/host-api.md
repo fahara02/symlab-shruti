@@ -79,7 +79,7 @@ A failure or any other status gives no extra words; hearing never waits beyond `
 ## Admin (the host calls the hub)
 
 Every request carries `Authorization: Bearer <admin token>` and comes from an `allowed_from` address. Bodies are JSON;
-errors are `{ "problem": "…", "path": "…" }` with 400, 401, 403, 404 or 409.
+errors are `{ "problem": "…", "path": "…" }` with 400, 401, 403, 404 or 409, and 503 while the server drains.
 
 ### Dictations
 
@@ -122,6 +122,35 @@ DELETE /v1/admin/grants
 
 A deleted grant closes that person's sessions on the dictation at once, as `revoked` with the reason. It also drops
 the cached authorise answers for that person and dictation.
+
+### Drain
+
+```
+POST /v1/admin/drain
+{ "graceMs": 15000 }                                                 # optional; default [server] drain_grace_seconds
+202 { "draining": true, "graceMs": 15000 }
+```
+
+The same as SIGTERM: the server drains before it stops (`docs/server.md`, "Draining before a restart"). `/readyz`
+answers 503 at once; every session ends with `goAway`; a new session or dictation is refused as `draining`, and so is
+`POST /v1/admin/dictations`: `503 { "problem": "draining", "path": "", "retryAfterMs": 1000 }` with `Retry-After`.
+Hearings under way end and are journalled, then the process exits with 0. Draining again changes nothing.
+
+## Restarts: `goAway` and `draining`
+
+A hub that drains before a restart or a deploy tells every session so, and refuses new ones meanwhile:
+
+- `{ "kind": "goAway", "retryAfterMs": 1000 }`: the session's last message, before its socket closes (WebSocket close
+  code 1012), its event stream ends, or in the answer to its next poll. Attach again to the same URL after
+  `retryAfterMs`, after the last event you have.
+- `{ "kind": "refusal", "refusal": { "kind": "draining", "retryAfterMs": 1000 } }` (HTTP 503 with `Retry-After`): a
+  hello while the hub drains. Try again after `retryAfterMs`.
+
+Neither is a failure: `@fhr-den/symlab-shruti-client` and shruti-browser wait `retryAfterMs`, do not grow their pause
+between failed attempts for it (`session.failures` stays as it was), keep the device journal, and send its unconfirmed
+parts again once the restarted hub says where from (`sendAgainFrom`). A client that does not know `goAway` sees the
+close and reconnects as it always did. The committer's hold and forwarded sound waiting in the spool stay on disk for
+the next start, which rebuilds every dictation from its journal before it listens.
 
 ## Committer (the host stores what was said)
 

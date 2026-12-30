@@ -9,8 +9,9 @@
 //! form, the console page at the printed URL.
 //!
 //! `--check-config` reads and checks the file (and the environment variables it names) and
-//! exits: 0 when it is good, 2 with every problem otherwise. Ctrl-C or SIGTERM shuts down
-//! gracefully. See `docs/server.md`.
+//! exits: 0 when it is good, 2 with every problem otherwise. Ctrl-C or SIGTERM drains the server
+//! and stops it (exit 0); a second one stops it at once, with its journal whole. See
+//! `docs/server.md`.
 
 use std::process::ExitCode;
 
@@ -99,7 +100,14 @@ fn serve(plan: config::Plan) -> ExitCode {
         log::line("runtime-failed", &[]);
         return ExitCode::from(EXIT_START);
     };
-    match runtime.block_on(app::run(plan, stop_signal())) {
+    let ran = runtime.block_on(async {
+        let (signal, signals) = tokio::sync::mpsc::channel(SIGNALS_MAX);
+        drop(tokio::spawn(forward_signals(signal)));
+        app::run(plan, signals).await
+    });
+    // A hearing still under way on the blocking pool does not hold the exit.
+    runtime.shutdown_timeout(RUNTIME_STOP_MAX);
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             log::line("start-failed", &[("why", &format!("{why:?}"))]);
@@ -108,18 +116,44 @@ fn serve(plan: config::Plan) -> ExitCode {
     }
 }
 
-/// Completes on Ctrl-C, or on SIGTERM where there is one.
-async fn stop_signal() {
+/// Signals waiting to be read: the first drains, the second stops at once.
+const SIGNALS_MAX: usize = 4;
+/// How long the runtime waits for its tasks after the server stopped.
+const RUNTIME_STOP_MAX: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Sends `()` for every Ctrl-C, and every SIGTERM where there is one.
+async fn forward_signals(signal: tokio::sync::mpsc::Sender<()>) {
     #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
-            tokio::select! {
-                _interrupt = tokio::signal::ctrl_c() => {}
-                _terminate = terminate.recv() => {}
-            }
+    let mut terminate =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+    #[cfg(not(unix))]
+    let mut terminate = None;
+    while stop_signal(&mut terminate).await {
+        if signal.send(()).await.is_err() {
             return;
         }
     }
-    let _interrupt = tokio::signal::ctrl_c().await;
+}
+
+/// What tells this process to stop besides Ctrl-C: SIGTERM, where there is one.
+#[cfg(unix)]
+type Terminate = tokio::signal::unix::Signal;
+/// What tells this process to stop besides Ctrl-C: nothing here.
+#[cfg(not(unix))]
+type Terminate = std::convert::Infallible;
+
+/// Waits for the next Ctrl-C or SIGTERM; false when no more can come.
+async fn stop_signal(terminate: &mut Option<Terminate>) -> bool {
+    #[cfg(unix)]
+    {
+        if let Some(terminate) = terminate.as_mut() {
+            return tokio::select! {
+                interrupt = tokio::signal::ctrl_c() => interrupt.is_ok(),
+                terminated = terminate.recv() => terminated.is_some(),
+            };
+        }
+    }
+    #[cfg(not(unix))]
+    let _none: &mut Option<Terminate> = terminate;
+    tokio::signal::ctrl_c().await.is_ok()
 }

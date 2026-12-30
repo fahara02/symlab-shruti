@@ -354,6 +354,9 @@ pub fn server_json(message: &ServerMessage) -> Value {
         ServerMessage::Closed(reason) => {
             json!({ "kind": "closed", "reason": close_reason_name(*reason) })
         }
+        ServerMessage::GoAway { retry_after_ms } => {
+            json!({ "kind": "goAway", "retryAfterMs": retry_after_ms })
+        }
         // A message added to shruti-server after this crate; clients ignore unknown kinds.
         _ => json!({ "kind": "unknown" }),
     }
@@ -369,6 +372,7 @@ pub const fn close_reason_name(reason: CloseReason) -> &'static str {
         CloseReason::Revoked => "revoked",
         CloseReason::Expired => "expired",
         CloseReason::JournalFailed => "journalFailed",
+        CloseReason::Draining => "draining",
         _ => "unknown",
     }
 }
@@ -384,6 +388,9 @@ pub fn refusal_json(refusal: Refusal) -> Value {
         Refusal::OverLimit { limit } => json!({ "kind": "overLimit", "limit": limit }),
         Refusal::NoId => json!({ "kind": "noId" }),
         Refusal::JournalFailed => json!({ "kind": "journalFailed" }),
+        Refusal::Draining { retry_after_ms } => {
+            json!({ "kind": "draining", "retryAfterMs": retry_after_ms })
+        }
         _ => json!({ "kind": "unknown" }),
     };
     json!({ "kind": "refusal", "refusal": inner })

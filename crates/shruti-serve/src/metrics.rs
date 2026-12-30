@@ -70,6 +70,8 @@ pub struct Metrics {
     memory: Mutex<Memory>,
     /// The live pass's kill switch: true while live words are stopped for every dictation.
     live_stopped: std::sync::atomic::AtomicBool,
+    /// Draining, the last drain's time and the time to ready ([`crate::drain`]).
+    pub(crate) phases: Mutex<crate::drain::Phases>,
 }
 
 impl Metrics {

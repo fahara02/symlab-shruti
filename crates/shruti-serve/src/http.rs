@@ -411,12 +411,28 @@ pub(crate) fn refused(refusal: Refusal) -> Response {
         Refusal::NotAllowed => StatusCode::FORBIDDEN,
         Refusal::UnknownProfile | Refusal::Gone => StatusCode::NOT_FOUND,
         Refusal::SpeakerPresent => StatusCode::CONFLICT,
-        Refusal::OverLimit { .. } | Refusal::NoId | Refusal::JournalFailed => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
+        Refusal::OverLimit { .. }
+        | Refusal::NoId
+        | Refusal::JournalFailed
+        | Refusal::Draining { .. } => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     };
-    reply(status, &refusal_json(refusal))
+    let response = reply(status, &refusal_json(refusal));
+    if let Refusal::Draining { retry_after_ms } = refusal {
+        return with_retry_after(response, retry_after_ms);
+    }
+    response
+}
+
+/// A response with `Retry-After` in whole seconds (at least 1), for a hub that drains.
+fn with_retry_after(mut response: Response, retry_after_ms: u64) -> Response {
+    let seconds = retry_after_ms.div_ceil(1_000).max(1);
+    if let Ok(value) = axum::http::HeaderValue::from_str(&seconds.to_string()) {
+        let _old = response
+            .headers_mut()
+            .insert(axum::http::header::RETRY_AFTER, value);
+    }
+    response
 }
 
 /// No such session for this caller.

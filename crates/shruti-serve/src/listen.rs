@@ -42,21 +42,29 @@ pub struct ListenSettings {
     pub handshake_timeout: Duration,
     /// How long open connections may take to finish after shutdown began.
     pub grace: Duration,
+    /// How long hearings under way may take to finish after a drain began (`SIGTERM`, `POST
+    /// /v1/admin/drain`), before the server stops (`[server] drain_grace_seconds`).
+    pub drain_grace: Duration,
     /// How often HTTP/2 pings an idle connection, and how long it waits for the answer.
     pub keep_alive: Duration,
 }
 
-/// Default: 10 000 connections, 10 s for a handshake or headers, 10 s of grace, a ping every 30 s.
+/// Default: 10 000 connections, 10 s for a handshake or headers, 10 s of grace, 20 s for a drain,
+/// a ping every 30 s.
 impl Default for ListenSettings {
     fn default() -> ListenSettings {
         ListenSettings {
             connections_max: 10_000,
             handshake_timeout: Duration::from_secs(10),
             grace: Duration::from_secs(10),
+            drain_grace: DRAIN_GRACE_DEFAULT,
             keep_alive: Duration::from_secs(30),
         }
     }
 }
+
+/// How long hearings under way may take after a drain began, unless the config says: 20 s.
+pub const DRAIN_GRACE_DEFAULT: Duration = Duration::from_secs(20);
 
 /// What one connection may hold: how long it may stay open with nothing under way, and how many
 /// connections one peer address may have open at once (a further one is closed at once).

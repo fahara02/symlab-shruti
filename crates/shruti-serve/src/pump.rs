@@ -100,7 +100,8 @@ impl Pump {
         let mut flow = Flow::Going;
         while flow == Flow::Going {
             flow = match self.wait().await {
-                Woke::Stop => Flow::Done,
+                // What is queued still goes out (a drain's `goAway` last), within the send limit.
+                Woke::Stop => self.drain(settings).await.and(Flow::Done),
                 Woke::Control(request) => self.on_control(request, settings).await,
                 Woke::Ready => self.drain(settings).await,
             };
@@ -164,7 +165,9 @@ impl Pump {
         while let Some(message) = self.link.pull() {
             let last = matches!(
                 message,
-                ServerMessage::Closed(_) | ServerMessage::ClosedFor { .. }
+                ServerMessage::Closed(_)
+                    | ServerMessage::ClosedFor { .. }
+                    | ServerMessage::GoAway { .. }
             );
             let answer = matches!(
                 message,

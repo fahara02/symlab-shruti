@@ -118,6 +118,8 @@ pub(crate) struct Shared {
     pub(crate) sessions_by_principal: Mutex<BTreeMap<String, u64>>,
     /// Dictations that went before the host acked them, for [`Hub::take_lost`].
     pub(crate) lost: Mutex<Vec<crate::commits::Lost>>,
+    /// While the hub drains: how long clients wait before they come again, in ms.
+    pub(crate) draining: Mutex<Option<u64>>,
 }
 
 /// One session counted against its principal's `sessions_per_principal_max`; dropping it gives
@@ -196,6 +198,7 @@ impl Hub {
             settings: parts.settings,
             sessions_by_principal: Mutex::new(BTreeMap::new()),
             lost: Mutex::new(Vec::new()),
+            draining: Mutex::new(None),
         });
         let recovery = recover(&shared);
         Ok((Hub { shared }, recovery))
@@ -245,8 +248,10 @@ impl Hub {
     ///
     /// # Errors
     ///
-    /// Not allowed, an unknown profile, a limit reached, no id, or a journal that failed.
+    /// Not allowed, an unknown profile, a limit reached, no id, a journal that failed, or a hub
+    /// that drains.
     pub fn open(&self, caller: &Caller, profile: &str, role: Role) -> Result<Session, Refusal> {
+        self.refuse_while_draining()?;
         let shared = &self.shared;
         if !self.may_delegate(caller)
             || !shared
@@ -328,6 +333,7 @@ impl Hub {
 
     /// Attaches the caller to a dictation with a role, after the events it has.
     fn attach(&self, dictation: &DictationId, joining: Joining<'_>) -> Result<Session, Refusal> {
+        self.refuse_while_draining()?;
         let shared = &self.shared;
         let role = joining.role;
         if !self.may_delegate(joining.caller)
@@ -457,7 +463,7 @@ impl Hub {
     }
 
     /// Every dictation, so their locks are taken without the registry's.
-    fn rooms(&self) -> Vec<(DictationId, Arc<Mutex<Room>>)> {
+    pub(crate) fn rooms(&self) -> Vec<(DictationId, Arc<Mutex<Room>>)> {
         lock(&self.shared.registry)
             .iter()
             .map(|(id, entry)| (id.clone(), Arc::clone(&entry.room)))
@@ -547,7 +553,7 @@ pub(crate) fn check_totals(
 
 /// A dictation's lock if it is free now; `None` while a call holds it. A poisoned lock is taken
 /// as it is, as [`room::lock`] does.
-fn try_lock(room: &Mutex<Room>) -> Option<MutexGuard<'_, Room>> {
+pub(crate) fn try_lock(room: &Mutex<Room>) -> Option<MutexGuard<'_, Room>> {
     match room.try_lock() {
         Ok(guard) => Some(guard),
         Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
