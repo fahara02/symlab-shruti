@@ -1,7 +1,8 @@
 //! What a host may watch, for monitoring: every call's steps after they were journalled, the
-//! sessions attached and detached by role, the sessions closed as too slow, and handovers. The hub calls the
-//! host's [`Observe`] under the dictation's lock, so it must be quick; it gets the steps
-//! themselves, text included, and must keep no text or sound of its own (count, never copy).
+//! sessions attached and detached by role, the sessions closed as too slow, and handovers. The
+//! hub calls the host's [`Observe`] under the dictation's lock, so it must be quick; it gets the
+//! steps themselves, text included, and must keep no text or sound of its own (count, never
+//! copy).
 
 use shruti_core::{Settings, Step};
 
