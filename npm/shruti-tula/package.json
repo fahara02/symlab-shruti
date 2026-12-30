@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti-tula",
-  "version": "1.1.0-rc.8",
+  "version": "1.1.0-rc.9",
   "description": "Tula, the scorer of Symlab Shruti: word and character error rates over normalised text (Bangla and English alike), a fixed alignment, key-term accuracy apart, and corpus sums with the worst utterances. Pure JavaScript, no dependencies, exactly as the shruti-tula crate. Scores on your own machine.",
   "license": "MIT",
   "repository": {
