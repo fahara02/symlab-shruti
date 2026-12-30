@@ -19,7 +19,8 @@
     }
   },
   "bin": {
-    "tula": "./bin/tula.js"
+    "tula": "./bin/tula.js",
+    "sankshep-gate": "./bin/sankshep-gate.js"
   },
   "files": [
     "index.js",

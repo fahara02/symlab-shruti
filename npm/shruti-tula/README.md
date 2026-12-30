@@ -40,3 +40,21 @@ npx tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--numb
 Each utterance is `{ "id", "reference", "hypothesis", "keyterms"?: [...] }`. A folder is read file by file (`*.json`
 holding one utterance or an array, `*.jsonl` one per line). It prints each utterance's WER, CER and key terms found,
 then the corpus WER, CER, key-term recall and the worst utterances; `--json` prints it all as JSON.
+
+## The Sankshep gate
+
+Sankshep (the Opus codec on the speech path, off by default) is switched on only after this gate passes on the
+benchmark clips:
+
+```sh
+npx sankshep-gate --clips <folder of .wav> --references <file.jsonl | folder> --recogniser "<command>" \
+  [--ffmpeg ffmpeg] [--bitrates 24,32] [--max-wer-rise 0.5] [--work <dir>] [--json]
+```
+
+Each clip is encoded with ffmpeg (libopus, mono, 16 kHz, 20 ms frames) at each bitrate and decoded back with libopus;
+the recogniser command hears the original and every copy (it is run with the WAV's path appended, or put where `{wav}`
+stands, and prints the transcript). References are `{ "id", "reference", "keyterms"?: [...] }`, `id` being the WAV's
+name without `.wav`. It prints per clip and overall WER, CER and key-term recall, each bitrate's rise against PCM in
+percentage points, and PASS when no bitrate raises the overall WER by more than `--max-wer-rise` and none lowers
+key-term recall. Exit code 0 pass, 1 fail, 2 a usage or tool error. The tool keeps no clips and calls nothing itself:
+the recogniser command decides what it calls.
