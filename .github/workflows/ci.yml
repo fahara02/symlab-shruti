@@ -59,3 +59,23 @@ jobs:
           npm run build
           npm test
           npm run bench -- 10,100
+
+  # Maya: the browser engine's scenarios (docs/maya-scenarios.md), seeded, against the fake hub and
+  # the real shruti-server (a debug build). A red result fails the check; a failure prints the seed
+  # and scenario that run it again (node npm/shruti-maya/bin/maya.js --scenario <id> --seed <n>).
+  maya:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build the server
+        run: cargo build --locked -p shruti-serve --bin shruti-server
+      - name: Maya's own tests
+        run: (cd npm/shruti-maya && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
+      - name: Maya's scenarios on both hubs
+        timeout-minutes: 15
+        run: SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" node npm/shruti-maya/bin/maya.js --hub both --profile fast --jobs 2

@@ -1,0 +1,396 @@
+// The fake hub: a model of shruti-server that speaks its WebSocket protocol (docs/protocol.md) to
+// the repository's real client, through a fake WebSocket and a fake network that can be cut,
+// stalled, delayed or reset. Modelled on the browser package's realistic test hub
+// (npm/shruti-browser/test/rehome.test.js): each part ends exactly once and in part order, a part
+// that never came is reported missing after a wait, a dropped link's events wait for its return,
+// a dictation gone takes its undelivered events with it. Added here: open and attach with
+// speakerPresent and takeOver, expiry after `expiryMs` without a session, a kill and a restart
+// that keep the journal (events, cuts, ended parts) and lose the sound, `sendAgainFrom` after the
+// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`.
+
+import { createHash } from "node:crypto";
+
+const HEADER_BYTES = 28;
+const MISSING_WAIT_MS = 400;
+
+function digest(chunks) {
+  const hash = createHash("sha256");
+  for (const pcm of chunks) hash.update(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+  return hash.digest("hex");
+}
+
+/** The fake network between the client and the fake hub: cut, stall, delay, reset. */
+export class FakeNet {
+  constructor() {
+    this.up = true;
+    this.stalled = false;
+    this.delayMs = 0;
+    this.held = [];
+    this.sockets = new Set();
+  }
+  deliver(work) {
+    if (this.stalled) {
+      this.held.push(work);
+      return;
+    }
+    setTimeout(work, this.delayMs);
+  }
+  /** The network is cut: every connection drops, new ones fail until `restore`. */
+  cut() {
+    this.up = false;
+    for (const socket of [...this.sockets]) socket.drop();
+  }
+  restore() {
+    this.up = true;
+  }
+  /** Bytes stop moving both ways; connections stay open. */
+  stall() {
+    this.stalled = true;
+  }
+  unstall() {
+    this.stalled = false;
+    const held = this.held;
+    this.held = [];
+    for (const work of held) setTimeout(work, this.delayMs);
+  }
+  delay(ms) {
+    this.delayMs = ms;
+  }
+  /** Every connection is reset now; new ones are fine. */
+  reset() {
+    for (const socket of [...this.sockets]) socket.drop();
+  }
+}
+
+export class FakeHub {
+  constructor(rand, hearing, { expiryMs = 120_000, speakerTakeover = true } = {}) {
+    this.rand = rand;
+    this.hearing = hearing;
+    this.expiryMs = expiryMs;
+    this.speakerTakeover = speakerTakeover;
+    this.net = new FakeNet();
+    this.up = true;
+    this.dictations = new Map();
+    this.nextId = 1;
+    this.url = "http://fake-hub.invalid";
+    this.token = undefined;
+    this.kind = "fake";
+    this.log = [];
+    const hub = this;
+    this.WebSocket = class FakeWebSocket {
+      constructor(address, protocols) {
+        this.url = address;
+        this.protocols = protocols;
+        this.readyState = 0;
+        this.binaryType = "blob";
+        this.session = null;
+        setTimeout(() => {
+          if (!hub.net.up || !hub.up) {
+            this.readyState = 3;
+            this.onclose?.({ code: 1006 });
+            return;
+          }
+          this.readyState = 1;
+          hub.net.sockets.add(this);
+          this.onopen?.({});
+        }, hub.net.delayMs);
+      }
+      send(data) {
+        // As a browser's WebSocket: an error while connecting; once closing, the data is dropped.
+        if (this.readyState === 0) throw Object.assign(new Error("still connecting"), { name: "InvalidStateError" });
+        if (this.readyState !== 1) return;
+        const copy = typeof data === "string" ? data : data.slice(0);
+        hub.net.deliver(() => {
+          if (this.readyState === 1) hub.receive(this, copy);
+        });
+      }
+      close() {
+        if (this.readyState >= 2) return;
+        this.readyState = 3;
+        hub.net.sockets.delete(this);
+        hub.disconnected(this);
+        setTimeout(() => this.onclose?.({ code: 1000 }), 0);
+      }
+      /** From the hub to the client. */
+      push(value) {
+        const text = JSON.stringify(value);
+        hub.net.deliver(() => {
+          if (this.readyState === 1) this.onmessage?.({ data: text });
+        });
+      }
+      /** The connection is gone (the network, the hub): both sides see it. */
+      drop() {
+        if (this.readyState >= 2) return;
+        this.readyState = 3;
+        hub.net.sockets.delete(this);
+        hub.disconnected(this);
+        setTimeout(() => this.onclose?.({ code: 1006 }), 0);
+      }
+      /** The hub ends the session after a last message. */
+      end(value) {
+        if (value) this.push(value);
+        hub.net.deliver(() => this.drop());
+      }
+    };
+  }
+
+  // ---- dictations ---------------------------------------------------------------------
+
+  make(profile) {
+    const id = `fd${String(this.nextId++).padStart(4, "0")}`;
+    const r = { id, profile, events: [], sound: new Map(), cuts: new Map(), ended: new Map(), next: 0, waitSince: null, gone: false, sessions: new Set(), speaker: null, expiry: null, rebuilt: false, waitTimer: null };
+    this.dictations.set(id, r);
+    this.expireLater(r);
+    return r;
+  }
+
+  /** The host makes a dictation in place of one that ended (`onGone`). */
+  async replacement(_oldId, profile) {
+    return this.make(profile).id;
+  }
+
+  expireLater(r) {
+    clearTimeout(r.expiry);
+    r.expiry = null;
+    if (r.sessions.size > 0 || r.gone) return;
+    r.expiry = setTimeout(() => {
+      if (r.sessions.size === 0) {
+        r.gone = true;
+        this.log.push({ at: Date.now(), kind: "expired", dictationId: r.id });
+      }
+    }, this.expiryMs);
+  }
+
+  emit(r, event) {
+    const e = { ...event, seq: r.events.length + 1, at: Date.now() };
+    r.events.push(e);
+    for (const s of r.sessions) this.deliver(s);
+  }
+
+  deliver(s) {
+    const r = this.dictations.get(s.dictationId);
+    while (s.delivered < r.events.length) {
+      const event = r.events[s.delivered];
+      s.delivered += 1;
+      s.socket.push({ kind: "event", event });
+    }
+  }
+
+  covered(r, part) {
+    let end = 0;
+    const got = (r.sound.get(part) ?? []).slice().sort((a, b) => a.offset - b.offset);
+    for (const { offset, pcm } of got) if (offset <= end) end = Math.max(end, offset + pcm.length);
+    return end;
+  }
+
+  samplesOf(r, part, length) {
+    const out = new Int16Array(length);
+    for (const { offset, pcm } of r.sound.get(part) ?? []) if (offset < length) out.set(pcm.subarray(0, Math.min(pcm.length, length - offset)), offset);
+    return out;
+  }
+
+  /** Commits ready parts in order; a part that never came is reported missing after a wait. */
+  commit(r) {
+    if (r.gone || !this.up) return;
+    for (;;) {
+      if (r.ended.has(r.next)) {
+        r.next += 1;
+        continue;
+      }
+      const cut = r.cuts.get(r.next);
+      if (cut?.result) {
+        const part = r.next;
+        const { result } = cut;
+        // As the hub's core: an empty answer is notHeard for a part with a voice; a part without
+        // one ends with its (empty) phrase.
+        if (result.text === null || (result.text === "" && cut.voiced !== false)) {
+          r.ended.set(part, "notHeard");
+          this.emit(r, { kind: "notHeard", notHeard: { part, start: cut.partStart, length: cut.length, reason: result.text === "" ? "emptyAnswer" : "allFailed", gaps: [] } });
+        } else {
+          r.ended.set(part, "phrase");
+          const phrase = { part, start: cut.partStart, length: cut.length, text: result.text, language: "en", recogniser: "maya", confidence: 900, gaps: [], times: [] };
+          if (result.soundSha256) phrase.soundSha256 = result.soundSha256;
+          if (cut.label) phrase.label = cut.label;
+          if (cut.saidAtMs !== undefined) phrase.saidAtMs = cut.saidAtMs;
+          if (cut.rehomedFrom) phrase.rehomedFrom = cut.rehomedFrom;
+          this.emit(r, { kind: "phrase", phrase });
+        }
+        r.sound.delete(part);
+        r.next += 1;
+        r.waitSince = null;
+        continue;
+      }
+      if (cut || r.sound.has(r.next)) break;
+      const later = [...r.cuts.keys(), ...r.sound.keys()].filter((p) => p > r.next);
+      if (later.length === 0) break;
+      if (r.waitSince === null) {
+        r.waitSince = Date.now();
+        clearTimeout(r.waitTimer);
+        r.waitTimer = setTimeout(() => this.commit(r), MISSING_WAIT_MS + 5);
+        break;
+      }
+      if (Date.now() - r.waitSince < MISSING_WAIT_MS) break;
+      const last = Math.min(...later) - 1;
+      for (let p = r.next; p <= last; p++) r.ended.set(p, "missing");
+      this.emit(r, { kind: "missing", missing: { part: r.next, last, from: 0, to: null } });
+      r.next = last + 1;
+      r.waitSince = null;
+    }
+  }
+
+  /** Hears a part once its cut and all its sound are in. */
+  hearLater(r, part) {
+    const cut = r.cuts.get(part);
+    if (!cut || cut.hearing || this.covered(r, part) < cut.length) return;
+    cut.hearing = true;
+    // As the hub's core: a part without a voice is heard too (voiced only decides how an empty
+    // answer ends), unless no recogniser takes a part that short (not modelled).
+    const samples = this.samplesOf(r, part, cut.length);
+    const answer = this.hearing.hear(samples, { wordList: r.wordList ?? [] });
+    const soundSha256 = digest([samples]);
+    const generation = this.generation ?? 0;
+    setTimeout(() => {
+      if ((this.generation ?? 0) !== generation || r.gone) return;
+      cut.result = { text: answer.fail ? null : answer.text, soundSha256 };
+      this.commit(r);
+    }, answer.latencyMs);
+  }
+
+  // ---- the protocol -------------------------------------------------------------------
+
+  receive(socket, data) {
+    if (typeof data === "string") {
+      let value;
+      try {
+        value = JSON.parse(data);
+      } catch {
+        socket.end({ kind: "problem", path: "message", problem: "not JSON" });
+        return;
+      }
+      if (!socket.session) return this.hello(socket, value);
+      if (value.kind === "command") return this.command(socket, value.ask, value.command);
+      if (value.kind === "sync") return socket.push({ kind: "synced", ask: value.ask });
+      return;
+    }
+    const view = new DataView(data);
+    const ask = Number(view.getBigUint64(0, true));
+    const part = view.getUint32(8, true);
+    const partStart = Number(view.getBigUint64(12, true));
+    const offset = Number(view.getBigUint64(20, true));
+    const pcm = new Int16Array(data.slice(HEADER_BYTES));
+    this.command(socket, ask, { kind: "sound", part, partStart, offset, pcm });
+  }
+
+  hello(socket, hello) {
+    let r;
+    if (hello.kind === "open") r = this.make(hello.profile);
+    else r = this.dictations.get(hello.dictationId);
+    if (!r || r.gone) return socket.end({ kind: "refusal", refusal: { kind: "gone" } });
+    if (hello.role === "speaker" && r.speaker && r.speaker.socket.readyState === 1) {
+      if (!(hello.takeOver && this.speakerTakeover)) return socket.end({ kind: "refusal", refusal: { kind: "speakerPresent" } });
+      const old = r.speaker;
+      old.socket.end({ kind: "closed", reason: "replaced" });
+      r.speaker = null;
+    }
+    const s = { socket, dictationId: r.id, role: hello.role, delivered: hello.kind === "attach" ? Math.min(hello.receivedSeq ?? 0, r.events.length) : 0, soundSince: false };
+    socket.session = s;
+    r.sessions.add(s);
+    clearTimeout(r.expiry);
+    r.expiry = null;
+    if (hello.role === "speaker") r.speaker = s;
+    socket.push({ kind: "welcome", dictationId: r.id, role: hello.role, latestSeq: r.events.length });
+    this.deliver(s);
+    if (r.rebuilt && hello.role === "speaker") {
+      let part = r.next;
+      while (r.ended.has(part)) part += 1;
+      socket.push({ kind: "note", note: { kind: "sendAgainFrom", part, offset: 0 } });
+    }
+  }
+
+  disconnected(socket) {
+    const s = socket.session;
+    if (!s) return;
+    const r = this.dictations.get(s.dictationId);
+    if (!r) return;
+    r.sessions.delete(s);
+    if (r.speaker === s) r.speaker = null;
+    this.expireLater(r);
+  }
+
+  command(socket, ask, command) {
+    const s = socket.session;
+    const r = this.dictations.get(s.dictationId);
+    const answer = (value) => socket.push({ kind: "answer", ask, answer: value });
+    if (r.gone) return socket.end({ kind: "closed", reason: "expired" });
+    // Only the speaker's session may send sound and cut, discard or pause (as the hub's roles).
+    if (["sound", "cut", "discard", "pause", "unpause"].includes(command.kind) && r.speaker !== s) return socket.push({ kind: "notAllowed", ask });
+    switch (command.kind) {
+      case "sound": {
+        r.rebuilt = false;
+        if (r.ended.has(command.part)) return answer({ kind: "alreadyHad" });
+        const expected = this.covered(r, command.part);
+        if (command.offset > expected) return answer({ kind: "refused", why: { kind: "gap", expected } });
+        const list = r.sound.get(command.part) ?? [];
+        list.push({ offset: command.offset, pcm: command.pcm });
+        r.sound.set(command.part, list);
+        answer({ kind: "taken" });
+        this.hearLater(r, command.part);
+        return;
+      }
+      case "cut": {
+        if (r.cuts.has(command.part) || r.ended.has(command.part)) return answer({ kind: "alreadyHad" });
+        r.cuts.set(command.part, { partStart: command.partStart, length: command.length, voiced: command.voiced, label: command.label, saidAtMs: command.saidAtMs, rehomedFrom: command.rehomedFrom });
+        answer({ kind: "taken" });
+        this.hearLater(r, command.part);
+        return;
+      }
+      case "discard": {
+        if (r.ended.has(command.part)) return answer({ kind: "alreadyHad" });
+        r.ended.set(command.part, "discarded");
+        r.cuts.delete(command.part);
+        r.sound.delete(command.part);
+        answer({ kind: "taken" });
+        // A discard that says its range (`partStart`, `length`, `why`) is told with it.
+        const range = {};
+        for (const key of ["partStart", "length", "why"]) if (command[key] !== undefined) range[key] = command[key];
+        this.emit(r, { kind: "discarded", part: command.part, ...range });
+        this.commit(r);
+        return;
+      }
+      default:
+        return answer({ kind: "taken" });
+    }
+  }
+
+  // ---- faults -------------------------------------------------------------------------
+
+  /** The hub process dies: every connection drops, none is taken; the sound in memory goes. */
+  kill() {
+    this.up = false;
+    this.generation = (this.generation ?? 0) + 1;
+    for (const socket of [...this.net.sockets]) socket.drop();
+    for (const r of this.dictations.values()) {
+      clearTimeout(r.expiry);
+      clearTimeout(r.waitTimer);
+      r.sound.clear();
+      for (const [part, cut] of r.cuts) if (!r.ended.has(part)) r.cuts.set(part, { ...cut, hearing: false, result: undefined });
+      r.sessions.clear();
+      r.speaker = null;
+    }
+  }
+
+  /** The hub starts again from its journal: each dictation rebuilt, its expiry running. */
+  restart() {
+    this.up = true;
+    for (const r of this.dictations.values()) {
+      if (r.gone) continue;
+      r.rebuilt = true;
+      // The journal kept the cuts but not their sound: those parts wait for their sound again.
+      this.expireLater(r);
+    }
+  }
+
+  async stop() {
+    this.kill();
+  }
+}

@@ -32,8 +32,28 @@ jobs:
       - name: Same in, same out
         run: cargo xtask same
 
+  # Maya: the browser engine's scenarios (docs/maya-scenarios.md), seeded, against the fake hub and
+  # the real shruti-server. Every publishing job needs it: a red result blocks the release.
+  maya:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build the server
+        run: cargo build --locked -p shruti-serve --bin shruti-server
+      - name: Maya's own tests
+        run: (cd npm/shruti-maya && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
+      - name: Maya's scenarios on both hubs
+        timeout-minutes: 15
+        run: SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" node npm/shruti-maya/bin/maya.js --hub both --profile fast --jobs 2
+
   crates:
-    needs: check
+    needs: [check, maya]
     timeout-minutes: 150
     # A test build (a tag with a hyphen, e.g. v1.0.0-rc.1) goes to npm's "next" tag only, never
     # to crates.io: only final releases are published as crates.
@@ -74,10 +94,11 @@ jobs:
           done
 
   npm:
-    needs: crates
-    # Runs after the crates for a final release, and on its own for a test build (crates skipped).
+    needs: [crates, maya]
+    # Runs after the crates for a final release, and on its own for a test build (crates skipped);
+    # never without a green Maya.
     if: >-
-      always() && startsWith(github.ref, 'refs/tags/') &&
+      always() && startsWith(github.ref, 'refs/tags/') && needs.maya.result == 'success' &&
       (needs.crates.result == 'success' ||
        (needs.crates.result == 'skipped' && contains(github.ref_name, '-')))
     runs-on: ubuntu-latest
@@ -112,7 +133,11 @@ jobs:
           NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         run: |
           set -eu
+<<<<<<< HEAD
+          for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-maya; do
+=======
           for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-nighantu; do
+>>>>>>> setu
             [ -f "$dir/package.json" ] || continue
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
@@ -128,7 +153,7 @@ jobs:
   # toolchain (glibc 2.17), so the addon loads on older distributions too; macOS builds both
   # architectures on one runner.
   node-addon:
-    needs: check
+    needs: [check, maya]
     if: startsWith(github.ref, 'refs/tags/')
     name: node-addon (${{ matrix.platform }})
     runs-on: ${{ matrix.host }}

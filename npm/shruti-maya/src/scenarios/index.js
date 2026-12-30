@@ -1,0 +1,23 @@
+// The scenarios of docs/maya-scenarios.md, in order, then the fault matrix's own tests.
+
+import s01 from "./s01-single-speaker.js";
+import s02 from "./s02-two-tabs.js";
+import s03 from "./s03-bfcache.js";
+import s04 from "./s04-network-cut.js";
+import s04h from "./s04h-hub-down.js";
+import s05 from "./s05-rehome.js";
+import s06 from "./s06-no-shared-worker.js";
+import s07 from "./s07-one-mic.js";
+import s08 from "./s08-speaker-crash.js";
+import s09 from "./s09-admin.js";
+import s10 from "./s10-sound-forwarding.js";
+import s11 from "./s11-labels.js";
+import s12 from "./s12-second-speak.js";
+import s13 from "./s13-silence.js";
+import s14 from "./s14-look-back.js";
+import s15 from "./s15-key-terms.js";
+import { MATRIX_TESTS, MATRIX } from "./matrix.js";
+
+export const SCENARIOS = [s01, s02, s03, s04, s04h, s05, s06, s07, s08, s09, s10, s11, s12, s13, s14, s15, ...MATRIX_TESTS];
+
+export { MATRIX };
