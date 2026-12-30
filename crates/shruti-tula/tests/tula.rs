@@ -463,7 +463,7 @@ fn digit_literals_units_mixed_scripts_and_the_bounds() {
         ("007 2.50 2.0 0.50 00.5", "7 2.5 2 0.5 0.5"),
         ("1.2.3 1,2 1,5000", "1 2 3 1 2 1 5000"),
         ("it is 5. then", "it is 5 then"),
-        ("500mg 500 mg 1.5kg", "500mg 500 mg 1.5kg"),
+        ("500ml 500 ml 1.5kg", "500ml 500 ml 1.5kg"),
         ("পাঁচশ কিলোমিটার", "500 কিলোমিটার"),
         ("আমি twenty-five মিনিট পরে", "আমি 25 মিনিট পরে"),
         ("five hundred টাকা, পাঁচশ dollars", "500 টাকা 500 dollars"),
