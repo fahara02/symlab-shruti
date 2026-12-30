@@ -264,6 +264,24 @@ impl Room {
         }
     }
 
+    /// Ends every session with `goAway` as its last message: the hub drains. The dictation goes
+    /// on (a hearing under way ends and is journalled) and waits for its clients.
+    pub(crate) fn go_away(&mut self, retry_after_ms: u64, now: TimeMs) {
+        let members = std::mem::take(&mut self.members);
+        for gone in members.into_values() {
+            self.observe.detached(gone.role);
+            let notify = {
+                let mut queue = outbox::lock(&gone.outbox);
+                queue.go_away(retry_after_ms);
+                queue.notify()
+            };
+            if let Some(notify) = notify {
+                notify();
+            }
+        }
+        self.note_if_alone(now);
+    }
+
     /// Ends the dictation: every session is closed with the reason.
     pub(crate) fn end(&mut self, reason: CloseReason) {
         let members: Vec<u64> = self.members.keys().copied().collect();

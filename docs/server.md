@@ -15,12 +15,13 @@ Not certified, not a medical device, no claim of compliance with any standard.
 5. [Security](#security)
 6. [Running behind your own API service](#running-behind-your-own-api-service)
 7. [Running it for real](#running-it-for-real)
-8. [The config file](#the-config-file)
-9. [The transports in detail](#the-transports-in-detail)
-10. [Monitoring, health and limits](#monitoring-health-and-limits)
-11. [Clients](#clients)
-12. [Containers](#containers)
-13. [Building and testing](#building-and-testing)
+8. [Draining before a restart](#draining-before-a-restart)
+9. [The config file](#the-config-file)
+10. [The transports in detail](#the-transports-in-detail)
+11. [Monitoring, health and limits](#monitoring-health-and-limits)
+12. [Clients](#clients)
+13. [Containers](#containers)
+14. [Building and testing](#building-and-testing)
 
 ## Try it in 60 seconds
 
@@ -198,9 +199,36 @@ SHRUTI_TOKEN_DESK=… shruti-server --config shruti.toml
 
 - `--check-config` reads the file and the environment variables it names and checks everything it can without
   starting anything: exit 0 when good, 2 with every problem otherwise.
-- Ctrl-C or SIGTERM shuts down gracefully: no new connections, every stream ends, open connections get
-  `shutdown_seconds`. Dictations stay in the journal; with a file journal the next start rebuilds them.
+- Ctrl-C (SIGINT) or SIGTERM drains the server and stops it with exit 0 (next section); a second one stops it at
+  once, still with exit 0 and its journal whole. Dictations stay in the journal; with a file journal the next start
+  rebuilds them.
 - Exit codes: 0 stopped, 2 config, 3 could not start (an address taken, TLS files unusable, the journal folder).
+
+## Draining before a restart
+
+A restart or a deploy should cost a client a pause, not a failure. On SIGTERM or SIGINT, or `POST /v1/admin/drain` on
+the admin listener (token and peer checked like every admin call; body optional, `{ "graceMs": 15000 }` to choose the
+grace, at most 10 minutes; answers `202 { "draining": true, "graceMs": … }`), the server drains:
+
+1. `GET /readyz` answers 503 at once, so a proxy or orchestrator sends no new connection; `GET /healthz` stays 200.
+2. A new session (open or attach) or a new dictation is refused as `draining` with `retryAfterMs`: a WebSocket or
+   gRPC `refusal` (`REFUSAL_KIND_DRAINING`, `retry_after_ms`), HTTP `503` with `Retry-After` and
+   `{ "kind": "refusal", "refusal": { "kind": "draining", "retryAfterMs": 1000 } }`, and the admin open `503`
+   `{ "problem": "draining", "retryAfterMs": 1000 }`.
+3. Every session gets `{ "kind": "goAway", "retryAfterMs": 1000 }` as its last message, before its socket closes
+   (WebSocket close code 1012, "service restart", a moment after it), its event stream ends, or in the answer to its
+   next poll. A client attaches again to the same URL after `retryAfterMs`, after the last event it has; it is not a
+   failure. A client that does not know `goAway` sees the close and reconnects as before.
+4. A hearing under way gets `[server] drain_grace_seconds` (default 20) to end, so its phrase is journalled. The
+   committer's hold and the spool of forwarded sound keep their files for the next start.
+5. The listeners stop (open connections get `shutdown_seconds`), the journal is held a moment so no record is half
+   written, and the process ends with 0. A hearing that outlives the grace, or a second signal, ends the process at
+   once, with the journal held.
+
+The next start rebuilds every dictation from its journal before it listens and logs how long that took
+(`journal rebuilt=20 expired=0 broken=0 ms=56`) and when it was ready (`ready ms=62`; `shruti_ready_seconds`). A
+client resuming with its last event gets exactly the events after it, and its speaker is told to send sound again
+from the first part without a phrase (`sendAgainFrom`); a part sent again is heard once.
 
 ## The config file
 
@@ -215,6 +243,7 @@ listen = [
 console = false              # the console page at /; default: on only with allow-local
 metrics_address = "127.0.0.1:9100"  # optional: /metrics, /healthz, /readyz alone, no caller check
 shutdown_seconds = 10        # grace for open connections on shutdown
+drain_grace_seconds = 20     # on SIGTERM or POST /v1/admin/drain: time for hearings under way to end
 hello_seconds = 10           # a client's hello must come within this
 send_seconds = 10            # a client that does not take a message within this is dropped
 message_bytes_max = 1048576  # the largest message a client may send
@@ -419,12 +448,13 @@ scraper on a private network.
 | `shruti_live_updates_total`, `shruti_live_flicker_total` | live words shown, and how often words already shown changed |
 | `shruti_live_streams_opened_total`, `shruti_live_stream_failures_total`, `shruti_live_dropped_ms_total` | a streamer's live pass: streams opened, streams failed, sound dropped from it |
 | `shruti_cut_to_phrase_ms`, `shruti_hearing_ms{recogniser}` | latency histograms, 10 ms to 30 s |
+| `shruti_draining`, `shruti_drain_seconds`, `shruti_ready_seconds` | 1 while the server drains; the last drain's time, from its start to the end of the server; the time from the start to ready (journals rebuilt, listening, models loaded) |
 
 No series holds heard text, sound, a token or a principal. In process, `Metrics::snapshot(Some(&hub))` gives the same
-series as a map.
+series as a map (a `_seconds` series in milliseconds).
 
 - `GET /healthz`: 200 while the process answers. `GET /readyz`: 200 once native models are loaded and no journal
-  write has failed, 503 otherwise. Neither needs a caller or gives detail.
+  write has failed, 503 otherwise and while the server drains. Neither needs a caller or gives detail.
 - **Everything is bounded:** each session's queue (a full one closes that session as `tooSlow`, the dictation never
   waits), the channel to each connection, the time a client has to take a message, message sizes, connections, HTTP
   sessions, blocking threads, and every wait (hello, handshake, headers, poll, shutdown).

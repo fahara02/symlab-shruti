@@ -205,7 +205,15 @@ message ServerEnvelope {
     Refusal refusal = 10;
     Synced synced = 11;
     Readiness readiness = 12;
+    GoAway go_away = 13;
   }
+}
+
+// The last message of a session: the hub drains before a restart or a deploy. Attach again to the
+// same address after `retry_after_ms`, after the last event you have. Not a failure: keep what
+// you kept and do not grow your pause between attempts.
+message GoAway {
+  uint64 retry_after_ms = 1;
 }
 
 // What stands between the dictation and its signature, as the core works it out
@@ -247,6 +255,7 @@ message Welcome {
 message Refusal {
   RefusalKind kind = 1;
   string limit = 2; // for REFUSAL_KIND_OVER_LIMIT
+  uint64 retry_after_ms = 3; // for REFUSAL_KIND_DRAINING: try again after this long
 }
 
 enum RefusalKind {
@@ -258,6 +267,7 @@ enum RefusalKind {
   REFUSAL_KIND_OVER_LIMIT = 5;
   REFUSAL_KIND_NO_ID = 6;
   REFUSAL_KIND_JOURNAL_FAILED = 7;
+  REFUSAL_KIND_DRAINING = 8; // the hub drains before it stops: try again after retry_after_ms
 }
 
 // The last message of a session.
@@ -273,6 +283,7 @@ enum CloseReason {
   CLOSE_REASON_REVOKED = 4;
   CLOSE_REASON_EXPIRED = 5;
   CLOSE_REASON_JOURNAL_FAILED = 6;
+  CLOSE_REASON_DRAINING = 7; // the hub drains; its last message was GoAway
 }
 
 // The client asked for events the hub does not send one by one: start again from this board.

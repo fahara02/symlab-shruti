@@ -114,8 +114,11 @@ export interface ConnectOptions {
    * otherwise, see `reconnectPauseMs`) and starts again from the first once a welcome or an
    * answer arrives, or at once when the browser fires `online`. An HTTP session the server no longer
    * knows (404) is replaced by a fresh one that attaches after the last event. A refusal that may
-   * pass (`speakerPresent`, `overLimit`, `noId`, `journalFailed`) is tried again; any other ends
-   * the session with `closed` and gives the refusal to `onMessage`.
+   * pass (`speakerPresent`, `overLimit`, `noId`, `journalFailed`, `draining`) is tried again; any
+   * other ends the session with `closed` and gives the refusal to `onMessage`. A server that
+   * drains before a restart ends the session with `goAway { retryAfterMs }` (and refuses new
+   * sessions as `draining { retryAfterMs }`): the client comes back to the same URL after that
+   * pause, and neither counts as a failure, so the pause does not grow.
    */
   reconnect?: boolean;
   /**
@@ -139,6 +142,8 @@ export interface Session {
   readonly lastSeq: number;
   /** The last readiness the hub sent; `null` before the first. */
   readonly readiness: Readiness | null;
+  /** Failed attempts since the last welcome; a `goAway` or a `draining` refusal is not one. */
+  readonly failures: number;
   /**
    * Sends a command and resolves with the core's answer. Rejects when the connection dropped or
    * the HTTP session is gone; a resend is safe, as the hub counts a command once.

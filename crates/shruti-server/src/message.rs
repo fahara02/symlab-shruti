@@ -239,6 +239,13 @@ pub enum ServerMessage {
         /// The host's reason.
         detail: String,
     },
+    /// The last message of a session: the hub is going away (a restart or a deploy, see
+    /// [`crate::Hub::drain`]). Attach again to the same address after `retry_after_ms`, after
+    /// the last event you have; this is not a failure, and kept sound stays kept.
+    GoAway {
+        /// How long to wait before attaching again, in milliseconds.
+        retry_after_ms: u64,
+    },
 }
 
 /// Why a session ended.
@@ -258,6 +265,9 @@ pub enum CloseReason {
     Expired,
     /// The journal could not be written; the dictation ended, as it could not be resumed.
     JournalFailed,
+    /// The hub is draining before it stops: attach again after a moment (its last message was
+    /// [`ServerMessage::GoAway`]).
+    Draining,
 }
 
 /// Why a session was not begun. Nothing changed.
@@ -281,6 +291,12 @@ pub enum Refusal {
     NoId,
     /// The journal could not be written.
     JournalFailed,
+    /// The hub is draining before it stops and takes no new session: try again after a moment
+    /// (`retry_after_ms`), at the same address.
+    Draining {
+        /// How long to wait before trying again, in milliseconds.
+        retry_after_ms: u64,
+    },
 }
 
 /// Why a message was not taken.

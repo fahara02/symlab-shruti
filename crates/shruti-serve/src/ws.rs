@@ -21,7 +21,7 @@ use axum::response::{IntoResponse as _, Response};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use shruti_json::reader::JsonProblem;
-use shruti_server::Caller;
+use shruti_server::{Caller, ServerMessage};
 use tokio::sync::mpsc;
 
 use crate::connection::{Busy, ConnectionActivity};
@@ -46,6 +46,11 @@ const CLOSE_INVALID: u16 = 1007;
 const CLOSE_GONE: u16 = 1001;
 /// Close code: the hub's call broke.
 const CLOSE_BROKEN: u16 = 1011;
+/// Close code after `goAway`: the server restarts (RFC 6455's "service restart"); the client
+/// attaches again after the time it was told.
+const CLOSE_RESTART: u16 = 1012;
+/// How long the socket stays open after `goAway`, so the client reads it before the close.
+const GO_AWAY_LINGER: Duration = Duration::from_millis(100);
 
 /// Takes the upgrade of `GET` (HTTP/1.1) or `CONNECT` (HTTP/2) on the WebSocket path: refuses a
 /// foreign origin (403) and an unknown caller (401) before it.
@@ -114,6 +119,9 @@ async fn session(served: Arc<Served>, caller: Caller, socket: WebSocket) {
     // The socket closes only once the client is detached, so a client that saw it close may
     // attach again at once.
     if let Ok((mut sink, code)) = writing.await {
+        if code == CLOSE_RESTART {
+            tokio::time::sleep(GO_AWAY_LINGER).await;
+        }
         close(&served, &mut sink, code).await;
     }
 }
@@ -219,10 +227,16 @@ async fn write(
     heard: Arc<AtomicBool>,
 ) -> (Sink, u16) {
     let mut pings = pinger(served.options.websocket_ping);
+    let mut ending = CLOSE_NORMAL;
     loop {
         let done = match next(&mut out, &mut pings).await {
-            Next::Out(Some(outgoing)) => forward(&served, &mut sink, outgoing).await,
-            Next::Out(None) => Some(CLOSE_NORMAL),
+            Next::Out(Some(outgoing)) => {
+                if matches!(outgoing, Outgoing::Message(ServerMessage::GoAway { .. })) {
+                    ending = CLOSE_RESTART;
+                }
+                forward(&served, &mut sink, outgoing).await
+            }
+            Next::Out(None) => Some(ending),
             Next::Ping => ping(&served, &mut sink, &heard).await,
         };
         if let Some(code) = done {

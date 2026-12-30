@@ -22,7 +22,8 @@ struct Family {
 /// `shruti_phrases_total` or `shruti_events_total{kind="phrase"}`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MetricsSnapshot {
-    /// Every series and its value; histograms as their `_bucket`, `_sum` and `_count` series.
+    /// Every series and its value; histograms as their `_bucket`, `_sum` and `_count` series; a
+    /// `_seconds` series in milliseconds.
     pub series: BTreeMap<String, u64>,
 }
 
@@ -52,12 +53,24 @@ impl Metrics {
         for family in families(self, hub) {
             let _help = writeln!(text, "# HELP {} {}", family.name, family.help);
             let _kind = writeln!(text, "# TYPE {} {}", family.name, family.kind);
+            let seconds = family.name.ends_with("_seconds");
             for (series, value) in &family.samples {
-                let _sample = writeln!(text, "{series} {value}");
+                let _sample = if seconds {
+                    writeln!(text, "{series} {}", seconds_of(*value))
+                } else {
+                    writeln!(text, "{series} {value}")
+                };
             }
         }
         text
     }
+}
+
+/// Milliseconds as seconds with three decimals: a `_seconds` series is kept in milliseconds.
+fn seconds_of(ms: u64) -> String {
+    let whole = ms.checked_div(1_000).unwrap_or(0);
+    let rest = ms.checked_rem(1_000).unwrap_or(0);
+    format!("{whole}.{rest:03}")
 }
 
 /// A series' full name.
@@ -90,7 +103,37 @@ fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
     list.push(sound_sent_family(&counts));
     list.extend(placement_families(&counts));
     list.extend(latency_families(&counts));
+    list.extend(phase_families(metrics.phases()));
     list
+}
+
+/// Draining now, the last drain's time and the time to ready; a time not measured yet has no
+/// series. Kept in milliseconds, written in seconds.
+fn phase_families(phases: crate::drain::Phases) -> Vec<Family> {
+    let timed = |name, help, ms: Option<u64>| Family {
+        name,
+        help,
+        kind: "gauge",
+        samples: ms.map(|ms| (name.to_owned(), ms)).into_iter().collect(),
+    };
+    vec![
+        one(
+            "shruti_draining",
+            "1 while the server drains before a stop, 0 otherwise.",
+            "gauge",
+            u64::from(phases.draining),
+        ),
+        timed(
+            "shruti_drain_seconds",
+            "Seconds the last drain took, from its start to the end of the server.",
+            phases.drain_ms,
+        ),
+        timed(
+            "shruti_ready_seconds",
+            "Seconds from the server's start to ready: journals rebuilt, listening, models loaded.",
+            phases.ready_ms,
+        ),
+    ]
 }
 
 /// Sessions by role, and those closed as too slow.

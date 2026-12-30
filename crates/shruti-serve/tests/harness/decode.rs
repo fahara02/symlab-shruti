@@ -96,6 +96,9 @@ pub fn json(value: &Value, known: &[Settings]) -> In {
         "note" => ServerMessage::Note(json_note(&value["note"])),
         "readiness" => ServerMessage::Readiness(Box::new(json_readiness(&value["readiness"]))),
         "closed" => ServerMessage::Closed(close_reason_named(s(value, "reason"))),
+        "goAway" => ServerMessage::GoAway {
+            retry_after_ms: u(value, "retryAfterMs"),
+        },
         "synced" => return In::Synced(u(value, "ask")),
         "refusal" => return In::Refused(json_refusal(&value["refusal"])),
         other => panic!("the test decoder does not read {other} messages: {value}"),
@@ -194,6 +197,7 @@ fn close_reason_named(name: &str) -> CloseReason {
         "revoked" => CloseReason::Revoked,
         "expired" => CloseReason::Expired,
         "journalFailed" => CloseReason::JournalFailed,
+        "draining" => CloseReason::Draining,
         other => panic!("close reason {other}"),
     }
 }
@@ -209,6 +213,9 @@ fn json_refusal(value: &Value) -> Refusal {
         },
         "noId" => Refusal::NoId,
         "journalFailed" => Refusal::JournalFailed,
+        "draining" => Refusal::Draining {
+            retry_after_ms: u(value, "retryAfterMs"),
+        },
         other => panic!("refusal {other}"),
     }
 }
@@ -289,6 +296,9 @@ fn json_event(value: &Value, known: &[Settings]) -> Event {
                 only: focus["only"].as_bool().unwrap(),
             })
         }
+        "rebuilt" => EventKind::Rebuilt {
+            epoch: shruti_core::Epoch(u32::try_from(u(value, "epoch")).unwrap()),
+        },
         "stopping" => EventKind::Stopping {
             next_part: PartNo(u32::try_from(u(value, "nextPart")).unwrap()),
         },
@@ -403,6 +413,9 @@ pub fn proto(envelope: wire::ServerEnvelope, known: &[Settings]) -> In {
             },
         }),
         M::Closed(closed) => ServerMessage::Closed(proto_close_reason(closed.reason)),
+        M::GoAway(away) => ServerMessage::GoAway {
+            retry_after_ms: away.retry_after_ms,
+        },
         M::Readiness(readiness) => ServerMessage::Readiness(Box::new(proto_readiness(readiness))),
         M::Synced(synced) => return In::Synced(synced.ask),
         M::Refusal(refusal) => return In::Refused(proto_refusal(&refusal)),
@@ -428,6 +441,7 @@ fn proto_close_reason(reason: i32) -> CloseReason {
         wire::CloseReason::Revoked => CloseReason::Revoked,
         wire::CloseReason::Expired => CloseReason::Expired,
         wire::CloseReason::JournalFailed => CloseReason::JournalFailed,
+        wire::CloseReason::Draining => CloseReason::Draining,
         wire::CloseReason::Unspecified => panic!("unspecified close reason"),
     }
 }
@@ -443,6 +457,9 @@ fn proto_refusal(refusal: &wire::Refusal) -> Refusal {
         },
         wire::RefusalKind::NoId => Refusal::NoId,
         wire::RefusalKind::JournalFailed => Refusal::JournalFailed,
+        wire::RefusalKind::Draining => Refusal::Draining {
+            retry_after_ms: refusal.retry_after_ms,
+        },
         wire::RefusalKind::Unspecified => panic!("unspecified refusal"),
     }
 }

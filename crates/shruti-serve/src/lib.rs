@@ -23,7 +23,8 @@
 //!   is the hub's `Observe`.
 //! - The host and origin checks of a browser's requests (`allow-local`, WebSocket) are in the
 //!   router.
-//! - [`config`] and [`app`]: the binary's config file and the server it runs.
+//! - [`config`] and [`app`]: the binary's config file and the server it runs; [`drain`]: its
+//!   graceful drain before a stop (`goAway`, `draining`).
 //! - [`streamers`] and [`live_feed`]: streaming recognisers (`kind = "scribe-realtime"`,
 //!   `"soniox"`) for the live pass, each open part heard as its sound arrives, apart from the
 //!   record path.
@@ -44,6 +45,7 @@ pub mod connection;
 #[doc(hidden)]
 pub mod demo;
 pub mod device_lost;
+pub mod drain;
 #[doc(hidden)]
 pub mod duplex;
 pub mod exposition;

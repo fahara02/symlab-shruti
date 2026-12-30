@@ -6,7 +6,8 @@
 // a dictation gone takes its undelivered events with it. Added here: open and attach with
 // speakerPresent and takeOver, expiry after `expiryMs` without a session, a kill and a restart
 // that keep the journal (events, cuts, ended parts) and lose the sound, `sendAgainFrom` after the
-// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`.
+// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`; a drain before a
+// restart (`goAway` to every session, `draining` refusals, hearings under way finished).
 
 import { createHash } from "node:crypto";
 
@@ -119,12 +120,17 @@ export class FakeHub {
         });
       }
       /** The connection is gone (the network, the hub): both sides see it. */
-      drop() {
+      drop(code = 1006) {
         if (this.readyState >= 2) return;
         this.readyState = 3;
         hub.net.sockets.delete(this);
         hub.disconnected(this);
-        setTimeout(() => this.onclose?.({ code: 1006 }), 0);
+        setTimeout(() => this.onclose?.({ code }), 0);
+      }
+      /** The hub drains: `goAway` last, then the socket closes as a restart (1012) a moment later. */
+      goAway(retryAfterMs) {
+        this.push({ kind: "goAway", retryAfterMs });
+        setTimeout(() => hub.net.deliver(() => this.drop(1012)), 100);
       }
       /** The hub ends the session after a last message. */
       end(value) {
@@ -288,6 +294,7 @@ export class FakeHub {
   }
 
   hello(socket, hello) {
+    if (this.draining !== undefined && this.draining !== null) return socket.end({ kind: "refusal", refusal: { kind: "draining", retryAfterMs: this.draining } });
     let r;
     if (hello.kind === "open") r = this.make(hello.profile);
     else r = this.dictations.get(hello.dictationId);
@@ -383,6 +390,30 @@ export class FakeHub {
       r.sessions.clear();
       r.speaker = null;
     }
+  }
+
+  /** Hearings under way now: a part cut, its sound in, its answer not yet. */
+  hearingsUnderWay() {
+    let count = 0;
+    for (const r of this.dictations.values()) if (!r.gone) for (const cut of r.cuts.values()) if (cut.hearing && !cut.result) count += 1;
+    return count;
+  }
+
+  /**
+   * Drains as the real hub before a restart: new hellos are refused as `draining`, every session
+   * ends with `goAway { retryAfterMs }`, hearings under way get `graceMs` to end (their phrases are
+   * kept), then the process stops (the sound in memory goes) with 0. `restart()` brings it back.
+   */
+  async drain({ retryAfterMs = 1_000, graceMs = 20_000 } = {}) {
+    this.draining = retryAfterMs;
+    for (const socket of [...this.net.sockets]) if (socket.session) socket.goAway(retryAfterMs);
+    const end = Date.now() + graceMs;
+    while (this.hearingsUnderWay() > 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+    // The listeners stay a moment so every goAway is read.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    this.kill();
+    this.draining = null;
+    return { code: 0, signal: null };
   }
 
   /** The hub starts again from its journal: each dictation rebuilt, its expiry running. */

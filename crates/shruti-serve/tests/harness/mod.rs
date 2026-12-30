@@ -21,6 +21,7 @@ pub mod decode;
 pub mod encode;
 pub mod grpc;
 pub mod net;
+pub mod process;
 pub mod raw;
 pub mod server;
 pub mod sse;

@@ -73,6 +73,15 @@ impl Outbox {
         }
     }
 
+    /// Closes the session because the hub drains: `goAway` is its last message.
+    pub(crate) fn go_away(&mut self, retry_after_ms: u64) {
+        if self.closed.is_none() {
+            self.closed = Some(CloseReason::Draining);
+            self.queue
+                .push_back(ServerMessage::GoAway { retry_after_ms });
+        }
+    }
+
     /// The next message.
     pub(crate) fn pull(&mut self) -> Option<ServerMessage> {
         self.queue.pop_front()

@@ -11,7 +11,10 @@
 // (the stream's first response, or a welcome); the pause grows until a welcome or an answer
 // arrives, and is capped (`reconnectPauseMs`). When the
 // server no longer knows an HTTP session (404), the client opens a fresh one that attaches after
-// the last event it has. Not certified, not a medical device.
+// the last event it has. A server that drains before a restart says `goAway { retryAfterMs }` as
+// the session's last message, and refuses new sessions as `draining` meanwhile: the client comes
+// back to the same URL after that pause, planned in the same place as every reconnect, and
+// neither counts as a failure. Not certified, not a medical device.
 
 const HEADER_BYTES = 28;
 /** The first pause before connecting again; it doubles with each failed attempt, up to a cap. */
@@ -27,7 +30,9 @@ const BACKOFF_MAX_MS = 5_000;
 const ERROR_CLOSE_WAIT_MS = 250;
 const POLL_WAIT_S = 25;
 /** Refusals worth trying again after a pause: the hub may say yes a moment later. */
-const PASSING_REFUSALS = new Set(["speakerPresent", "overLimit", "noId", "journalFailed"]);
+const PASSING_REFUSALS = new Set(["speakerPresent", "overLimit", "noId", "journalFailed", "draining"]);
+/** The pause after `goAway` or a `draining` refusal when the server names none. */
+const AWAY_DEFAULT_MS = 1_000;
 
 /** Opens or attaches to a dictation and keeps the session going. */
 export async function connect(options) {
@@ -95,6 +100,9 @@ class Session {
     this.waiting = false;
     this.link = null;
     this.lease = typeof this.hello.lease === "string" ? this.hello.lease : null;
+    // Set by goAway (or a draining refusal): the next reconnect waits this long, and the
+    // attempts start again from the first, as the server went away on purpose.
+    this.awayMs = null;
   }
 
   /** The first connection: a refusal rejects. */
@@ -164,8 +172,10 @@ class Session {
   /**
    * The connection dropped: connect again. The one place a reconnect is planned: after
    * `reconnectPauseMs(attempt, urgent())`, or at once when the browser says it is `online` again
-   * (the attempts then start again from the first). A refusal that may pass is tried again the
-   * same way; any other ends the session.
+   * (the attempts then start again from the first). After `goAway` or a `draining` refusal the
+   * attempts start again from the first and the one pause is the server's `retryAfterMs`: a
+   * restart is no failure. A refusal that may pass is tried again the same way; any other ends
+   * the session.
    */
   dropped() {
     if (this.waiting) return;
@@ -176,8 +186,15 @@ class Session {
     }
     this.waiting = true;
     this.onState("reconnecting");
-    const pause = reconnectPauseMs(this.attempt, Boolean(this.urgent()));
-    this.attempt += 1;
+    let pause;
+    if (this.awayMs !== null) {
+      pause = this.awayMs;
+      this.awayMs = null;
+      this.attempt = 0;
+    } else {
+      pause = reconnectPauseMs(this.attempt, Boolean(this.urgent()));
+      this.attempt += 1;
+    }
     const events = typeof globalThis.addEventListener === "function" ? globalThis : null;
     let timer = null;
     const again = () => {
@@ -192,6 +209,7 @@ class Session {
       this.open(this.resumeHello()).then(() => { this.waiting = false; }, (problem) => {
         this.waiting = false;
         const refusal = problem && problem.refusal;
+        if (refusal?.kind === "draining") this.away(refusal.retryAfterMs);
         if (refusal && !PASSING_REFUSALS.has(refusal.kind)) {
           this.closing = true;
           this.onState("closed");
@@ -207,6 +225,16 @@ class Session {
     };
     timer = setTimeout(again, pause);
     events?.addEventListener("online", online);
+  }
+
+  /** The server drains before a restart: the next reconnect waits `ms`, as no failure. */
+  away(ms) {
+    this.awayMs = Number.isSafeInteger(ms) && ms >= 0 ? ms : AWAY_DEFAULT_MS;
+  }
+
+  /** Failed attempts since the last welcome or answer: the pause before the next grows with it. */
+  get failures() {
+    return this.attempt;
   }
 
   /** The server no longer knows this HTTP session: drop it, and the next connection opens a fresh one. */
@@ -256,6 +284,10 @@ class Session {
       }
       case "closed":
         if (value.reason !== "tooSlow") this.closing = true;
+        break;
+      case "goAway":
+        // The session's last message: the connection closes next, and the client comes back.
+        this.away(value.retryAfterMs);
         break;
     }
     this.onMessage(value);
@@ -375,6 +407,7 @@ class Session {
       if (response.status !== 200) throw await refusedResponse("poll", response);
       const { messages } = await response.json();
       for (const message of messages) this.deliver(message);
+      if (messages.some((message) => message.kind === "goAway")) throw new Error("the server went away");
       return messages.some((message) => message.kind === "closed");
     };
     if (first) await once(0);
