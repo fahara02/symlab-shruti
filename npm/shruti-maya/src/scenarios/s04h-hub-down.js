@@ -26,7 +26,7 @@ export default {
     await ctx.sleep(downMs);
     const restartAt = Date.now();
     await ctx.hub.restart();
-    const resumed = await ctx.waitState(log, "speaking", 15_000);
+    const resumed = await ctx.waitOnline(log, 15_000);
     const resumeMs = resumed === null ? null : Date.now() - restartAt;
     ctx.expect("resume <= 5 s after the hub restarts (from the journals)", resumeMs !== null && resumeMs <= 5_000, resumeMs === null ? `not resumed (shows ${ctx.stateKind(log)})` : `${resumeMs} ms`);
     ctx.expect("the capture survives", capture.live || capture.why === "ended", `capture ${capture.live ? "live" : capture.why}`);

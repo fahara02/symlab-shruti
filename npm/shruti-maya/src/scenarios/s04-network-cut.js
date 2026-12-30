@@ -26,7 +26,7 @@ export default {
     await ctx.sleep(Math.max(0, cutMs - (Date.now() - cutAt)));
     const restoredAt = Date.now();
     ctx.hub.net.restore();
-    const resumed = await ctx.waitState(log, "speaking", 15_000);
+    const resumed = await ctx.waitOnline(log, 15_000);
     ctx.expect("resumed <= 2 s after the restore", resumed !== null && resumed <= 2_000, resumed === null ? "not resumed within 15 s" : `${resumed} ms`);
     // Catch-up: the sound kept while offline reaches the hub at 4x real time or faster.
     const backlogEnd = Math.floor(((restoredAt - capture.startedAt) * 16_000) / 1000);

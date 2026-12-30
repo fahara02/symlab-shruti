@@ -191,6 +191,12 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       return reached ? Date.now() - began : null;
     };
     ctx.stateKind = (log) => log.handle.state()?.kind;
+    /** Waits until the link is back (the state is neither offline nor connecting); ms or null. */
+    ctx.waitOnline = async (log, ms) => {
+      const began = Date.now();
+      const back = await ctx.until(() => !["offline", "connecting"].includes(ctx.stateKind(log)), ms, 5);
+      return back ? Date.now() - began : null;
+    };
     /** Speech of about `ms`, phrases and pauses. */
     ctx.talk = (ms, o) => ctx.speech(ctx.phrases(ms, o));
     /** Orphan rows: none within 10 s; a recount later (+180 s, +18 s in the fast profile). */
