@@ -16,8 +16,13 @@ import { coded } from "./dictation.js";
 
 /** The longest a new speaker waits for the capture it replaced to keep its last rows. */
 const WRITER_WAIT_MS = 2_000;
-/** How often a worker looks whether another worker took the speaker lock it watches for. */
-const HELD_POLL_MS = 200;
+/**
+ * How often a worker looks whether another worker took the speaker lock it watches for: often
+ * at first (a takeover takes it at once, and may let it go soon), then seldom.
+ */
+const HELD_POLL_FIRST_MS = 40;
+const HELD_POLL_FIRST_COUNT = 50;
+const HELD_POLL_MS = 250;
 /** Tries to become the hub's speaker after the speaker worker went (the hub may not know yet). */
 const ADOPT_TRIES = 6;
 const ADOPT_RETRY_MS = 300;
@@ -118,8 +123,10 @@ export async function watchHeld(env, id, stillWatching) {
   for (;;) {
     if (env.speakerHeld) {
       // First a beat: this worker's own lock, just let go, is free only once its release ran.
+      let polls = 0;
       do {
-        await sleep(HELD_POLL_MS, true);
+        await sleep(polls < HELD_POLL_FIRST_COUNT ? HELD_POLL_FIRST_MS : HELD_POLL_MS, true);
+        polls += 1;
         if (!stillWatching()) return;
       } while (!(await env.speakerHeld(id)));
     }
@@ -143,7 +150,20 @@ export async function adopt(d) {
   const journal = d.env.journal;
   if (!journal?.locked || !d.env.speakerLock || d.ended || d.capture || d.id === null) return;
   if (![...d.tabs.values()].some((tab) => tab.role === "speaker")) return;
-  if ((await keptRows(journal, d.id)).length === 0) return;
+  // The gone capture's last rows are kept first (it lets the speaker lock go before them).
+  const releaseWriter = await takeWriter(d.env, d.id);
+  try {
+    await adoptKept(d, journal);
+  } finally {
+    releaseWriter();
+  }
+}
+
+async function adoptKept(d, journal) {
+  // Rows the gone worker left of parts the hub has finished (this worker heard them end, but
+  // knew nothing of those rows then) go now; only the others are sent again.
+  await journal.heal?.(d.id);
+  if (d.capture || (await keptRows(journal, d.id)).length === 0) return;
   let release;
   try {
     release = await d.env.speakerLock(d.id, false, () => {});

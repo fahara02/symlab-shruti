@@ -25,7 +25,7 @@ async function until(ready, ms = 5_000) {
 function speakerHub() {
   const hub = { dictations: new Map(), stalled: new Set() };
   const record = (id) => {
-    if (!hub.dictations.has(id)) hub.dictations.set(id, { sound: new Map(), cuts: new Map(), ended: new Map(), writers: new Map(), speaker: null, sessions: new Set(), events: 0 });
+    if (!hub.dictations.has(id)) hub.dictations.set(id, { sound: new Map(), cuts: new Map(), ended: new Map(), writers: new Map(), speaker: null, sessions: new Set(), events: 0, log: [] });
     return hub.dictations.get(id);
   };
   const covered = (r, part) => {
@@ -41,9 +41,19 @@ function speakerHub() {
     for (const c of r.cuts.values()) start = Math.max(start, c.partStart + c.length);
     return { part, start };
   };
+  /** Sends a session the events it has not had, in order (a new session: those after its receivedSeq). */
+  const deliver = (s, r) => {
+    while (s.up && !s.quiet && s.lastSeq < r.log.length) {
+      const event = r.log[s.lastSeq];
+      s.lastSeq += 1;
+      s.options.onMessage({ kind: "event", event });
+    }
+  };
   const emit = (r, event) => {
     r.events += 1;
-    for (const s of r.sessions) if (s.up) setTimeout(() => s.up && s.options.onMessage({ kind: "event", event: { seq: r.events, ...event } }), 1);
+    r.log.push({ seq: r.events, ...event });
+    // A `quiet` session (its worker about to die) hears no more events.
+    for (const s of r.sessions) setTimeout(() => deliver(s, r), 1);
   };
   const hear = (r, part) => {
     const cut = r.cuts.get(part);
@@ -70,7 +80,7 @@ function speakerHub() {
     }
     const session = {
       dictationId: id,
-      lastSeq: 0,
+      lastSeq: Math.min(hello.receivedSeq ?? 0, r.log.length),
       up: true,
       options,
       device,
@@ -120,7 +130,8 @@ function speakerHub() {
     if (hello.role === "speaker") r.speaker = session;
     options.onState("open");
     const at = next(r);
-    options.onMessage({ kind: "welcome", dictationId: id, role: hello.role, latestSeq: 0, nextPart: at.part, nextPartStart: at.start });
+    options.onMessage({ kind: "welcome", dictationId: id, role: hello.role, latestSeq: r.log.length, nextPart: at.part, nextPartStart: at.start });
+    setTimeout(() => deliver(session, r), 1);
     return session;
   };
   hub.covered = covered;
@@ -288,4 +299,29 @@ test("a second device: a plain speak is refused, a takeover leaves the first dev
   assert.equal(heard, captured, `every sample heard once (parts ${parts.join(", ")})`);
   assert.equal(one.store.rows.size, 0, "no row left on the first device (it saw its parts end)");
   assert.equal(two.store.rows.size, 0, "no row left on the second device");
+});
+
+test("no SharedWorker: rows a closed speaker tab left of parts the hub already finished go from the device", async () => {
+  const hub = speakerHub();
+  const profile = await browser("device");
+  const a = worker(hub, profile, "a");
+  await a.call({ t: "attach", dictationId: "v1", role: "speaker" });
+  const portA = {};
+  await a.call({ t: "speak", dictationId: "v1", port: portA });
+  let captured = voice(portA, 1_000);
+  const b = worker(hub, profile, "b");
+  await b.call({ t: "attach", dictationId: "v1", role: "speaker" });
+  const portB = {};
+  await b.call({ t: "speak", dictationId: "v1", port: portB, steal: true });
+  captured += voice(portB, 2_000);
+  await sleep(300);
+  // B's tab closes after the hub took and heard all it sent; its worker dies before it saw that.
+  const r = hub.dictations.get("v1");
+  for (const s of r.sessions) if (s.options.hello.role === "speaker") s.quiet = true;
+  await b.call({ t: "leave", dictationId: "v1" });
+  b.kill();
+  await until(() => a.state() === "speakerGone");
+  await until(() => ledger(hub).heard === captured && profile.store.rows.size === 0);
+  assert.equal(ledger(hub).heard, captured, "every sample heard once");
+  assert.equal(profile.store.rows.size, 0, "no row left on the device");
 });
