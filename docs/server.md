@@ -369,6 +369,10 @@ fallback = "rules"               # the rule placer takes over when the model fai
   `names` as other names, its `words` as terms.
 - An AI placer is used only when a profile names one; the binary is built with the cargo feature `ai-placers` (on by
   default).
+- `[sankshep]` (off unless `enabled = true`; gated) takes compressed parts from browsers and decodes them in a
+  supervised sidecar (`decoder`, `pinned`, `timeout_ms`, `restarts_max`, `store_bytes_max`). A `scribe` or `deepgram`
+  recogniser's `accepts` (`["pcm16", "ogg-opus"]` by default, from the providers' documentation) says whether it may be
+  sent a part's Ogg file as it is. See [sankshep.md](sankshep.md) and [sankshep-providers.md](sankshep-providers.md).
 
 ## The transports in detail
 

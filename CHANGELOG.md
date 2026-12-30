@@ -8,6 +8,13 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Upgrading
 
+- Sankshep, the compressed sound path, is new in this release. It uses the Opus codec. It is
+  **off by default everywhere and gated**: leave it off until the gate in `docs/sankshep.md` has
+  passed with real recognisers (Tula on the benchmark clips at 24 and 32 kbit/s, a WER rise of at
+  most 0.5 pp, no drop in key-term recall). Nothing changes unless a hub sets
+  `[sankshep] enabled = true` and a page sets the browser package's `sankshep` option.
+- `shruti_hear::Request` gained the optional `compressed` sound (`Request::new` leaves it `None`).
+  `shruti_setu::Provider` gained `accepts`, with a default of PCM only.
 - A browser package of this release says `segment` on the cut (or discard) of the first part after a device change, a
   lost microphone or a gap (Ison 1.4's marks), which a hub older than this release refuses as an unknown key: ship the
   hub first, or set `segmentMarks: false` in the browser package while older hubs are in use. With it off the parts
@@ -74,6 +81,44 @@ All notable changes to Symlab Shruti are documented here. The format follows
   (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
 
 ### Added
+
+- Sankshep (gated, off by default; `docs/sankshep.md`). On a weak link, or when unconfirmed sound
+  piles up, a browser may send a whole part as Opus packets that Ison encoded once on the device.
+  - The hub takes such a part only with `[sankshep] enabled = true`, which it advertises as
+    `sankshep: true` in every welcome.
+  - The hub decodes the packets in a supervised sidecar process, `shruti-sankshep-sidecar`, a new
+    crate. The sidecar links libopus 1.6.1 through `opus` and `opusic-sys`, behind its `libopus`
+    feature, so no C runs in the hub and libopus is not in shruti-core. The hub restarts it with a
+    budget and backoff, enforces a deadline per part, isolates its crashes, and refuses a sidecar
+    that names another decoder than `pinned`.
+  - The engine gets the decoded samples as an ordinary `sound`. A part the hub cannot decode is
+    refused (`sankshep not decoded`), and the client sends it again as PCM.
+  - The packets are kept as received, never re-encoded. `forward_sound` posts a Sankshep part as
+    its Ogg file, with `Shruti-Compressed-Sha256` and `Shruti-Sound-Sha256`. Its phrase carries
+    `compressedSha256` beside `soundSha256`.
+- Per-recogniser `accepts` (`["pcm16", "ogg-opus"]`). A Sankshep part's Ogg file goes straight to
+  a recogniser whose endpoint's documentation lists Ogg Opus, and every other recogniser gets the
+  decoded samples. The defaults come from the providers' current documentation
+  (`docs/sankshep-providers.md`): `scribe` (batch) and `deepgram` (pre-recorded) take both
+  formats; Scribe realtime, Soniox and OpenRouter take PCM only.
+- shruti-browser: the `sankshep` option, `true` or `{ backlogMs, weakLink, force,
+  encodeTimeoutMs }`, off by default.
+  - With a hub whose welcome says `sankshep: true`, a part may go whole as Opus packets that
+    Ison's capture worker encoded at the part's cut. The codec is chosen per part at its first
+    sample, on a weak link or a growing backlog.
+  - The packets are kept sealed in a `sankshep` journal row beside the part's PCM. They are sent
+    again unchanged after a reconnect and moved by a re-home. A part never goes both ways.
+  - If Ison cannot encode in time, or the hub answers `sankshep not decoded`, the part goes as PCM.
+    The last part at a stop always goes as PCM.
+- Maya: S20 sends Sankshep parts through a short drop and a re-home with zero loss, on both hubs.
+  The fake hub takes Sankshep with a fake lossless codec, and the real hub decodes it through a
+  fake decoder sidecar.
+- Tula: `sankshep-gate`.
+  - It encodes WAV clips with ffmpeg (libopus) at 24 and 32 kbit/s and decodes them back.
+  - It scores the recogniser it is given on the original and on each copy. It reports WER, CER and
+    key-term recall per clip and overall, with their changes in percentage points.
+  - It passes when the WER rises by at most 0.5 pp and key-term recall holds.
+  - It keeps no clips and calls no recogniser itself.
 
 - Ison 1.4's capture marks in `npm/shruti-browser` (`docs/host-api.md`, Capture segments), feature-detected, so Ison
   1.3 behaves as before. A `deviceChange` (another device, or a new sample rate) or a `micLost` cuts the open part at

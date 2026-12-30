@@ -240,6 +240,12 @@ The post never holds the dictation up, and the sound is kept until the host has 
 - Sound waiting to be forwarded counts against the dictation's own sound room (`keptSoundMsMax`). When it is full, new
   sound is refused typed (`overLimit`, limit `kept_sound_ms_max`), never dropped silently.
 
+A part that came as Sankshep (the optional compressed path, off by default; [sankshep.md](sankshep.md)) is posted as
+the Ogg file of the packets the client sent, never encoded again: `Content-Type: audio/ogg; codecs=opus`,
+`Shruti-Sha256` over the Ogg body, `Shruti-Sound-Sha256` over the samples the hub's pinned decoder made of it, and
+`Shruti-Compressed-Sha256`, the phrase's `compressedSha256`: the SHA-256 of each packet's length (u16, little-endian)
+and bytes, in order. The phrase of such a part carries `compressedSha256` beside `soundSha256`.
+
 ## A part's label and when it was said
 
 A client may put two things on a `cut`: `label` (up to 32 letters, digits, `-` or `_`; the host defines what it means,
