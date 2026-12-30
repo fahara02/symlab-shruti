@@ -146,7 +146,21 @@ impl Served {
         if let Some((dictation, part)) = &cut {
             self.metrics.cut_sent(dictation, *part);
         }
+        let sound = if let (ClientCommand::Sound(frame), Some(session)) =
+            (&message.command, link.session())
+        {
+            let dictation = session.dictation().as_str();
+            self.metrics
+                .nadi()
+                .sound(dictation, frame.part.0, frame.offset.0);
+            Some(std::time::Instant::now())
+        } else {
+            None
+        };
         let sent = link.send(message).await;
+        if let Some(began) = sound {
+            self.metrics.nadi().frame_handled(began.elapsed());
+        }
         if let (Some((dictation, part)), false) = (&cut, matches!(sent, Ok(Answer::Taken))) {
             self.metrics.cut_withdrawn(dictation, *part);
         }

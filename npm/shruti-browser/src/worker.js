@@ -106,6 +106,8 @@ function start(config) {
     speakerSilentMs: config.speakerSilentMs,
     handOver: config.handOver !== false,
     every: (ms, work) => setInterval(() => work().catch(() => {}), ms),
+    cancelEvery: (timer) => clearInterval(timer),
+    nadi: config.nadi ?? {},
   });
   journalOwner = config.journal ? config.journal.owner : null;
   const journal = coordinator.env.journal;

@@ -152,3 +152,16 @@ test("an error followed by a close reconnects once, not twice", async () => {
   assert.equal(states.filter((s) => s === "reconnecting").length, 1);
   session.closing = true;
 });
+
+// covers: REQ-NADI-009
+test("a resume carries the hello's traceparent", async () => {
+  const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  plan = () => welcome;
+  const session = await open({ hello: { kind: "attach", dictationId: "d1", role: "speaker", receivedSeq: 0, traceparent } });
+  sockets[0].readyState = 3;
+  sockets[0].onclose({ code: 1006 });
+  assert.ok(await until(() => sockets.length >= 2 && sockets[1].sent.length > 0, 3_000));
+  const hellos = sockets.map((socket) => JSON.parse(socket.sent[0]));
+  assert.deepEqual(hellos.map((hello) => hello.traceparent), [traceparent, traceparent]);
+  session.closing = true;
+});

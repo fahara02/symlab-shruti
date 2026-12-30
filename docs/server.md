@@ -453,6 +453,23 @@ scraper on a private network.
 No series holds heard text, sound, a token or a principal. In process, `Metrics::snapshot(Some(&hub))` gives the same
 series as a map (a `_seconds` series in milliseconds).
 
+The budgets (P1 to P17: click to first frame, speech to live words, part end to saved, back to resumed, samples
+missing, duplicates, frame handling, restart to resumed, consent withdrawn to stopped, live-word churn, the devices'
+stats) are on the same exposition with fixed buckets, and `[nadi]` in the config adds a bounded `site` label to them and
+an optional OTLP/HTTP export (off by default):
+
+```toml
+[nadi]
+site = "north-1"
+[nadi.otlp]
+endpoint = "http://127.0.0.1:4318"
+every_seconds = 30
+traces = true
+```
+
+Alerts (P6 samples lost, P7 duplicates that got through, P13 restart slower than 5 s) are logged, counted in
+`shruti_alerts_total{budget}` and given to the committer's pull. See [nadi.md](nadi.md).
+
 - `GET /healthz`: 200 while the process answers. `GET /readyz`: 200 once native models are loaded and no journal
   write has failed, 503 otherwise and while the server drains. Neither needs a caller or gives detail.
 - **Everything is bounded:** each session's queue (a full one closes that session as `tooSlow`, the dictation never

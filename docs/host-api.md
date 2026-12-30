@@ -367,6 +367,19 @@ counted. A report that is not of that form is refused by name (`message.command.
 an unknown key); one report names at most 100000 parts. The hub keeps at most 10000 reports not yet pulled; past it the
 oldest go.
 
+## Telemetry in the pull (Nadi)
+
+Each commit of a dictation whose browser sent a `traceparent` carries the hub's span of that trace as `traceparent`;
+pass it on to the archive call. The pull also gives, each once:
+
+- `{ "kind": "deviceStats", "dictationId", "tenant", "onBehalfOf", "traceparent", "stats": { … } }`: a speaker's
+  report of what its device measured (`stats` command);
+- `{ "kind": "alert", "budget", "value", "limit", "dictationId", "part", "site" }`: a budget that must hold broke
+  (P6 samples lost, P7 duplicates that got through, P13 restart slower than 5 s); only in a pull without `tenant`.
+
+The committer reports its duplicates since its last report with `POST /v1/admin/duplicates`
+`{ "refused": 2, "passed": 0 }` (204); a duplicate that passed raises a P7 alert. See [nadi.md](nadi.md).
+
 ## The browser client's device journal (Sanchay)
 
 `@fhr-den/symlab-shruti-browser` keeps each recording's sound on the device until the hub confirms it heard each part.

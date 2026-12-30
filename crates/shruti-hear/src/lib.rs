@@ -41,7 +41,8 @@ pub use http::{
     ANSWER_BYTES_DEFAULT, ANSWER_BYTES_MAX, AnswerPaths, Body, CONNECT_TIMEOUT_DEFAULT_MS,
     CONNECT_TIMEOUT_MAX_MS, Field, HttpJsonRecogniser, HttpJsonSettings, HttpRecogniser,
     HttpSettings, HttpSetupError, PROMPT_CHARS_DEFAULT, PROMPT_CHARS_MAX, SOUND_BYTES_DEFAULT,
-    SOUND_BYTES_MAX, Secret, Sent, TRANSCRIPTIONS_PATH, WORD_LIST_DEFAULT, WORD_LIST_MAX,
+    SOUND_BYTES_MAX, Secret, Sent, TRANSCRIPTIONS_PATH, TraceSource, WORD_LIST_DEFAULT,
+    WORD_LIST_MAX,
 };
 pub use listen::{Listen, LiveSound};
 pub use place::{Place, RulePlace};

@@ -85,6 +85,10 @@ A service that opens sessions for people adds `onBehalfOf: "<person>"` to either
 Only a caller allowed to delegate may send it; the hub checks that right again for every message, and a revoke by
 either name ends the session.
 
+Either hello may carry the dictation's W3C trace context, `traceparent: "00-<trace id>-<parent id>-<flags>"` (over
+HTTP also the `traceparent` header of `POST /v1/sessions`). One that does not fit the W3C form is ignored, never
+refused. See [nadi.md](nadi.md).
+
 ### Commands
 
 ```js
@@ -97,6 +101,7 @@ either name ends the session.
 | `cut` | `part`, `partStart`, `length`, `voiced?` (default `true`: the client's speech detector heard a voice; with `false` the part is heard with no word list, or not at all under the profile's `hearUnvoiced = "skip"`, and a part too short for every recogniser, or answered with no text, ends as silence, a `notHeard` event with the reason `unvoiced` and its `start` and `length`, instead of "not understood"; words written for it anyway come as a phrase with `fromUnvoiced: true`; gRPC: `Cut.voiced`, unset is `true`) |
 | `discard` | `part`, `partStart?`, `length?`, `why?`: the part's first sample on the dictation's clock, its samples (above 0, `partStart + length` within u64) and why the client dropped it, `silent` (judged silent under the cut policy `voicedRule: "share"`) or `short` (a tail too short to hold words). Each optional (a bare discard still works); a bad one is refused by name (`message.command.partStart`, `.length`, `.why`). The hub takes them off before the engine reads the command and adds them to the part's `discarded` event (`{ kind: "discarded", part, partStart, length, why }`) for every session and the committer; JSON transports (WebSocket, HTTP), not gRPC yet |
 | `lostOnDevice` | `part`, `last`, `why` (`keyLost` or `evicted`), `bytes?`: parts the client lost on its device; answered by the hub itself and kept for the committer (`docs/host-api.md`), never passed to the engine; speaker only; WebSocket and HTTP |
+| `stats` | `seq`, then any of `final`, `clickToFirstFrameMs`, `stopToDrainedMs`, `keptParts`, `keptBytes`, `quota`, `silentSamples`, `discarded`, `longTasks`, `longTaskMaxMs`, `captureCpuPermille`, `heapBytes`, `reconnects`, `resumedMs`, `catchUpPermille`: the device's measurements ([nadi.md](nadi.md)); answered by the hub itself (`taken`, `alreadyHad` for a `seq` already had), never passed to the engine; speaker only; WebSocket and HTTP |
 | `pause`, `unpause` | |
 | `language` | `code` |
 | `focus` | `field?`, `row?`, `only?` |

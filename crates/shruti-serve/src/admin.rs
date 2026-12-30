@@ -23,6 +23,7 @@ use crate::served::{Peer, Served};
 
 mod drain;
 mod fields;
+mod nadi;
 
 use fields::{open_fields, owner_parts};
 
@@ -105,6 +106,7 @@ pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
         .route("/v1/admin/commits/ack", post(ack))
         .route("/v1/admin/live", post(live).get(live_state))
         .route("/v1/admin/drain", post(drain::drain))
+        .route("/v1/admin/duplicates", post(nadi::duplicates))
         .with_state(state)
 }
 
@@ -336,6 +338,7 @@ async fn ungrant(
     _admitted: Admitted,
     body: String,
 ) -> Response {
+    let began = std::time::Instant::now();
     let taken = (|| {
         let object = body_of(&body)?;
         let id = name(&object, "dictationId")?;
@@ -349,7 +352,14 @@ async fn ungrant(
         Ok(())
     })();
     match taken {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            state
+                .served
+                .metrics
+                .nadi()
+                .consent_withdrawn(began.elapsed());
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(refused) => refused,
     }
 }
@@ -431,6 +441,7 @@ fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
     let mut found = lost_for(state, tenant);
     found.extend(sound_failures(state));
     found.extend(device_lost_for(state, tenant));
+    found.extend(nadi::pulled(state, tenant));
     for id in hub.dictation_ids() {
         if found.len() >= max {
             break;
@@ -443,6 +454,7 @@ fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
             continue;
         }
         let room = max.saturating_sub(found.len());
+        let trace = state.served.metrics.nadi().traceparent(id.as_str());
         for event in hub.events_after(&id, Seq(0), room).unwrap_or_default() {
             let mut value = event_json(&event);
             if let Some(mark) = state.served.marks.of_event(id.as_str(), &event) {
@@ -450,7 +462,7 @@ fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
             }
             found.push(json!({
                 "dictationId": id.as_str(), "tenant": owner_tenant, "onBehalfOf": person,
-                "seq": event.seq.0, "event": value,
+                "seq": event.seq.0, "event": value, "traceparent": trace,
             }));
         }
     }
@@ -476,6 +488,7 @@ async fn ack(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: St
         let seq = one.get("seq").and_then(Value::as_u64);
         if let (Some(id), Some(seq)) = (id, seq) {
             let _known = state.served.hub.ack(&id, Seq(seq));
+            state.served.metrics.nadi().acked(id.as_str(), seq);
         }
     }
     StatusCode::NO_CONTENT.into_response()

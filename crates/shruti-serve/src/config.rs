@@ -21,7 +21,10 @@ use crate::served::TransportLimits;
 use crate::worlds::{ConfigWorlds, Maker, MakerPlan};
 
 mod host;
+mod nadi;
 mod recognisers;
+
+pub use nadi::NadiPlan;
 
 use recognisers::{RecogniserSection, check_names, recognisers};
 
@@ -41,6 +44,8 @@ struct File {
     #[serde(default)]
     profiles: BTreeMap<String, ProfileSection>,
     admin: Option<AdminSection>,
+    #[serde(default)]
+    nadi: nadi::NadiSection,
 }
 
 /// `[admin]`: the host's listener (`docs/host-api.md`).
@@ -154,7 +159,9 @@ pub struct ListenerPlan {
     pub tls: Option<(PathBuf, PathBuf)>,
 }
 
-/// A checked config: everything the server needs, nothing started yet.
+/// A checked config: everything the server needs, nothing started yet. Made only by the
+/// config check, so a later release may add fields.
+#[non_exhaustive]
 pub struct Plan {
     /// The listeners.
     pub listeners: Vec<ListenerPlan>,
@@ -186,6 +193,8 @@ pub struct Plan {
     pub connection: crate::listen::ConnectionLimits,
     /// Time between WebSocket pings.
     pub websocket_ping: std::time::Duration,
+    /// The telemetry: the `site` label and the OTLP export (`[nadi]`).
+    pub nadi: NadiPlan,
 }
 
 impl Plan {
@@ -241,6 +250,7 @@ pub fn check(
     let admin = host::admin_plan(file.admin.as_ref(), &access, environment, &mut problems);
     let recognisers = recognisers(&file.recognisers, environment, &mut problems);
     check_names(&file, &hub, &mut problems);
+    let nadi = nadi::nadi_plan(&file.nadi, environment, &mut problems);
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -253,11 +263,7 @@ pub fn check(
         limits: crate::server_limits::limits(&file.server),
         listen: crate::server_limits::listen_settings(&file.server),
         profiles,
-        blocking_threads_max: file
-            .server
-            .blocking_threads_max
-            .unwrap_or(BLOCKING_THREADS_DEFAULT)
-            .max(1),
+        blocking_threads_max: blocking_threads(&file.server),
         metrics_address,
         admin,
         console: file
@@ -267,7 +273,16 @@ pub fn check(
         allowed_origins,
         connection: crate::server_limits::connection_limits(&file.server),
         websocket_ping: crate::server_limits::websocket_ping(&file.server),
+        nadi,
     })
+}
+
+/// Threads for the hub's calls: as the file says, at least one.
+fn blocking_threads(server: &ServerSection) -> usize {
+    server
+        .blocking_threads_max
+        .unwrap_or(BLOCKING_THREADS_DEFAULT)
+        .max(1)
 }
 
 /// The hub's settings and its expiry, without profiles.

@@ -12,6 +12,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
   refuses as an unknown key: ship the hub first, or set `handOver: false` in the browser package while older hubs are
   in use. Older clients keep working with this hub: a speaker that does not say `handsOver` is replaced at once, as
   before.
+- `shruti_serve::Plan` is now `#[non_exhaustive]` and gained the `admin` and `nadi` fields. It
+  was always made by the config check, never by hand; code that built or fully destructured it
+  must use the check instead.
 - Ship the hub before the browser package. A hub older than this release ends the session on
   the new `lostOnDevice` command (and refuses a cut carrying `rehomedFrom`). While older hubs are
   still in use, set `journal.reportLost: false` in the browser package: that is the bridge
@@ -72,6 +75,25 @@ All notable changes to Symlab Shruti are documented here. The format follows
   fake hub leads handovers as the real hub, and scenario MD-offline covers a first device gone at the takeover and
   back 30 s later. REQ-SERVER-033 to 036, REQ-SERVE-061, REQ-SANCHAY-015, REQ-MAYA-010.
 
+- Nadi, the telemetry (`shruti-serve`, `shruti-hear`, the browser package and the client; `docs/nadi.md`,
+  REQ-NADI-001 to REQ-NADI-011). A hello may carry a W3C `traceparent` (or, over HTTP, the header of
+  `POST /v1/sessions`); one that does not fit is ignored. The hub derives its own span and sends it as `traceparent`
+  to HTTP recognisers (new `HttpRecogniser::set_trace` and `TraceSource` in `shruti-hear`), the vocabulary hook and the
+  sound sink, and gives it on every commit in the committer's pull. A speaker may send `{ kind: "stats", seq, ... }`
+  over its session: answered by the hub itself (`taken`, `alreadyHad`, `notAllowed`), counted in the metrics and
+  pulled once as `deviceStats`. The budgets P1 to P17 the hub can measure or is told are new series on `GET /metrics`
+  with fixed bucket bounds (`shruti_click_to_first_frame_ms`, `shruti_speech_to_live_words_ms`,
+  `shruti_part_end_to_saved_ms`, `shruti_back_to_resumed_ms{side}`, `shruti_samples_missing_total`,
+  `shruti_duplicates_*_total`, `shruti_frame_handling_us`, `shruti_restart_to_resumed_ms`,
+  `shruti_consent_withdrawn_to_stopped_ms`, `shruti_live_words_*_total`, the devices' gauges and counters,
+  `shruti_resident_bytes`), with an optional bounded `site` label (`[nadi] site`). Typed alerts (P6 samples lost,
+  P7 duplicates passed, P13 restart over 5 s) are logged, counted (`shruti_alerts_total{budget}`) and pulled as
+  `alert`. `POST /v1/admin/duplicates` takes the committer's duplicate counts. An optional OTLP/HTTP JSON export of
+  the metrics and of a span per heard part (`[nadi.otlp]`, off by default) uses the HTTP client already in the build.
+  New public items: the module `shruti_serve::nadi`, `Metrics::with_nadi` and `Metrics::nadi`,
+  `config::NadiPlan` and `Plan::nadi`, `Spool::keep_traced`, `HttpHooks::vocabulary_traced`. The browser package
+  takes `nadi: { traceparent, stats }`, both off by default; the client sends a hello's `traceparent` again on its
+  own resumes. Ship the hub first: an older hub ends the session on `stats` and refuses a hello with `traceparent`.
 - Graceful drain and fast resume (`shruti-server`, `shruti-serve`, the clients). On SIGTERM or SIGINT, or
   `POST /v1/admin/drain` with an optional `{ graceMs }`, the server drains: `/readyz` answers 503 at once (`/healthz`
   stays 200); a new session or dictation is refused as `draining` with `retryAfterMs` (`Refusal::Draining`,

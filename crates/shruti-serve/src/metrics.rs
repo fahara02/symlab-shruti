@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use shruti_core::{
-    EventKind, Failure, LiveWords, NotHeardReason, RecogniserNo, Settings, Step, fnv1a,
+    EventKind, Failure, Gap, LiveWords, NotHeardReason, RecogniserNo, Settings, Step, fnv1a,
 };
 use shruti_json::step::{answer_fault_json, placement_fault_json};
 use shruti_server::{DictationId, Observe, Observed, Role};
@@ -72,6 +72,8 @@ pub struct Metrics {
     live_stopped: std::sync::atomic::AtomicBool,
     /// Draining, the last drain's time and the time to ready ([`crate::drain`]).
     pub(crate) phases: Mutex<crate::drain::Phases>,
+    /// The telemetry of the budgets, traces, device stats and alerts ([`crate::nadi`]).
+    nadi: crate::nadi::Nadi,
 }
 
 impl Metrics {
@@ -79,6 +81,21 @@ impl Metrics {
     #[must_use]
     pub fn new() -> Metrics {
         Metrics::default()
+    }
+
+    /// No counts yet, with this telemetry (its `site` label).
+    #[must_use]
+    pub fn with_nadi(nadi: crate::nadi::Nadi) -> Metrics {
+        Metrics {
+            nadi,
+            ..Metrics::default()
+        }
+    }
+
+    /// The telemetry of the budgets, traces, device stats and alerts.
+    #[must_use]
+    pub fn nadi(&self) -> &crate::nadi::Nadi {
+        &self.nadi
     }
 
     /// A cut was sent for this part now: its phrase is timed from here.
@@ -151,29 +168,32 @@ impl Metrics {
         let mut counts = lock(&self.counts);
         counts.steps = counts.steps.saturating_add(1);
         for event in &step.events {
-            self.event(&mut counts, dictation, &event.kind);
+            self.event(&mut counts, dictation, (event.seq.0, &event.kind));
+            self.losses(dictation, &event.kind);
         }
         for failure in &step.failures {
             failure_counts(&mut counts, settings, failure);
         }
         for live in &step.live {
-            let flickered = self.flickered(dictation, live);
+            let (flickered, emitted, rewritten) = self.churned(dictation, live);
             counts.live_updates = counts.live_updates.saturating_add(1);
             counts.live_flicker = counts.live_flicker.saturating_add(u64::from(flickered));
+            self.nadi.live_words(dictation.as_str(), live.part.0);
+            self.nadi.churn(emitted, rewritten);
         }
     }
 
     /// Counts one event.
-    fn event(&self, counts: &mut Counts, dictation: &DictationId, kind: &EventKind) {
+    fn event(&self, counts: &mut Counts, dictation: &DictationId, (seq, kind): (u64, &EventKind)) {
         add(&mut counts.events, event_name(kind), 1);
         match kind {
             EventKind::Phrase(phrase) => {
                 counts.phrases = counts.phrases.saturating_add(1);
-                self.time_phrase(counts, dictation, phrase.part.0);
+                self.time_phrase(counts, dictation, (seq, phrase.part.0));
             }
             EventKind::NotHeard(not_heard) => {
                 add(&mut counts.not_heard, reason_name(not_heard.reason), 1);
-                self.time_phrase(counts, dictation, not_heard.part.0);
+                self.time_phrase(counts, dictation, (seq, not_heard.part.0));
             }
             EventKind::Placed(_) => {
                 counts.placements_taken = counts.placements_taken.saturating_add(1)
@@ -206,17 +226,46 @@ impl Metrics {
         }
     }
 
-    /// The time from the part's cut to its phrase, when the cut was seen.
-    fn time_phrase(&self, counts: &mut Counts, dictation: &DictationId, part: u32) {
+    /// The time from the part's cut to its phrase, when the cut was seen; the committer's ack of
+    /// the event `seq` ends P3.
+    fn time_phrase(&self, counts: &mut Counts, dictation: &DictationId, (seq, part): (u64, u32)) {
         let sent = lock(&self.memory).cuts.remove(&(dictation.clone(), part));
         if let Some(sent) = sent {
             counts.cut_to_phrase.observe(sent.elapsed());
+            self.nadi
+                .phrase_timed(dictation.as_str(), (seq, part), sent);
         }
+    }
+
+    /// Sound that never arrived (P6): a missing part, or gaps inside a heard or not-heard part.
+    fn losses(&self, dictation: &DictationId, kind: &EventKind) {
+        let (part, samples) = if let EventKind::Missing(missing) = kind {
+            let to = missing.to.map_or(missing.from.0, |to| to.0);
+            (missing.part.0, to.saturating_sub(missing.from.0))
+        } else if let EventKind::Phrase(phrase) = kind
+            && !phrase.gaps.is_empty()
+        {
+            (phrase.part.0, gap_samples(&phrase.gaps))
+        } else if let EventKind::NotHeard(not_heard) = kind
+            && !not_heard.gaps.is_empty()
+        {
+            (not_heard.part.0, gap_samples(&not_heard.gaps))
+        } else {
+            return;
+        };
+        self.nadi.missing(dictation.as_str(), part, samples);
     }
 
     /// Whether live words already shown for the part changed: the words shown before are not
     /// the start of the words shown now. Only hashes of words are kept.
+    #[cfg(test)]
     fn flickered(&self, dictation: &DictationId, live: &LiveWords) -> bool {
+        self.churned(dictation, live).0
+    }
+
+    /// Whether live words already shown for the part changed, the words shown now, and how many
+    /// shown before were rewritten (not kept at the start of the words now).
+    fn churned(&self, dictation: &DictationId, live: &LiveWords) -> (bool, u64, u64) {
         let words = live
             .settled
             .as_str()
@@ -231,7 +280,17 @@ impl Metrics {
         let before = memory
             .shown
             .insert(dictation.clone(), (live.part.0, words.clone()));
-        before.is_some_and(|(part, shown)| part == live.part.0 && !words.starts_with(&shown))
+        let emitted = u64::try_from(words.len()).unwrap_or(u64::MAX);
+        let Some((_part, shown)) = before.filter(|(part, _shown)| *part == live.part.0) else {
+            return (false, emitted, 0);
+        };
+        let kept = shown
+            .iter()
+            .zip(words.iter())
+            .take_while(|(was, now)| was == now)
+            .count();
+        let rewritten = u64::try_from(shown.len().saturating_sub(kept)).unwrap_or(u64::MAX);
+        (rewritten > 0, emitted, rewritten)
     }
 }
 
@@ -262,6 +321,13 @@ impl Observe for Metrics {
     fn too_slow(&self, role: Role) {
         add(&mut lock(&self.counts).too_slow, role.name(), 1);
     }
+}
+
+/// The samples of gaps.
+fn gap_samples(gaps: &[Gap]) -> u64 {
+    gaps.iter().fold(0_u64, |sum, gap| {
+        sum.saturating_add(gap.to.0.saturating_sub(gap.from.0))
+    })
 }
 
 /// Counts a fault of the world met during a step.
