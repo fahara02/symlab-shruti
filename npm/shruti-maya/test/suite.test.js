@@ -1,0 +1,96 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { runScenario } from "../src/run.js";
+import { SCENARIOS, MATRIX } from "../src/scenarios/index.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const bin = path.join(here, "../bin/maya.js");
+const root = path.join(here, "../../..");
+
+/** A small scenario: one tab speaks a few seconds; `lose` makes the fake hub drop one part. */
+function tiny(lose) {
+  return {
+    id: "T1",
+    name: "tiny",
+    async run(ctx) {
+      const browser = await ctx.browser();
+      const tab = await browser.openTab("A");
+      const log = await tab.open(ctx.profileName, "speaker");
+      if (lose) {
+        // The fake hub forgets a cut it took: that part never ends (a lost part).
+        const command = ctx.hub.command.bind(ctx.hub);
+        let dropped = false;
+        ctx.hub.command = (socket, ask, c) => {
+          if (c.kind === "cut" && !dropped) {
+            dropped = true;
+            return socket.push({ kind: "answer", ask, answer: { kind: "taken" } });
+          }
+          return command(socket, ask, c);
+        };
+      }
+      const sound = ctx.speech([{ kind: "pause", ms: 300 }, { kind: "speech", ms: 2_000 }, { kind: "pause", ms: 1_200 }, { kind: "speech", ms: 2_000 }, { kind: "pause", ms: 1_000 }]);
+      const capture = await tab.speak(log, sound.samples, { speed: 4 });
+      // The sound runs out (no stop by the clock): the same seed gives the same parts.
+      await ctx.until(() => !capture.live, 10_000, 20);
+      ctx.settleMs = 3_000;
+    },
+  };
+}
+
+// covers: REQ-MAYA-001, REQ-MAYA-002, REQ-MAYA-005
+test("a run is green when nothing is lost, red when a part is lost, and the same seed runs again the same way", async () => {
+  const green = await runScenario(tiny(false), { hub: "fake", seed: 11 });
+  assert.equal(green.status, "ok", JSON.stringify(green.checks.filter((c) => c.ok === false)));
+  const red = await runScenario(tiny(true), { hub: "fake", seed: 11 });
+  assert.equal(red.status, "red");
+  assert.ok(red.checks.some((c) => c.ok === false && c.name === "zero loss (sample accounting)"));
+  // The seed fixes the sound and the recogniser's draws: the same parts, the same levels.
+  const again = await runScenario(tiny(false), { hub: "fake", seed: 11 });
+  const loss = (r) => r.checks.find((c) => c.name === "zero loss (sample accounting)").detail;
+  assert.match(loss(green), /heard \d+/);
+  assert.equal(loss(again), loss(green));
+  const other = await runScenario(tiny(false), { hub: "fake", seed: 12 });
+  assert.notEqual(loss(other), loss(green));
+  // A scenario for the real hub only is skipped on the fake one, with its reason, never ok.
+  const s9 = SCENARIOS.find((s) => s.id === "S9");
+  const skipped = await runScenario(s9, { hub: "fake", seed: 1 });
+  assert.match(skipped.status, /^skipped\(/);
+});
+
+// covers: REQ-MAYA-001
+test("the command line refuses bad arguments, lists the matrix and knows every scenario", () => {
+  const bad = spawnSync(process.execPath, [bin, "--hub", "nowhere"], { encoding: "utf8" });
+  assert.equal(bad.status, 2);
+  const unknown = spawnSync(process.execPath, [bin, "--scenario", "S99"], { encoding: "utf8" });
+  assert.equal(unknown.status, 2);
+  const matrix = spawnSync(process.execPath, [bin, "--matrix"], { encoding: "utf8" });
+  assert.equal(matrix.status, 0);
+  assert.equal(matrix.stdout.trim().split("\n").length, MATRIX.length);
+  const ids = SCENARIOS.map((s) => s.id);
+  for (const id of ["S1", "S2", "S3", "S4", "S4h", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15"]) assert.ok(ids.includes(id), id);
+  assert.equal(MATRIX.length, 15, "every row of the fault matrix is listed");
+});
+
+// covers: REQ-MAYA-008
+test("CI runs the suite on both hubs and a release cannot publish before it passes", () => {
+  const ci = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+  const release = readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8");
+  for (const text of [ci, release]) {
+    assert.match(text, /node npm\/shruti-maya\/bin\/maya\.js --hub both --profile fast/);
+    assert.match(text, /cargo build[^\n]*shruti-server/);
+  }
+  // In the release, the publishing jobs need the check that runs Maya.
+  const maya = release.slice(release.indexOf("maya:"));
+  assert.ok(release.includes("maya:"), "a maya job in the release");
+  for (const job of ["crates:", "npm:", "node-addon:"]) {
+    const at = release.indexOf(`\n  ${job}`);
+    assert.ok(at > 0, job);
+    const block = release.slice(at, at + 400);
+    assert.match(block, /needs: \[?[^\n]*maya/, `${job} needs maya`);
+  }
+  assert.ok(maya.length > 0);
+});

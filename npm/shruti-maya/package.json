@@ -1,0 +1,40 @@
+{
+  "name": "@fhr-den/symlab-shruti-maya",
+  "version": "1.1.0-rc.8",
+  "description": "Maya: Symlab Shruti's seeded fault simulator. Runs the browser engine's scenarios (docs/maya-scenarios.md) against a fake hub and a real shruti-server, with a fault-injecting proxy, an emulated browser in Node.js and a scripted recogniser; a failure prints its seed and replays exactly. Node.js built-ins only.",
+  "license": "MIT",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahara02/symlab-shruti.git",
+    "directory": "npm/shruti-maya"
+  },
+  "homepage": "https://github.com/fahara02/symlab-shruti/blob/main/docs/maya.md",
+  "type": "module",
+  "bin": {
+    "shruti-maya": "./bin/maya.js"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "dictation",
+    "fault-injection",
+    "simulation",
+    "seeded",
+    "testing"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "maya": "node bin/maya.js"
+  }
+}

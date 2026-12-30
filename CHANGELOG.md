@@ -26,6 +26,13 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti-browser`: when it re-homes, the cut of every moved part says `rehomedFrom`, where that part was first cut;
   it is kept on the journal's cut row (`mark.rehomedFrom`), so it survives a reload, and a second re-home keeps the
   first origin. Types `PhraseMarks` and `RehomedFrom`.
+- `@fhr-den/symlab-shruti-maya` (`npm/shruti-maya`), Maya, the seeded fault simulator: it runs the browser engine's
+  scenarios of `docs/maya-scenarios.md` (S1 to S15, S4h and tests for the fault matrix) against a fake hub and the
+  real `shruti-server`, with a fault proxy (cut, stall, delay, reset), hub kill and restart on its journal, an
+  emulated browser in Node.js running the engine's own modules (tabs, shared or dedicated workers, Web Locks,
+  IndexedDB, page hide and show, crash and hang), synthetic speech and a scripted recogniser. Every draw comes from
+  the seed; a red result prints `seed=<n> scenario=<id>`. `node npm/shruti-maya/bin/maya.js --hub both --profile
+  fast` runs in CI and before every release (`docs/maya.md`). Node.js built-ins only.
 
 ## [1.0.0] - 2026-12-26
 

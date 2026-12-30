@@ -65,3 +65,11 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
   - speech file and offset.
 - A failure prints its seed and replays bit-for-bit.
 - The real-hub runs use the scripted recogniser by default; only S1, S14 and S15 may use a real recogniser, once per release candidate.
+
+## Maya
+
+The suite runs as Maya, `npm/shruti-maya` ([maya.md](maya.md)): `node npm/shruti-maya/bin/maya.js --hub both
+--profile fast` in CI and before every release (`MAYA_FULL=1` for the full lengths). A red result prints
+`seed=<n> scenario=<id>`; that seed and scenario run it again. Scenarios Maya can only emulate in Node.js (S3, S8, a
+browser restart, a laptop sleep) say so in its output, with what still needs a real-browser run; `--matrix` lists
+each row of the fault matrix with what covers it, emulated or not yet.
