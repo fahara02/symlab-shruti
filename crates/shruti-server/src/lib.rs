@@ -11,6 +11,8 @@
 //!   client sees them, resumes a client after the events it has, holds the limits over all
 //!   dictations ([`HubSettings`]), ends a dictation with no client for `resume_seconds` and
 //!   deletes its journal, and on start rebuilds what the journal still holds ([`Recovery`]).
+//!   Before a stop it drains ([`Hub::drain`]): no new session, and every session ends with
+//!   `goAway`, so its client comes back to the next start.
 //! - [`Role`] and [`Authorise`]: a speaker sends sound (one at a time), an editor the person's
 //!   commands, a viewer only reads; the host's hook is asked for every attach and every message.
 //!   With no hook, [`DenyAll`].
@@ -39,6 +41,7 @@ mod clock;
 mod commits;
 #[cfg(feature = "contract")]
 pub mod contract;
+mod drain;
 mod hub;
 mod id;
 pub mod journal;

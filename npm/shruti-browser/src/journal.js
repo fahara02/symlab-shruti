@@ -716,6 +716,57 @@ export class Journal {
     return out;
   }
 
+  /**
+   * Where a dictation stands by its kept rows alone (after a browser restart nothing in memory
+   * knows): `parts`, the kept parts with a cut row; `open`, the parts with sound but neither a cut
+   * nor a discard (their capture ended with the worker), each `{ part, partStart, length }` with
+   * `length` the samples kept from offset 0 without a hole; `next`, `{ part, start }` just after
+   * the last kept part. Parts the hub finished are left out.
+   */
+  async tail(dictationId) {
+    const rows = (await this.locked(() => this.meta(true))).filter((r) => r.owner === this.owner && r.dictationId === dictationId && r.kind !== "lost" && !this.isDone(dictationId, r.part));
+    const byPart = new Map();
+    for (const row of rows) {
+      if (!byPart.has(row.part)) byPart.set(row.part, []);
+      byPart.get(row.part).push(row);
+    }
+    const parts = [];
+    const open = [];
+    const next = { part: 0, start: 0 };
+    for (const [part, list] of [...byPart].sort((a, b) => a[0] - b[0])) {
+      next.part = Math.max(next.part, part + 1);
+      const cut = list.find((r) => r.kind === "cut");
+      const discard = list.find((r) => r.kind === "discard");
+      if (cut) {
+        parts.push(part);
+        next.start = Math.max(next.start, cut.partStart + cut.offset);
+        continue;
+      }
+      if (discard) {
+        if (Number.isSafeInteger(discard.length)) next.start = Math.max(next.start, discard.partStart + discard.length);
+        continue;
+      }
+      let end = 0;
+      for (const row of list.filter((r) => r.kind === "sound").sort((a, b) => a.offset - b.offset)) {
+        if (row.offset > end) break;
+        const stored = await this.store.get(row.key);
+        if (!stored) break;
+        let samples;
+        try {
+          samples = await this.unseal(stored);
+        } catch {
+          break; // a row no key opens: the replay reports it lost
+        }
+        end = Math.max(end, row.offset + samples.length);
+      }
+      if (end > 0) {
+        open.push({ part, partStart: list[0].partStart, length: end });
+        next.start = Math.max(next.start, list[0].partStart + end);
+      }
+    }
+    return { parts, open, next };
+  }
+
   /** Dictations with kept rows, for an owner (default this one). */
   async kept(owner = this.owner) {
     const by = new Map();

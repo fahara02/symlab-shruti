@@ -633,7 +633,7 @@ fn next_of(session: &Session) -> Option<(PartNo, SampleOffset)> {
     }
 }
 
-// covers: REQ-SERVER-031
+// covers: REQ-SERVER-032
 #[test]
 fn a_speaker_that_takes_over_goes_on_after_every_part_the_hub_saw() {
     let fixture = fixture_with(HubSettings {

@@ -218,6 +218,7 @@ fn phrase_of(phrase: &Phrase) -> wire::Phrase {
         doubt: Some(doubt_of(phrase.doubt)),
         gaps: phrase.gaps.iter().map(gap).collect(),
         times: phrase.times.iter().map(stretch).collect(),
+        from_unvoiced: phrase.from_unvoiced,
     }
 }
 
@@ -256,6 +257,7 @@ fn not_heard_of(not_heard: &NotHeard) -> wire::NotHeard {
         NotHeardReason::TooManyGaps => wire::NotHeardReason::TooManyGaps,
         NotHeardReason::TooShort => wire::NotHeardReason::TooShort,
         NotHeardReason::EmptyAnswer => wire::NotHeardReason::EmptyAnswer,
+        NotHeardReason::Unvoiced => wire::NotHeardReason::Unvoiced,
     };
     wire::NotHeard {
         part: not_heard.part.0,

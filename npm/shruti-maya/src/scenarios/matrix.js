@@ -20,7 +20,10 @@ const networkOff = {
       ctx.hub.net.cut();
       await ctx.sleep(ms / 2);
       const state = log.handle.state();
-      ctx.expect(`off ${ms / 1000} s: speech continues locally, kept parts shown`, capture.live && state?.kind === "offline" && state.keptParts >= 1, `capture ${capture.live ? "live" : capture.why}; state ${JSON.stringify(state)}`);
+      // The count shown is the journal's cut parts kept for this dictation (as S4 checks it): a
+      // part still open has sound but no cut yet, and is not counted.
+      const cutKept = new Set(browser.rows().filter((r) => r.dictationId === log.handle.dictationId && r.kind === "cut").map((r) => r.part)).size;
+      ctx.expect(`off ${ms / 1000} s: speech continues locally, kept parts shown truly`, capture.live && state?.kind === "offline" && state.keptParts === cutKept, `capture ${capture.live ? "live" : capture.why}; state ${JSON.stringify(state)}; the journal keeps ${cutKept} cut part(s)`);
       await ctx.sleep(ms / 2);
       ctx.hub.net.restore();
       await ctx.waitState(log, "speaking", 15_000);
@@ -177,7 +180,7 @@ export const MATRIX = [
   { fault: "A second device for the same person", by: "MD", status: "covered" },
   { fault: "Laptop sleep / phone lock", by: "MS", status: "emulated", note: "a real sleep also freezes the page's timers" },
   { fault: "Microphone unplugged / switched", by: "-", status: "not yet", note: "the engine has no discontinuity mark to check; Ison's track end ends the capture" },
-  { fault: "Hub restart / deploy", by: "S4h", status: "covered" },
+  { fault: "Hub restart / deploy", by: "S4h (killed), S16 (drained: P13 <= 5 s)", status: "covered" },
   { fault: "Host restart", by: "S9 (unacked commits come again, acked never)", status: "covered" },
   { fault: "Host database down 5 min", by: "-", status: "not yet", note: "needs a host store model with a bounded hold and an alert" },
   { fault: "A recogniser down / slow", by: "MF (real hub)", status: "covered" },

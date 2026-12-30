@@ -471,14 +471,17 @@ export interface Phrase {
   gaps: Gap[];
   /** Where each word was said on the dictation's clock; empty without word times. */
   times: Gap[];
+  /** Present (true) when the cut said no voice was heard, yet a recogniser wrote these words. */
+  fromUnvoiced?: true;
 }
 
 export interface NotHeard {
   part: number;
   start: number;
   length: number;
-  /** `tooShort` and `emptyAnswer`: a voice was heard here but nothing was understood. */
-  reason: "noRecogniser" | "allFailed" | "tooManyGaps" | "tooShort" | "emptyAnswer";
+  /** `tooShort` and `emptyAnswer`: a voice was heard here but nothing was understood.
+   * `unvoiced`: silence (the cut said no voice was heard, and no words came); nothing to look at. */
+  reason: "noRecogniser" | "allFailed" | "tooManyGaps" | "tooShort" | "emptyAnswer" | "unvoiced";
   gaps: Gap[];
 }
 

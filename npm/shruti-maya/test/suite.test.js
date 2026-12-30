@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { runScenario } from "../src/run.js";
+import { runScenario, recounts } from "../src/run.js";
 import { SCENARIOS, MATRIX } from "../src/scenarios/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -71,7 +71,7 @@ test("the command line refuses bad arguments, lists the matrix and knows every s
   assert.equal(matrix.status, 0);
   assert.equal(matrix.stdout.trim().split("\n").length, MATRIX.length);
   const ids = SCENARIOS.map((s) => s.id);
-  for (const id of ["S1", "S2", "S3", "S4", "S4h", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15"]) assert.ok(ids.includes(id), id);
+  for (const id of ["S1", "S2", "S3", "S4", "S4h", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15", "S16"]) assert.ok(ids.includes(id), id);
   assert.equal(MATRIX.length, 15, "every row of the fault matrix is listed");
 });
 
@@ -93,4 +93,17 @@ test("CI runs the suite on both hubs and a release cannot publish before it pass
     assert.match(block, /needs: \[?[^\n]*maya/, `${job} needs maya`);
   }
   assert.ok(maya.length > 0);
+});
+
+// covers: REQ-MAYA-009
+test("S16 drains the fake hub with goAway, starts it again and resumes within P13, nothing lost or twice", async () => {
+  const s16 = SCENARIOS.find((s) => s.id === "S16");
+  const result = await runScenario(s16, { hub: "fake", seed: 1 });
+  // The later recount of orphan rows is not waited for here: its browser and hub close now.
+  for (const recount of recounts.splice(0)) await recount.close();
+  const red = result.checks.filter((c) => c.ok === false);
+  assert.equal(result.status, "ok", JSON.stringify(red));
+  const p13 = result.checks.find((c) => c.name.startsWith("P13"));
+  assert.ok(p13?.ok, JSON.stringify(p13));
+  for (const name of ["zero loss (sample accounting)", "zero duplicates"]) assert.ok(result.checks.some((c) => c.name === name && c.ok === true), name);
 });

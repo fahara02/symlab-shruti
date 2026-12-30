@@ -60,8 +60,9 @@ impl Hub {
     ///
     /// # Errors
     ///
-    /// An unknown profile, a limit reached, no id, or a journal that failed.
+    /// An unknown profile, a limit reached, no id, a journal that failed, or a hub that drains.
     pub fn open_unattended(&self, profile: &str, owner: &str) -> Result<DictationId, Refusal> {
+        self.refuse_while_draining()?;
         let shared = &self.shared;
         let found = shared.settings.profiles.get(profile);
         let settings = found.ok_or(Refusal::UnknownProfile)?.settings().clone();

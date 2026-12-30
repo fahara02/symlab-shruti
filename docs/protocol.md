@@ -87,7 +87,7 @@ either name ends the session.
 | `command.kind` | Other keys |
 |---|---|
 | `sound` | `part`, `partStart`, `offset`, `pcm16le` (base64) |
-| `cut` | `part`, `partStart`, `length`, `voiced?` (default `true`: the client's speech detector heard a voice; `false` lets a part too short for every recogniser, or answered with no text, end as silence instead of "not understood"; gRPC: `Cut.voiced`, unset is `true`) |
+| `cut` | `part`, `partStart`, `length`, `voiced?` (default `true`: the client's speech detector heard a voice; with `false` the part is heard with no word list, or not at all under the profile's `hearUnvoiced = "skip"`, and a part too short for every recogniser, or answered with no text, ends as silence, a `notHeard` event with the reason `unvoiced` and its `start` and `length`, instead of "not understood"; words written for it anyway come as a phrase with `fromUnvoiced: true`; gRPC: `Cut.voiced`, unset is `true`) |
 | `discard` | `part`, `partStart?`, `length?`, `why?`: the part's first sample on the dictation's clock, its samples (above 0, `partStart + length` within u64) and why the client dropped it, `silent` (judged silent under the cut policy `voicedRule: "share"`) or `short` (a tail too short to hold words). Each optional (a bare discard still works); a bad one is refused by name (`message.command.partStart`, `.length`, `.why`). The hub takes them off before the engine reads the command and adds them to the part's `discarded` event (`{ kind: "discarded", part, partStart, length, why }`) for every session and the committer; JSON transports (WebSocket, HTTP), not gRPC yet |
 | `lostOnDevice` | `part`, `last`, `why` (`keyLost` or `evicted`), `bytes?`: parts the client lost on its device; answered by the hub itself and kept for the committer (`docs/host-api.md`), never passed to the engine; speaker only; WebSocket and HTTP |
 | `pause`, `unpause` | |
@@ -113,7 +113,7 @@ example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync
 | `kind` | Other keys | Who gets it |
 |---|---|---|
 | `welcome` | `dictationId`, `role`, `latestSeq`; for a speaker also `lease` (given back in a later hello, it resumes this speaker), `nextPart` and `nextPartStart` (the part after every part the hub has seen, and the sample after all its sound: a speaker that took over numbers its parts from there) | the new session, first |
-| `refusal` | `refusal`: `{ kind, limit? }`, `kind` one of `notAllowed`, `unknownProfile`, `gone`, `speakerPresent`, `overLimit`, `noId`, `journalFailed` | a hello that was refused; the session ends |
+| `refusal` | `refusal`: `{ kind, limit?, retryAfterMs? }`, `kind` one of `notAllowed`, `unknownProfile`, `gone`, `speakerPresent`, `overLimit`, `noId`, `journalFailed`, `draining` (with `retryAfterMs`: the hub drains before a restart; try again after that long, at the same address) | a hello that was refused; the session ends |
 | `event` | `event`: `{ seq, at, kind, … }` as in `docs/javascript.md` | every session, once each, in order of `seq` |
 | `snapshot` | `board` (as `dictation.board()` in `docs/javascript.md`, with the cursor as `focus`), `latestSeq` | a session that cannot be sent its missing events one by one |
 | `answer` | `ask`, `answer` (`taken`, `alreadyHad`, `ignored`, `refused`, `fault`) | the sender only |
@@ -122,7 +122,8 @@ example before it shows "saved" or after a reconnect. gRPC: `ClientEnvelope.sync
 | `note` | `note`: `cutByEngine` or `sendAgainFrom` | every session; after a rebuild, a speaker that attaches gets `sendAgainFrom` until it sends sound |
 | `failure` | `failure`, as in a step's failures | every session |
 | `readiness` | `readiness`: `{ ready, broken, questions, toConfirm, notPlaced, shownNotPlaced, instructions, notHeard, missing, beingHeard, awaited }`, as `dictation.readiness()` in `docs/javascript.md` | every session: when it begins (after its events or snapshot) and whenever it changes. It is the core's own answer to "may this be signed?": show it, never work it out in the client |
-| `closed` | `reason`: `left`, `tooSlow`, `replaced`, `revoked`, `expired` or `journalFailed` | the session, last |
+| `closed` | `reason`: `left`, `tooSlow`, `replaced`, `revoked`, `expired`, `journalFailed` or `draining` | the session, last |
+| `goAway` | `retryAfterMs` | every session, last, when the hub drains before a restart or a deploy (in place of `closed`). Attach again to the same address after `retryAfterMs`, after the last event you have; it is not a failure, and kept sound stays kept. WebSocket closes with 1012 after it; gRPC `ServerEnvelope.go_away` |
 | `synced` | `ask` | the session that sent the sync |
 | `problem` | `path`, `problem` | a client whose message did not fit the protocol; the session ends (WebSocket closes with 1007, gRPC ends with `INVALID_ARGUMENT`, HTTP answers 400) |
 
@@ -140,6 +141,9 @@ order of their numbers.
   never a silent gap.
 - A dictation with no session for `resumeSeconds` is ended and its journal deleted. A later attach is refused as
   `gone`: start a new dictation.
+- Before a restart the hub drains (`docs/server.md`): new hellos are refused as `draining`, every session ends with
+  `goAway`, hearings under way end and are journalled. The client comes back after `retryAfterMs`, as after a dropped
+  connection but without counting a failure.
 - After a crash the hub rebuilds every dictation whose journal has not expired. A speaker that attaches gets
   `{ kind: "note", note: { kind: "sendAgainFrom", part, offset } }` and sends the sound again from there, with the same
   part numbers. A client that keeps no sound gets the missing range reported as events.

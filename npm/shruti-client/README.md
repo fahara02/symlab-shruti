@@ -33,7 +33,9 @@ await session.close();
 - A service acting for a person adds `onBehalfOf: "<person>"` to the hello (its token must be allowed to
   delegate); the client keeps it when it attaches again.
 - A connection counts as up only once the server answered it (a welcome, or the stream's first response). The pause
-  between attempts grows until a welcome arrives. When the server no longer knows an HTTP session (404, e.g. after a
+  between attempts grows (100 ms doubling, jittered to between half and all of it) up to 1 s while `urgent()` says
+  something waits to go, 5 s otherwise; it starts again from the first after a welcome or an answer, and the browser's
+  `online` event connects at once. When the server no longer knows an HTTP session (404, e.g. after a
   refused resume), the client opens a fresh one that attaches after the last event; a refusal that may pass
   (`speakerPresent`, `overLimit`) is tried again, any other ends the session.
 

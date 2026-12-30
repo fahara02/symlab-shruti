@@ -84,6 +84,8 @@ pub struct Served {
     pub marks: Arc<crate::marks::Marks>,
     /// Parts clients lost on their devices (`lostOnDevice`), for the committer's pull.
     pub device_lost: crate::device_lost::Reports,
+    /// Rung by `POST /v1/admin/drain`: the server's run drains and stops ([`crate::drain`]).
+    pub drain: crate::drain::Bell,
 }
 
 impl Served {
@@ -108,6 +110,7 @@ impl Served {
             metrics: parts.metrics,
             marks,
             device_lost: crate::device_lost::Reports::default(),
+            drain: crate::drain::Bell::default(),
             options: parts.options,
             sessions,
         })

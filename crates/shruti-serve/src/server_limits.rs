@@ -126,6 +126,7 @@ pub(crate) fn listen_settings(server: &ServerSection) -> ListenSettings {
             .max(1),
         handshake_timeout: seconds(server.handshake_seconds, defaults.handshake_timeout),
         grace: seconds(server.shutdown_seconds, defaults.grace),
+        drain_grace: seconds(server.drain_grace_seconds, defaults.drain_grace),
         keep_alive: defaults.keep_alive,
     }
 }

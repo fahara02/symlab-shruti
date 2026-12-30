@@ -26,7 +26,6 @@ const HELD_POLL_MS = 250;
 /** Tries to become the hub's speaker after the speaker worker went (the hub may not know yet). */
 const ADOPT_TRIES = 6;
 const ADOPT_RETRY_MS = 300;
-const GCM_OVERHEAD = 28;
 
 /** A pause; `background`: it does not keep a Node.js process alive (a watch may last long). */
 const sleep = (ms, background = false) =>
@@ -69,30 +68,21 @@ export async function takeWriter(env, id) {
 }
 
 /**
- * Before a capture: what the device journal keeps for this dictation (the rows of a worker this
- * one replaced, or of one that went) is sent first, and the parts go on after it.
+ * Before a capture, or once this worker adopted the dictation: what the device journal keeps for
+ * it (the rows of a worker this one replaced, or of one that went) is sent first, and the parts
+ * go on after it. `closeOpen`: a part with kept sound and no cut (its capture went with its
+ * worker) is cut where its kept sound ends.
  */
-export async function catchUp(d) {
-  const journal = d.env.journal;
-  if (!journal?.locked || d.id === null) return;
-  const rows = await keptRows(journal, d.id);
-  if (rows.length === 0) return;
-  d.learnNext(Math.max(...rows.map((r) => r.part)) + 1, Math.max(...rows.map(rowEnd)));
-  await d.resync(() => d.replayAll());
+export async function catchUp(d, closeOpen = false) {
+  if (!d.env.journal?.tail || d.id === null) return;
+  const tail = await d.tailOfJournal({ closeOpen });
+  if (tail) await d.resync(() => d.replayAll());
 }
 
 /** The rows the journal keeps for a dictation now, read again from the store (other workers write it too). */
 async function keptRows(journal, id) {
   const rows = await journal.locked(() => journal.meta(true));
   return rows.filter((r) => r.owner === journal.owner && r.dictationId === id && r.kind !== "lost" && !journal.isDone(id, r.part));
-}
-
-/** The sample after a kept row, on the dictation's clock. */
-function rowEnd(row) {
-  const start = row.partStart ?? 0;
-  if (row.kind === "cut") return start + (row.offset ?? 0);
-  if (row.kind === "discard") return start + (row.length ?? 0);
-  return start + (row.offset ?? 0) + Math.max(0, Math.floor(((row.bytes ?? GCM_OVERHEAD) - GCM_OVERHEAD) / 2));
 }
 
 /**
@@ -164,6 +154,9 @@ async function adoptKept(d, journal) {
   // knew nothing of those rows then) go now; only the others are sent again.
   await journal.heal?.(d.id);
   if (d.capture || (await keptRows(journal, d.id)).length === 0) return;
+  // The gone capture's open part will get no cut from it: it is cut where its kept sound ends
+  // (while no worker holds the speaker, so no capture may still own it).
+  await d.tailOfJournal?.({ closeOpen: true });
   let release;
   try {
     release = await d.env.speakerLock(d.id, false, () => {});

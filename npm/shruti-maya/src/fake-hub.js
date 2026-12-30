@@ -6,9 +6,11 @@
 // a dictation gone takes its undelivered events with it. Added here: open and attach with
 // speakerPresent and takeOver, expiry after `expiryMs` without a session, a kill and a restart
 // that keep the journal (events, cuts, ended parts) and lose the sound, `sendAgainFrom` after the
-// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`, a speaker's
-// welcome saying where it goes on (`nextPart`, `nextPartStart`), and a part left without its cut
-// (its speaker was replaced) cut at what arrived once a later part came and it was quiet.
+// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`; a drain before a
+// restart (`goAway` to every session, `draining` refusals, hearings under way finished); a
+// speaker's welcome saying where it goes on (`nextPart`, `nextPartStart`), and a part left
+// without its cut (its speaker was replaced) cut at what arrived once a later part came and it
+// was quiet.
 
 import { createHash } from "node:crypto";
 
@@ -121,12 +123,17 @@ export class FakeHub {
         });
       }
       /** The connection is gone (the network, the hub): both sides see it. */
-      drop() {
+      drop(code = 1006) {
         if (this.readyState >= 2) return;
         this.readyState = 3;
         hub.net.sockets.delete(this);
         hub.disconnected(this);
-        setTimeout(() => this.onclose?.({ code: 1006 }), 0);
+        setTimeout(() => this.onclose?.({ code }), 0);
+      }
+      /** The hub drains: `goAway` last, then the socket closes as a restart (1012) a moment later. */
+      goAway(retryAfterMs) {
+        this.push({ kind: "goAway", retryAfterMs });
+        setTimeout(() => hub.net.deliver(() => this.drop(1012)), 100);
       }
       /** The hub ends the session after a last message. */
       end(value) {
@@ -203,11 +210,14 @@ export class FakeHub {
       if (cut?.result) {
         const part = r.next;
         const { result } = cut;
-        // As the hub's core: an empty answer is notHeard for a part with a voice; a part without
-        // one ends with its (empty) phrase.
-        if (result.text === null || (result.text === "" && cut.voiced !== false)) {
+        // As the hub's core: an empty answer is notHeard, "emptyAnswer" for a part with a voice
+        // and "unvoiced" (silence, no phrase) for a part without one; words written for a part
+        // without a voice are a phrase marked fromUnvoiced.
+        const unvoiced = cut.voiced === false;
+        if (result.text === null || result.text === "") {
           r.ended.set(part, "notHeard");
-          this.emit(r, { kind: "notHeard", notHeard: { part, start: cut.partStart, length: cut.length, reason: result.text === "" ? "emptyAnswer" : "allFailed", gaps: [] } });
+          const reason = result.text === null ? "allFailed" : unvoiced ? "unvoiced" : "emptyAnswer";
+          this.emit(r, { kind: "notHeard", notHeard: { part, start: cut.partStart, length: cut.length, reason, gaps: [] } });
         } else {
           r.ended.set(part, "phrase");
           const phrase = { part, start: cut.partStart, length: cut.length, text: result.text, language: "en", recogniser: "maya", confidence: 900, gaps: [], times: [] };
@@ -215,6 +225,7 @@ export class FakeHub {
           if (cut.label) phrase.label = cut.label;
           if (cut.saidAtMs !== undefined) phrase.saidAtMs = cut.saidAtMs;
           if (cut.rehomedFrom) phrase.rehomedFrom = cut.rehomedFrom;
+          if (unvoiced) phrase.fromUnvoiced = true;
           this.emit(r, { kind: "phrase", phrase });
         }
         r.sound.delete(part);
@@ -276,10 +287,12 @@ export class FakeHub {
     const cut = r.cuts.get(part);
     if (!cut || cut.hearing || this.covered(r, part) < cut.length) return;
     cut.hearing = true;
-    // As the hub's core: a part without a voice is heard too (voiced only decides how an empty
-    // answer ends), unless no recogniser takes a part that short (not modelled).
+    // As the hub's core: a part without a voice is heard with no word list (hearUnvoiced "ask",
+    // the default) or not at all ("skip": answered empty at once), unless no recogniser takes a
+    // part that short (not modelled).
     const samples = this.samplesOf(r, part, cut.length);
-    const answer = this.hearing.hear(samples, { wordList: r.wordList ?? [] });
+    const unvoiced = cut.voiced === false;
+    const answer = unvoiced && r.hearUnvoiced === "skip" ? { text: "", latencyMs: 0, fail: false } : this.hearing.hear(samples, { wordList: unvoiced ? [] : (r.wordList ?? []) });
     const soundSha256 = digest([samples]);
     const generation = this.generation ?? 0;
     setTimeout(() => {
@@ -315,6 +328,7 @@ export class FakeHub {
   }
 
   hello(socket, hello) {
+    if (this.draining !== undefined && this.draining !== null) return socket.end({ kind: "refusal", refusal: { kind: "draining", retryAfterMs: this.draining } });
     let r;
     if (hello.kind === "open") r = this.make(hello.profile);
     else r = this.dictations.get(hello.dictationId);
@@ -414,6 +428,30 @@ export class FakeHub {
       r.sessions.clear();
       r.speaker = null;
     }
+  }
+
+  /** Hearings under way now: a part cut, its sound in, its answer not yet. */
+  hearingsUnderWay() {
+    let count = 0;
+    for (const r of this.dictations.values()) if (!r.gone) for (const cut of r.cuts.values()) if (cut.hearing && !cut.result) count += 1;
+    return count;
+  }
+
+  /**
+   * Drains as the real hub before a restart: new hellos are refused as `draining`, every session
+   * ends with `goAway { retryAfterMs }`, hearings under way get `graceMs` to end (their phrases are
+   * kept), then the process stops (the sound in memory goes) with 0. `restart()` brings it back.
+   */
+  async drain({ retryAfterMs = 1_000, graceMs = 20_000 } = {}) {
+    this.draining = retryAfterMs;
+    for (const socket of [...this.net.sockets]) if (socket.session) socket.goAway(retryAfterMs);
+    const end = Date.now() + graceMs;
+    while (this.hearingsUnderWay() > 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+    // The listeners stay a moment so every goAway is read.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    this.kill();
+    this.draining = null;
+    return { code: 0, signal: null };
   }
 
   /** The hub starts again from its journal: each dictation rebuilt, its expiry running. */

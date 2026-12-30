@@ -1,7 +1,7 @@
 //! The admin listener (`[admin]`): what the host does without a session, as `docs/host-api.md`
 //! writes. Open, list and end dictations; grant and take back rights; pull the committed events
-//! and ack them. It listens on its own address; a request from a peer not in `allowed_from`, or
-//! without the admin token, is refused before its body is read.
+//! and ack them; drain the server before a stop. It listens on its own address; a request from a
+//! peer not in `allowed_from`, or without the admin token, is refused before its body is read.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
@@ -21,6 +21,7 @@ use shruti_server::{Caller, DictationId, Role};
 use crate::hooks::{self, HostGrant, HttpHooks};
 use crate::served::{Peer, Served};
 
+mod drain;
 mod fields;
 
 use fields::{open_fields, owner_parts};
@@ -103,6 +104,7 @@ pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
         .route("/v1/admin/commits", get(commits))
         .route("/v1/admin/commits/ack", post(ack))
         .route("/v1/admin/live", post(live).get(live_state))
+        .route("/v1/admin/drain", post(drain::drain))
         .with_state(state)
 }
 
@@ -205,7 +207,7 @@ async fn open(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: S
             .served
             .hub
             .open_unattended(&profile, &owner)
-            .map_err(|refusal| problem(StatusCode::CONFLICT, "", &format!("{refusal:?}")))?;
+            .map_err(drain::open_refused)?;
         let mut labels = state.labels.lock().unwrap_or_else(PoisonError::into_inner);
         let _old = labels.insert(id.as_str().to_owned(), (profile, label));
         Ok(id)

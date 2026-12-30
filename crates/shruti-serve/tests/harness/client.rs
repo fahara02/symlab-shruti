@@ -146,7 +146,10 @@ impl Client {
 
     /// Keeps a message; true when it closes the session.
     fn take(&mut self, message: ServerMessage) -> bool {
-        let last = matches!(message, ServerMessage::Closed(_));
+        let last = matches!(
+            message,
+            ServerMessage::Closed(_) | ServerMessage::GoAway { .. }
+        );
         self.buffer.push(message);
         self.closed |= last;
         last
@@ -179,6 +182,14 @@ impl Client {
     /// Everything that came, after a sync.
     pub async fn receive_async(&mut self) -> Vec<ServerMessage> {
         self.barrier().await;
+        std::mem::take(&mut self.buffer)
+    }
+
+    /// Everything that comes until the session ends (its last message or the stream's end),
+    /// asking for nothing: a session the server ends by itself (`goAway`).
+    pub async fn until_end(&mut self) -> Vec<ServerMessage> {
+        self.drain_to_end().await;
+        self.leave_on_drop = false;
         std::mem::take(&mut self.buffer)
     }
 

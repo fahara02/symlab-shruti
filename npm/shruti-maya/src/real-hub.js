@@ -1,8 +1,9 @@
 // The real hub: shruti-server (the binary named by SHRUTI_SERVER) started with a config Maya
 // writes, its journal in files on disk, hearing through Maya's scripted recogniser over HTTP, and
 // reached through the fault proxy. It can be killed (SIGKILL) and started again on the same
-// journal. With `host`, Maya also plays the host: the identify and authorise hooks, the admin
-// listener's token, and a sound sink for forwarded parts.
+// journal, or drained (the admin's call or SIGTERM) and started again. With `host`, Maya also
+// plays the host: the identify and authorise hooks, the admin listener's token, and a sound sink
+// for forwarded parts.
 
 import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -52,7 +53,7 @@ recognisers = [${recognisers}]
 keepsSound = true
 liveWords = false
 placement = false
-`;
+${o.hearUnvoiced ? `hearUnvoiced = ${toml(o.hearUnvoiced)}\n` : ""}`;
   if (o.forwardSound) text += `\n[profiles.${name}.forward_sound]\nurl = ${toml(o.forwardSound)}\ntimeout_ms = 2000\n`;
   return text;
 }
@@ -199,7 +200,8 @@ answer = { text = "text" }
     child.stderr.on("data", (chunk) => {
       hub.stderr = (hub.stderr + chunk).slice(-20_000);
     });
-    child.on("exit", (code, signal) => hub.exits.push({ at: Date.now(), code, signal, killed: child.mayaKilled === true }));
+    // An exit Maya caused is no crash: a kill, or a drain that ended with 0.
+    child.on("exit", (code, signal) => hub.exits.push({ at: Date.now(), code, signal, killed: child.mayaKilled === true || (child.mayaDrained === true && code === 0) }));
     for (let i = 0; i < 300; i++) {
       if (child.exitCode !== null) throw new Error(`shruti-server ended at start (${child.exitCode}): ${hub.stderr.slice(-2000)}`);
       if ((await reachable(port)) && (!adminPort || (await reachable(adminPort)))) return;
@@ -225,6 +227,23 @@ answer = { text = "text" }
   };
   hub.restart = async () => {
     await hub.spawn();
+  };
+
+  /**
+   * The hub drains before a restart, by the admin's call (`POST /v1/admin/drain`, needs `admin`)
+   * or SIGTERM, and ends by itself; resolves with its exit `{ code, signal }`.
+   */
+  hub.drain = async ({ via = "admin", graceMs } = {}) => {
+    const child = hub.child;
+    if (!child || child.exitCode !== null) throw new Error("no hub to drain");
+    child.mayaDrained = true;
+    const ended = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+    if (via === "sigterm") child.kill("SIGTERM");
+    else {
+      const asked = await hub.admin("POST", "/v1/admin/drain", graceMs === undefined ? undefined : { graceMs });
+      if (asked.status !== 202) throw new Error(`the drain was refused: ${asked.status} ${JSON.stringify(asked.body)}`);
+    }
+    return ended;
   };
 
   /** The host makes a dictation in place of one that ended (`onGone`). */

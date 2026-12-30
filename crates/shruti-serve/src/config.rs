@@ -61,6 +61,7 @@ struct AdminSection {
 pub(crate) struct ServerSection {
     pub(crate) listen: Vec<ListenSection>,
     pub(crate) shutdown_seconds: Option<u64>,
+    pub(crate) drain_grace_seconds: Option<u64>,
     pub(crate) hello_seconds: Option<u64>,
     pub(crate) send_seconds: Option<u64>,
     pub(crate) message_bytes_max: Option<usize>,

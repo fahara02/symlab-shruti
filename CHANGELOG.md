@@ -16,9 +16,31 @@ All notable changes to Symlab Shruti are documented here. The format follows
   by default any more, and the quota governs storage. Set them to keep the old dropping.
 - Cutting is unchanged unless a profile sets `voicedRule: "share"`; `skip_silent` on a setu
   recogniser is off unless set.
+- SIGTERM and SIGINT now drain the server before it stops (up to `drain_grace_seconds`, default
+  20, for hearings under way): give a supervisor's stop timeout at least that much more than
+  before. Old clients see `goAway` as an unknown message and the close that follows, and
+  reconnect as they always did.
+- `shruti_serve::app::run` takes a channel of stop signals (`mpsc::Receiver<()>`: the first
+  drains, the second stops at once) in place of a stop future; `Started::shutdown` is unchanged.
+- Silence is no longer an empty phrase. A part cut with `voiced: false` whose answer is empty
+  ends as `notHeard` with the new reason `unvoiced` (with its `start` and `length`); a host that
+  read empty phrases as silence reads that instead. Journals written before read as they were; a
+  reader older than this release refuses a journal holding the new ending or a `fromUnvoiced`
+  phrase by its tag.
 
 ### Changed
 
+- Parts without a voice (a cut with `voiced: false`) are heard with no word list, neither the
+  profile's words nor the host's key terms: a list on silence is how a recogniser comes to
+  "hear" its terms there. Silence (an empty answer, a part too short for every recogniser, or a
+  part not asked about) ends as `notHeard` with the reason `unvoiced` (core
+  `NotHeardReason::Unvoiced`, gRPC `NOT_HEARD_REASON_UNVOICED`) and its range, never as a
+  phrase; it is not in `readiness.notHeard` and keeps nothing from being ready. Words written for
+  such a part are a phrase marked `fromUnvoiced: true` (core `Phrase::from_unvoiced`, gRPC
+  `Phrase.from_unvoiced`), so a host can show them as doubtful. New: `HearWish::voiced`,
+  `Request::voiced`, `shruti_hear::HearUnvoiced` and `World::hear_unvoiced`, and a profile
+  setting of the hub, `hearUnvoiced = "ask" | "skip"` (`"ask"` by default; `"skip"` asks no
+  recogniser about such a part).
 - `shruti-cut` and its JavaScript port (`npm/shruti-browser/src/cut.js`): each cut gives `voiced_frames` and `frames`
   (`voicedFrames`, `frames` in JavaScript), the 20 ms frames judged a voice and all its frames. A new opt-in policy
   field `voiced_rule` (`VoicedRule`, JavaScript `voicedRule`): `"any"`, the default, keeps today's cuts and `voiced`
@@ -33,6 +55,21 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- Graceful drain and fast resume (`shruti-server`, `shruti-serve`, the clients). On SIGTERM or SIGINT, or
+  `POST /v1/admin/drain` with an optional `{ graceMs }`, the server drains: `/readyz` answers 503 at once (`/healthz`
+  stays 200); a new session or dictation is refused as `draining` with `retryAfterMs` (`Refusal::Draining`,
+  `REFUSAL_KIND_DRAINING` with `retry_after_ms`, HTTP 503 with `Retry-After`, the admin open 503); every session gets
+  `goAway { retryAfterMs }` as its last message (`ServerMessage::GoAway`, `ServerEnvelope.go_away`,
+  `CloseReason::Draining`; WebSocket closes with 1012 after it); hearings under way get `[server]
+  drain_grace_seconds` (default 20) to end so their phrases are journalled; then the listeners stop, the journal is
+  held a moment and the process exits with 0. A second signal exits at once with the journal held. New metrics
+  `shruti_draining`, `shruti_drain_seconds`, `shruti_ready_seconds`; the start logs how long rebuilding the journals
+  took and when it was ready (twenty dictations: about 60 ms). `Hub::drain`, `Hub::draining`, `Hub::busy`,
+  `Hub::with_journal_held`; `app::run` takes a channel of signals, `Started::until_drained` drains in process.
+  `@fhr-den/symlab-shruti-client` comes back to the same URL after `goAway` or a `draining` refusal, after
+  `retryAfterMs`, without counting a failure (`session.failures`), so shruti-browser keeps its device journal and
+  sends it again. Maya scenario S16, drain and restart, measures P13 (drain to the first sound the restarted hub
+  takes) against 5 s (REQ-SERVER-031, REQ-SERVE-058 to 060, REQ-SANCHAY-014, REQ-MAYA-009).
 - `shruti-serve`: a `discard` command may say the part's range and why, `partStart`, `length` (samples, above 0,
   `partStart + length` within u64) and `why` (`"silent"`: judged silent under `voicedRule: "share"`; `"short"`: a tail
   too short to hold words). The hub takes them off before the engine reads the command (its commands, events and

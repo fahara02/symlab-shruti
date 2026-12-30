@@ -133,11 +133,7 @@ jobs:
           NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         run: |
           set -eu
-<<<<<<< HEAD
-          for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-maya; do
-=======
-          for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-nighantu; do
->>>>>>> setu
+          for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-nighantu npm/shruti-maya; do
             [ -f "$dir/package.json" ] || continue
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")

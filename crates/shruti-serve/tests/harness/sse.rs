@@ -140,7 +140,9 @@ async fn poll_events(
                 match &decoded {
                     In::Message(ServerMessage::Event(event)) => last = event.seq.0,
                     In::Message(ServerMessage::Snapshot { latest, .. }) => last = latest.0,
-                    In::Message(ServerMessage::Closed(_)) => closed = true,
+                    In::Message(ServerMessage::Closed(_) | ServerMessage::GoAway { .. }) => {
+                        closed = true;
+                    }
                     _ => {}
                 }
                 let _gone = out.send(Incoming::In(decoded));
