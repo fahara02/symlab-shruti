@@ -111,3 +111,21 @@ test("S16 drains the fake hub with goAway, starts it again and resumes within P1
   assert.ok(p13?.ok, JSON.stringify(p13));
   for (const name of ["zero loss (sample accounting)", "zero duplicates"]) assert.ok(result.checks.some((c) => c.name === name && c.ok === true), name);
 });
+
+// covers: REQ-ISON-007
+test("S17, S18 and S19 account for Ison's marks on the fake hub: cut at the mark, the next part right, a gap missing", async () => {
+  for (const id of ["S17", "S18", "S19"]) {
+    const scenario = SCENARIOS.find((s) => s.id === id);
+    const result = await runScenario(scenario, { hub: "fake", seed: 5 });
+    for (const recount of recounts.splice(0)) await recount.close();
+    const red = result.checks.filter((c) => c.ok === false);
+    assert.equal(result.status, "ok", `${id}: ${JSON.stringify(red)}`);
+    for (const name of ["the open part ends at the mark's exact sample", "the next part's command says its segment", "the hub's event for the next part says its segment"]) {
+      assert.ok(result.checks.some((c) => c.name === name && c.ok === true), `${id}: ${name}`);
+    }
+  }
+  const s19 = await runScenario(SCENARIOS.find((s) => s.id === "S19"), { hub: "fake", seed: 6 });
+  for (const recount of recounts.splice(0)) await recount.close();
+  assert.ok(s19.checks.some((c) => c.name === "the gap is reported missing, with where it ends" && c.ok === true));
+  assert.ok(s19.checks.some((c) => c.name === "sample accounting (loss only where reported)" && c.ok === true));
+});

@@ -11,7 +11,7 @@ node bin/maya.js --scenario S5 --seed 42 --hub fake --json
 node bin/maya.js --matrix
 ```
 
-- `--scenario S5[,S6]`: only these (S1 to S15, S4h; matrix tests MN, MR, MD, MS, MF, MQ). Default: all.
+- `--scenario S5[,S6]`: only these (S1 to S19, S4h; matrix tests MN, MR, MD, MS, MF, MQ). Default: all.
 - `--seed <n>`: the seed (default 1). A red result prints `seed=<n> scenario=<id>`: run that again.
 - `--hub fake|real|both`: the real hub needs `SHRUTI_SERVER`; `both` runs the two side by side.
 - `--profile fast|full`: `fast` scales long waits down (S5: expiry 5 s, offline 6 to 7 s); `full` or `MAYA_FULL=1`

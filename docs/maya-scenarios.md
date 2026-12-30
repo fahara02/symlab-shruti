@@ -36,6 +36,9 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | S14 | Look-back cut | as S1 | lookBackMs 0 vs 300 | with 300: 0 hard cuts landing at hardMax, 0 mid-word hard cuts, no measurable added live-word delay; every part whole |
 | S15 | Key terms and quiet speech | a profile word list (10 terms), `hearUnvoiced` default (`ask`) | speech at −20 dB with gain control off; pure silence | quiet speech gets the list; silence gets none and no invented words, and ends as `notHeard` `unvoiced`, no phrase |
 | S16 | Drain and restart | 1 tab speaking; the real hub with its admin listener | the hub drains (admin `POST /v1/admin/drain` or SIGTERM, by the seed; the fake hub's model of a drain), ends with 0, starts again on its journal | P13 (drain → ready → the first resumed frame the restarted hub takes) ≤ 5 s; the drained hub ends with 0 (never counted as a crash); the capture survives; no `micFailed`; zero loss, no duplicates |
+| S17 | Microphone lost mid-part | 1 tab speaking through an Ison 1.4-style capture | `micLost` (muted, suspended or interrupted) mid-part, then no frame for about a second | the open part ends at the mark's exact sample; the next part starts at the very next sample with the next number (nothing padded) and says `segment: { after: "micLost", why }` on its command and on the hub's event; the speaking state said `micLost` |
+| S18 | Device change with a new rate | as S17 | `deviceChange` to 8, 44.1 or 48 kHz mid-part, then the new device's `processing` and a `processingForced` | as S17, with `segment: { after: "deviceChange", sampleRate }`; the forced processing shows in the speaking state and the page hears every mark in order |
+| S19 | Dropped render quanta | as S17 | a `gap` of one to three 48 kHz render quanta (43, 85 or 128 samples) mid-part | the open part ends at the mark; one part number is left for the lost samples and nothing is sent for it; the next part starts after them and says `segment: { after: "gap", why, samples }`; the hub reports exactly that part `missing`, ending where the next part starts; the accounting allows that loss and no other |
 
 ## Fault matrix (engine standard §5, neutral)
 
@@ -47,7 +50,7 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | A second tab on the same target | viewer; "listening in another tab"; explicit takeover only |
 | A second device for the same person | as above, across devices; the takeover loses nothing (MD: the first device hands over its open part and look-back before the second is welcomed; MD-offline below) |
 | Laptop sleep / phone lock | a typed state; resume or a clear stop; never silent |
-| Microphone unplugged / switched | a discontinuity is marked; capture continues on the new device |
+| Microphone unplugged / switched | a discontinuity is marked; capture continues on the new device (S17, S18, S19: Ison 1.4's marks, emulated) |
 | Hub restart / deploy | resume ≤ 5 s from the journals (S4h: killed; S16: drained, P13 ≤ 5 s) |
 | Host restart | commits wait in the hub; resume on start; exactly once |
 | Host database down 5 min | commits wait (bounded hold); nothing lost; an alert |

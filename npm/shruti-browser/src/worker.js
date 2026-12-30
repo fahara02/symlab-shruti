@@ -105,6 +105,8 @@ function start(config) {
     now: () => performance.now(),
     speakerSilentMs: config.speakerSilentMs,
     handOver: config.handOver !== false,
+    // Older hubs refuse a cut or discard that says `segment`: false sends none (the bridge).
+    segmentMarks: config.segmentMarks !== false,
     every: (ms, work) => setInterval(() => work().catch(() => {}), ms),
     cancelEvery: (timer) => clearInterval(timer),
     nadi: config.nadi ?? {},

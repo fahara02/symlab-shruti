@@ -6,7 +6,7 @@
 // a dictation gone takes its undelivered events with it. Added here: open and attach with
 // speakerPresent and takeOver, expiry after `expiryMs` without a session, a kill and a restart
 // that keep the journal (events, cuts, ended parts) and lose the sound, `sendAgainFrom` after the
-// restart, phrases carrying `soundSha256`, `saidAtMs`, `label` and `rehomedFrom`; a drain before a
+// restart, phrases carrying `soundSha256`, `saidAtMs`, `label`, `rehomedFrom` and `segment`; a drain before a
 // restart (`goAway` to every session, `draining` refusals, hearings under way finished); a
 // speaker's welcome saying where it goes on (`nextPart`, `nextPartStart`), and a part left
 // without its cut (its speaker was replaced) cut at what arrived once a later part came and it
@@ -227,7 +227,9 @@ export class FakeHub {
         if (result.text === null || result.text === "") {
           r.ended.set(part, "notHeard");
           const reason = result.text === null ? "allFailed" : unvoiced ? "unvoiced" : "emptyAnswer";
-          this.emit(r, { kind: "notHeard", notHeard: { part, start: cut.partStart, length: cut.length, reason, gaps: [] } });
+          const notHeard = { part, start: cut.partStart, length: cut.length, reason, gaps: [] };
+          if (cut.segment) notHeard.segment = cut.segment;
+          this.emit(r, { kind: "notHeard", notHeard });
         } else {
           r.ended.set(part, "phrase");
           const phrase = { part, start: cut.partStart, length: cut.length, text: result.text, language: "en", recogniser: "maya", confidence: 900, gaps: [], times: [] };
@@ -235,10 +237,12 @@ export class FakeHub {
           if (cut.label) phrase.label = cut.label;
           if (cut.saidAtMs !== undefined) phrase.saidAtMs = cut.saidAtMs;
           if (cut.rehomedFrom) phrase.rehomedFrom = cut.rehomedFrom;
+          if (cut.segment) phrase.segment = cut.segment;
           if (unvoiced) phrase.fromUnvoiced = true;
           this.emit(r, { kind: "phrase", phrase });
         }
         r.sound.delete(part);
+        r.lastEnd = cut.partStart + cut.length;
         r.next += 1;
         r.waitSince = null;
         continue;
@@ -256,7 +260,12 @@ export class FakeHub {
       if (Date.now() - r.waitSince < MISSING_WAIT_MS) break;
       const last = Math.min(...later) - 1;
       for (let p = r.next; p <= last; p++) r.ended.set(p, "missing");
-      this.emit(r, { kind: "missing", missing: { part: r.next, last, from: 0, to: null } });
+      // As the hub's core: from where the last phrase or notHeard ended (a discard moves nothing)
+      // to where the next known part starts.
+      const starts = [...r.cuts].filter(([p]) => p > last).map(([, c]) => c.partStart);
+      for (const [p, frames] of r.sound) if (p > last && frames.length > 0) starts.push(frames[0].partStart);
+      const to = starts.length > 0 ? Math.min(...starts) : null;
+      this.emit(r, { kind: "missing", missing: { part: r.next, last, from: r.lastEnd ?? 0, to } });
       r.next = last + 1;
       r.waitSince = null;
     }
@@ -511,7 +520,7 @@ export class FakeHub {
       }
       case "cut": {
         if (r.cuts.has(command.part) || r.ended.has(command.part)) return answer({ kind: "alreadyHad" });
-        r.cuts.set(command.part, { partStart: command.partStart, length: command.length, voiced: command.voiced, label: command.label, saidAtMs: command.saidAtMs, rehomedFrom: command.rehomedFrom });
+        r.cuts.set(command.part, { partStart: command.partStart, length: command.length, voiced: command.voiced, label: command.label, saidAtMs: command.saidAtMs, rehomedFrom: command.rehomedFrom, segment: command.segment });
         this.saw(r, command.part, command.partStart + command.length);
         answer({ kind: "taken" });
         this.hearLater(r, command.part);
@@ -524,9 +533,9 @@ export class FakeHub {
         r.cuts.delete(command.part);
         r.sound.delete(command.part);
         answer({ kind: "taken" });
-        // A discard that says its range (`partStart`, `length`, `why`) is told with it.
+        // A discard that says its range (`partStart`, `length`, `why`, `segment`) is told with it.
         const range = {};
-        for (const key of ["partStart", "length", "why"]) if (command[key] !== undefined) range[key] = command[key];
+        for (const key of ["partStart", "length", "why", "segment"]) if (command[key] !== undefined) range[key] = command[key];
         this.emit(r, { kind: "discarded", part: command.part, ...range });
         this.commit(r);
         return;

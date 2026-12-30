@@ -141,6 +141,13 @@ export interface BrowserOptions {
    * hub of this release: set false while older hubs are in use (they refuse `handsOver`).
    */
   handOver?: boolean;
+  /**
+   * The first part after a device change, a lost microphone or a gap (Ison 1.4's marks) says why
+   * in `segment` on its cut or discard (default true). Needs a hub of this release: set false
+   * while older hubs are in use (they refuse `segment`). The parts are cut at the marks, and a
+   * gap's samples are reported missing, either way.
+   */
+  segmentMarks?: boolean;
   /** No sound shed while Ison's buffers climb: past this many out, live previews stop first. */
   shedPreviewsAtBuffers?: number;
 }
@@ -232,14 +239,52 @@ export interface KeptDictation {
   oldestAtMs: number;
 }
 
+/** Which input device a track reads, as far as the browser says (empty strings when it does not). */
+export interface CaptureDevice {
+  deviceId: string;
+  groupId: string;
+  label: string;
+}
+
+/**
+ * A mark of Ison (1.4 on): a typed event at a sample of the capture. deviceChange, micLost and
+ * gap end a capture segment: the open part is cut there and the next part says why (`segment`);
+ * a gap's samples are reported missing. processingForced shows in the speaking state. Hints are
+ * for the person recording only.
+ */
+export type CaptureMark =
+  | { type: "deviceChange"; atSample: number; segment: number; from: CaptureDevice; to: CaptureDevice; sampleRate: number }
+  | { type: "micLost"; atSample: number; segment: number; why: "muted" | "ended" | "deviceLost" | "suspended" | "interrupted" }
+  | { type: "gap"; atSample: number; segment: number; samples: number; why: "dropped" | "drift" }
+  | {
+      type: "processing";
+      atSample: number;
+      echoCancellation: boolean | null;
+      noiseSuppression: boolean | null;
+      autoGainControl: boolean | null;
+    }
+  | { type: "processingForced"; atSample: number; which: "echoCancellation" | "noiseSuppression" | "autoGainControl" }
+  | { type: "hint"; atSample: number; kind: "clipping" | "tooQuiet" | "noWakeLock" };
+
 /**
  * What this tab is in a dictation. A tab that cannot speak always says why; none is ever left
  * silently doing nothing.
  */
 export type TabState =
   | { kind: "connecting"; attempt: number }
-  /** `heardAtMs`: the last voiced frame (performance.now() of the worker), for "we can hear you". */
-  | { kind: "speaking"; part: number; offset: number; heardAtMs: number | null }
+  /**
+   * `heardAtMs`: the last voiced frame (performance.now() of the worker), for "we can hear you".
+   * With Ison 1.4: `micLost`, why the microphone went away, until its sound comes again;
+   * `processingForced`, voice processing the browser turned on that the profile turned off.
+   */
+  | {
+      kind: "speaking";
+      part: number;
+      offset: number;
+      heardAtMs: number | null;
+      micLost?: string;
+      processingForced?: ("echoCancellation" | "noiseSuppression" | "autoGainControl")[];
+    }
   /** Paused by any of the person's tabs; the microphone is stopped at this sample. */
   | { kind: "paused"; part: number; offset: number }
   | { kind: "editing" }
@@ -373,6 +418,11 @@ export interface DictationHandle {
   unpause(): Promise<void>;
   /** The level (0 to 1) and voice of the sound, about ten times a second, while speaking. */
   onLevel(listener: (level: number, voiced: boolean) => void): () => void;
+  /**
+   * Ison's marks of the speaking capture, as Ison sent them (Ison 1.4 on; 1.3 sends none). A
+   * hint is for the person recording and never cuts; the others are accounted for in the parts.
+   */
+  onCaptureMark(listener: (mark: CaptureMark) => void): () => void;
   /** The app could not get the microphone here: every tab of the dictation shows it. */
   micFailed(code: string): void;
   /**
@@ -437,6 +487,12 @@ export interface BrowserStats {
   /** Errors in the worker's own handling of sound (never sound or text). */
   workerErrors: number;
   previewsShed: number;
+  /** Ison's marks taken (1.4 on), once the first comes. */
+  marks?: number;
+  /** Marks that ended a segment somewhere other than after its last sample (Ison never does). */
+  markSkew?: number;
+  /** Samples Ison's gap marks said were lost, reported to the hub as missing parts. */
+  gapSamples?: number;
 }
 
 /** What the browser lets this page do with a microphone, before anyone speaks. */

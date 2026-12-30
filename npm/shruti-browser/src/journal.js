@@ -629,9 +629,10 @@ export class Journal {
   /**
    * A part dropped on the device (too short to hold words, or silent): its sound goes now, and a
    * row saying "discard", with the part's `length` in samples and `why`, stays until the hub says
-   * the part is discarded, so the same discard is sent again after a drop.
+   * the part is discarded, so the same discard is sent again after a drop. `segment`, when the
+   * part starts a capture segment: why the one before ended, sent again the same.
    */
-  discard(dictationId, part, partStart, length, why) {
+  discard(dictationId, part, partStart, length, why, segment = null) {
     this.open.delete(`${dictationId}\u0000${part}`);
     return this.serial(async () => {
       const rows = (await this.meta()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && r.part === part && r.kind !== "lost");
@@ -640,6 +641,7 @@ export class Journal {
       const row = { owner: this.owner, dictationId, part, partStart, offset: 0, kind: "discard", atMs: this.now(), bytes: 64 };
       if (Number.isSafeInteger(length)) row.length = length;
       if (typeof why === "string") row.why = why;
+      if (segment) row.segment = segment;
       row.key = rowKey(row.owner, dictationId, part, 0, "discard");
       await this.putRow(row);
     });
@@ -924,10 +926,14 @@ export function finishedParts(event) {
   }
 }
 
-/** What to send again of a discard row: its part and start, and its length and why when kept. */
+/**
+ * What to send again of a discard row: its part and start, and its length, why and segment when
+ * kept.
+ */
 function discardRow(row) {
   const out = { kind: "discard", part: row.part, partStart: row.partStart };
   if (row.length !== undefined) out.length = row.length;
   if (row.why !== undefined) out.why = row.why;
+  if (row.segment !== undefined) out.segment = row.segment;
   return out;
 }

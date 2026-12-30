@@ -189,6 +189,8 @@ POST /v1/admin/commits/ack
   `soundSha256`, each when known (see [A phrase's sound identity](#a-phrases-sound-identity)).
 - A `discarded` event in a pull carries the part's range and why as in a session: `partStart`, `length` and `why`,
   when the client said them (see [Every sample accounted for](#every-sample-accounted-for)).
+- A phrase, `notHeard` or `discarded` event of the first part of a capture segment carries its `segment` as in a
+  session (see [Capture segments](#capture-segments-a-device-change-a-microphone-lost-a-gap)).
 - Silence is a `notHeard` event with the reason `unvoiced` and the part's `start` and `length`, never a phrase; a
   phrase written for a part the client heard no voice in carries `fromUnvoiced: true` (see
   [Silence](#silence-parts-without-a-voice)). Both are the same in a session and in a pull.
@@ -309,6 +311,36 @@ timeline right: the offset of every later part is still the time since the dicta
 phrases up with the sound (or with `saidAtMs`) needs no correction for what was dropped. shruti-browser sends the range
 and why on every discard it makes, keeps them in the discard's journal row, and sends them the same when it sends the
 discard again after a reconnect or a reload.
+
+## Capture segments: a device change, a microphone lost, a gap
+
+A capture may say that the microphone changed under it (Ison 1.4's marks): another input device or a new sample rate,
+the microphone lost (muted, unplugged, the system took the audio), or samples that never reached the capture (render
+quanta dropped, the audio clock drifting). shruti-browser then cuts the open part at that exact sample, so no part
+holds sound from both sides, and says on the first part after it (its `cut`, or its `discard`) why the segment before
+ended:
+
+```
+{ "kind": "command", "ask": 12, "command": { "kind": "cut", "part": 7, "partStart": 131034, "length": 71040,
+  "segment": { "after": "gap", "why": "dropped", "samples": 43 } } }
+```
+
+`after` is `deviceChange` (with `sampleRate`, in Hz, 0 when the browser did not say), `micLost` (with its `why`) or
+`gap` (with `samples` and `why`, `dropped` or `drift`). The hub adds `segment` to that part's phrase, `notHeard` or
+`discarded` event, for every session and in the committer's pull. How each one is accounted for:
+
+- **A device change or a microphone lost** loses nothing the capture had: the next part starts at the next sample on
+  the dictation's clock. The clock counts captured samples, so the time the microphone was away is not on it; the
+  `segment` is what says the sound on either side was not continuous.
+- **A gap** lost samples. shruti-browser leaves one part number for them and never sends it, and starts the next part
+  after them. The engine reports that part `missing`, with `from` and `to` around the lost samples (`from` is where the
+  last phrase or `notHeard` before it ended, so a discarded part just before the gap is inside the range too). It
+  counts in the samples-lost budget (P6, `shruti_samples_missing_total`, with an alert) and shows in readiness as a
+  missing part. Nothing is padded with silence, and nothing is joined across the hole.
+
+A bad `segment` is refused by name (`message.command.segment`, `.segment.after`, `.segment.why`, `.segment.samples` or
+`.segment.sampleRate`). Hubs older than this release refuse any `segment`: shruti-browser's `segmentMarks: false`
+sends none; its parts are still cut at the marks, and a gap is still a missing part.
 
 ## Silence: parts without a voice
 

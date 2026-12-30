@@ -9,6 +9,10 @@
 //                 without a voice whose cut the hub took (they end quietly, with no event).
 //   Zero loss: H = K, no `missing` event, and C - K (discarded tails and frames in flight at a
 //   stop the worker made) at most TAIL_MAX per capture.
+//   A scenario whose capture reports a gap (Ison 1.4's marks) names the loss it expects:
+//   `losses`, each `{ dictationId, part, from, to }`. Then the `missing` events must be exactly
+//   those (the same part, the same range): a loss never reported, or reported elsewhere, is red.
+//   `breaks`: capture segments ended by marks; each may leave one more scrap of a tail.
 
 import { FRAME } from "./sound.js";
 
@@ -66,8 +70,19 @@ export function ledger(tabs, observed) {
   return { phrases, notHeard, missing, discarded, cuts, voiceless, events: [...events.values()] };
 }
 
+/** The `missing` events against the losses a scenario expects: what is wrong, or nothing. */
+export function unexpectedMissing(missing, losses) {
+  const wrong = [];
+  const key = (m) => `${m.dictationId}/${m.part}-${m.last ?? m.part} ${m.from}..${m.to}`;
+  const want = new Set(losses.map((x) => key({ ...x, last: x.part })));
+  const got = new Set(missing.map(key));
+  for (const k of got) if (!want.has(k)) wrong.push(`missing ${k} not a reported gap`);
+  for (const k of want) if (!got.has(k)) wrong.push(`gap ${k} never reported missing`);
+  return wrong;
+}
+
 /** Zero loss and zero duplicates. `taken`: the workers' partsSentSamples; `captures`: every capture. */
-export function accounting({ ledger: l, taken, captures, silent = 0 }) {
+export function accounting({ ledger: l, taken, captures, silent = 0, losses = null, breaks = 0 }) {
   const out = [];
   const heard = new Map();
   const dups = [];
@@ -90,14 +105,18 @@ export function accounting({ ledger: l, taken, captures, silent = 0 }) {
   const K = taken;
   // Parts discarded on the device as silent (voicedRule "share") are neither taken nor lost.
   const tails = C - K - silent;
-  const detail = `captured ${C}, taken ${K}, heard ${H} (phrases ${l.phrases.length}, notHeard ${l.notHeard.length}, voiceless ${l.voiceless.size})${silent ? `, discarded as silent ${silent}` : ""}, tails ${tails} over ${captures.length} capture(s)`;
-  if (H === K && l.missing.length === 0 && tails >= 0 && tails <= TAIL_MAX * Math.max(1, captures.length)) out.push(ok("zero loss (sample accounting)", detail));
+  const tailMax = TAIL_MAX * (Math.max(1, captures.length) + breaks);
+  const lost = losses ? losses.reduce((a, x) => a + (x.to - x.from), 0) : 0;
+  const detail = `captured ${C}, taken ${K}, heard ${H} (phrases ${l.phrases.length}, notHeard ${l.notHeard.length}, voiceless ${l.voiceless.size})${silent ? `, discarded as silent ${silent}` : ""}, tails ${tails} over ${captures.length} capture(s)${losses ? `, reported lost ${lost} in ${losses.length} gap(s)` : ""}`;
+  const name = losses ? "sample accounting (loss only where reported)" : "zero loss (sample accounting)";
+  const wrongMissing = losses ? unexpectedMissing(l.missing, losses) : l.missing.map((m) => `${m.dictationId}/${m.part}-${m.last}`);
+  if (H === K && wrongMissing.length === 0 && tails >= 0 && tails <= tailMax) out.push(ok(name, detail));
   else {
     const why = [];
     if (H !== K) why.push(`heard ${H} != taken ${K} (${H < K ? "lost" : "extra"} ${Math.abs(K - H)} samples)`);
-    if (l.missing.length) why.push(`missing parts: ${l.missing.map((m) => `${m.dictationId}/${m.part}-${m.last}`).join(", ")}`);
-    if (tails < 0 || tails > TAIL_MAX * Math.max(1, captures.length)) why.push(`captured minus taken ${tails} outside 0..${TAIL_MAX * Math.max(1, captures.length)}`);
-    out.push(red("zero loss (sample accounting)", `${why.join("; ")}; ${detail}`));
+    if (wrongMissing.length) why.push(losses ? wrongMissing.join(", ") : `missing parts: ${wrongMissing.join(", ")}`);
+    if (tails < 0 || tails > tailMax) why.push(`captured minus taken ${tails} outside 0..${tailMax}`);
+    out.push(red(name, `${why.join("; ")}; ${detail}`));
   }
   // Per part: the phrase is as long as the cut the client sent for it.
   const short = [];

@@ -8,6 +8,11 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Upgrading
 
+- A browser package of this release says `segment` on the cut (or discard) of the first part after a device change, a
+  lost microphone or a gap (Ison 1.4's marks), which a hub older than this release refuses as an unknown key: ship the
+  hub first, or set `segmentMarks: false` in the browser package while older hubs are in use. With it off the parts
+  are still cut at the marks and a gap is still a missing part; only the why is not sent. With Ison 1.3 no mark comes
+  and nothing changes.
 - A browser package of this release says `handsOver` in every speaker hello, which a hub older than this release
   refuses as an unknown key: ship the hub first, or set `handOver: false` in the browser package while older hubs are
   in use. Older clients keep working with this hub: a speaker that does not say `handsOver` is replaced at once, as
@@ -62,6 +67,22 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Added
 
+- Ison 1.4's capture marks in `npm/shruti-browser` (`docs/host-api.md`, Capture segments), feature-detected, so Ison
+  1.3 behaves as before. A `deviceChange` (another device, or a new sample rate) or a `micLost` cuts the open part at
+  the mark's exact sample, and the next part starts at the very next sample; a `gap` (dropped render quanta, clock
+  drift) cuts there too, leaves one part number for the lost samples, never sent, and starts the next part after them,
+  so the hub reports that part `missing` with its range (reported loss: readiness and P6). Nothing is padded or
+  spliced. The first part after a mark says why on its cut or discard, `segment: { after, why?, samples?,
+  sampleRate? }`, kept in the journal and sent again the same; the hub validates it, takes it off before the engine,
+  and adds it to the part's phrase, `notHeard` or `discarded` event, in sessions and the committer's pull. `processing`,
+  `processingForced` and the hints (`clipping`, `tooQuiet`, `noWakeLock`) reach the page through
+  `onCaptureMark`; a forced setting shows in the speaking state as `processingForced`, a lost microphone as `micLost`.
+  Hints never cut. With Ison 1.4 a track's end no longer stops the capture by itself: Ison ends it, or waits for
+  `switchTrack`. The wake lock is Ison's own (held while recording, released at stop; `noWakeLock` when refused). New
+  option `segmentMarks` (default true); new counters `marks`, `markSkew` and `gapSamples` in `stats()`. Maya gains S17
+  (a microphone lost mid-part), S18 (a device change with a new rate) and S19 (dropped render quanta), on both hubs; its
+  capture can play Ison 1.4's marks, its fake hub echoes `segment` and says a missing run's `from` and `to` as the core
+  does, and its accounting can allow exactly the losses a scenario reports (REQ-ISON-001 to REQ-ISON-007).
 - Lossless speaker takeover between devices (`docs/protocol.md`, Handing over). A speaker that says `handsOver` in its
   hello and is taken over is sent `handingOver { waitMs }`; it stops, sends the rest of its sound (its look-back and
   anything in flight, its open part cut where it ends) and leaves, and only then is the new speaker welcomed, numbering
