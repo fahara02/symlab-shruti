@@ -421,6 +421,9 @@ pub fn proto(envelope: wire::ServerEnvelope, known: &[Settings]) -> In {
         M::GoAway(away) => ServerMessage::GoAway {
             retry_after_ms: away.retry_after_ms,
         },
+        M::HandingOver(handing) => ServerMessage::HandingOver {
+            wait_ms: handing.wait_ms,
+        },
         M::Readiness(readiness) => ServerMessage::Readiness(Box::new(proto_readiness(readiness))),
         M::Synced(synced) => return In::Synced(synced.ask),
         M::Refusal(refusal) => return In::Refused(proto_refusal(&refusal)),

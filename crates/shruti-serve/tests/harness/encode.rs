@@ -92,6 +92,8 @@ pub fn hello_proto(hello: &Hello) -> wire::ClientEnvelope {
     let hello = wire::Hello {
         kind: Some(kind),
         on_behalf_of: None,
+        hands_over: None,
+        traceparent: None,
     };
     wire::ClientEnvelope {
         message: Some(wire::client_envelope::Message::Hello(hello)),

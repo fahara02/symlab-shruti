@@ -17,7 +17,8 @@ use tonic::{Request, Response, Status, Streaming};
 use crate::duplex::{self, Duplex, Read};
 use crate::json::{ClientFrame, Greeting};
 use crate::link::{ConnectError, Link};
-use crate::proto::messages::{client_frame, description, envelope, refusal, synced};
+use crate::nadi::trace::TraceParent;
+use crate::proto::messages::{client_frame, description, envelope, refusal, synced, trace_of};
 use crate::proto::v1::hub_server::{Hub, HubServer};
 use crate::proto::v1::{ClientEnvelope, DescribeRequest, Description, ServerEnvelope};
 use crate::pump::Outgoing;
@@ -70,10 +71,15 @@ impl Hub for HubService {
             return Err(Status::unauthenticated("no known caller"));
         };
         let mut stream = request.into_inner();
-        let greeting = first_hello(&self.served, &mut stream).await?;
+        let (greeting, trace) = first_hello(&self.served, &mut stream).await?;
         let caller = greeting.caller(caller);
-        let link = match Link::connect(&self.served.hub, caller, greeting.hello).await {
-            Ok(link) => link,
+        let resumed = crate::nadi::resumes_speaker(&greeting.hello);
+        let hub = &self.served.hub;
+        let link = match Link::connect_with(hub, caller, greeting.hello, greeting.join).await {
+            Ok(link) => {
+                crate::nadi::greeted(&self.served, &link, trace, resumed);
+                link
+            }
             Err(ConnectError::Refused(refused)) => return Ok(only(refusal(refused))),
             Err(ConnectError::Broken) => return Err(Status::internal("the hub's call broke")),
         };
@@ -81,11 +87,11 @@ impl Hub for HubService {
     }
 }
 
-/// Waits for the hello, within the time limit.
+/// Waits for the hello, within the time limit; with its `traceparent` when one fits.
 async fn first_hello(
     served: &Served,
     stream: &mut Streaming<ClientEnvelope>,
-) -> Result<Greeting, Status> {
+) -> Result<(Greeting, Option<TraceParent>), Status> {
     let first = tokio::time::timeout(served.limits.hello_timeout, stream.message()).await;
     let envelope = match first {
         Ok(Ok(Some(envelope))) => envelope,
@@ -93,8 +99,9 @@ async fn first_hello(
         Ok(Err(status)) => return Err(status),
         Err(_late) => return Err(Status::deadline_exceeded("no hello in time")),
     };
+    let trace = trace_of(&envelope);
     match client_frame(envelope) {
-        Ok(ClientFrame::Hello(greeting)) => Ok(greeting),
+        Ok(ClientFrame::Hello(greeting)) => Ok((greeting, trace)),
         Ok(ClientFrame::Command(_) | ClientFrame::Sync(_)) => {
             Err(Status::invalid_argument("expected a hello first"))
         }

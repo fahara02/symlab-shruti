@@ -83,6 +83,12 @@ message Hello {
   }
   // The person a service acts for; the hub refuses it unless the caller may delegate.
   optional string on_behalf_of = 3;
+  // A speaker that hands over when another takes it over (the WebSocket hello's handsOver): the
+  // hub sends it handingOver and waits for it to send the rest of its sound. Off unless set.
+  optional bool hands_over = 4;
+  // A W3C trace context for the dictation (the WebSocket hello's traceparent); one that does not
+  // fit is ignored.
+  optional string traceparent = 5;
 }
 
 // Opens a new dictation from one of the hub's profiles.
@@ -206,7 +212,16 @@ message ServerEnvelope {
     Synced synced = 11;
     Readiness readiness = 12;
     GoAway go_away = 13;
+    HandingOver handing_over = 14;
   }
+}
+
+// Another speaker takes this one over, and this speaker said it hands over (`Hello.hands_over`):
+// stop taking sound, send the rest of what you have, and leave within `wait_ms`. The new speaker
+// is welcomed after everything you sent. A replaced speaker that came back with its lease gets it
+// after its catch-up, with the time left of what the hub holds for it.
+message HandingOver {
+  uint64 wait_ms = 1;
 }
 
 // The last message of a session: the hub drains before a restart or a deploy. Attach again to the

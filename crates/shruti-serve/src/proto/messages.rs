@@ -48,8 +48,9 @@ pub fn envelope(message: &ServerMessage) -> wire::ServerEnvelope {
         ServerMessage::GoAway { retry_after_ms } => Message::GoAway(wire::GoAway {
             retry_after_ms: *retry_after_ms,
         }),
-        // No gRPC hello says `handsOver` yet, so no gRPC session is told to hand over.
-        ServerMessage::HandingOver { .. } => return wire::ServerEnvelope { message: None },
+        ServerMessage::HandingOver { wait_ms } => {
+            Message::HandingOver(wire::HandingOver { wait_ms: *wait_ms })
+        }
         // A message added to shruti-server after this crate is sent as an empty envelope.
         _ => return wire::ServerEnvelope { message: None },
     };
@@ -348,18 +349,33 @@ pub fn client_frame(envelope: wire::ClientEnvelope) -> Result<ClientFrame, WireP
     }
 }
 
-/// Reads a hello with the person it acts for, if any.
+/// Reads a hello with the person it acts for, if any, and whether it hands over (`hands_over`).
+/// Its `traceparent` is read apart ([`trace_of`]).
 fn greeting_of(mut hello: wire::Hello) -> Result<Greeting, WireProblem> {
     let on_behalf_of = hello.on_behalf_of.take();
     let fits = |name: &String| !name.is_empty() && name.chars().count() <= ON_BEHALF_OF_CHARS_MAX;
     if on_behalf_of.as_ref().is_some_and(|name| !fits(name)) {
         return Err(WireProblem("an on_behalf_of of 1 to 256 characters"));
     }
+    let mut join = shruti_server::JoinOptions::default();
+    join.hands_over = hello.hands_over.unwrap_or(false);
     Ok(Greeting {
         hello: hello_of(hello)?,
         on_behalf_of,
-        join: shruti_server::JoinOptions::default(),
+        join,
     })
+}
+
+/// The `traceparent` of a client's envelope when it is a hello with one that fits.
+#[must_use]
+pub fn trace_of(envelope: &wire::ClientEnvelope) -> Option<crate::nadi::trace::TraceParent> {
+    match &envelope.message {
+        Some(wire::client_envelope::Message::Hello(hello)) => hello
+            .traceparent
+            .as_deref()
+            .and_then(crate::nadi::trace::TraceParent::parse),
+        Some(_) | None => None,
+    }
 }
 
 /// Reads a hello.
@@ -446,5 +462,55 @@ fn reply_from(reply: Option<wire::Reply>) -> Result<Reply, WireProblem> {
         wire::reply::Kind::Choose(option) => Ok(Reply::Choose(option)),
         wire::reply::Kind::Typed(text) => Ok(Reply::Typed(Spoken::new(text))),
         wire::reply::Kind::Dismiss(_) => Ok(Reply::Dismiss),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TRACE: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+    fn hello(hands_over: Option<bool>, traceparent: Option<&str>) -> wire::ClientEnvelope {
+        let open = wire::Open {
+            profile: "notes".to_owned(),
+            role: wire::Role::Speaker.into(),
+        };
+        let hello = wire::Hello {
+            kind: Some(wire::hello::Kind::Open(open)),
+            on_behalf_of: None,
+            hands_over,
+            traceparent: traceparent.map(str::to_owned),
+        };
+        wire::ClientEnvelope {
+            message: Some(wire::client_envelope::Message::Hello(hello)),
+        }
+    }
+
+    fn hands_over(envelope: wire::ClientEnvelope) -> bool {
+        let Ok(ClientFrame::Hello(greeting)) = client_frame(envelope) else {
+            panic!("a hello");
+        };
+        greeting.join.hands_over
+    }
+
+    // covers: REQ-SERVE-062
+    #[test]
+    fn a_grpc_hello_says_it_hands_over_and_carries_its_trace() {
+        let said = hello(Some(true), Some(TRACE));
+        let trace = trace_of(&said).map(|trace| trace.header());
+        assert_eq!(trace.as_deref(), Some(TRACE));
+        assert!(hands_over(said));
+        let plain = hello(None, None);
+        assert!(trace_of(&plain).is_none());
+        assert!(!hands_over(plain), "off unless said");
+        assert!(!hands_over(hello(Some(false), None)));
+        assert!(
+            trace_of(&hello(None, Some("nonsense"))).is_none(),
+            "ignored"
+        );
+        let told = envelope(&ServerMessage::HandingOver { wait_ms: 1_500 });
+        let expected = Message::HandingOver(wire::HandingOver { wait_ms: 1_500 });
+        assert_eq!(told.message, Some(expected));
     }
 }

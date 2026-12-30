@@ -53,8 +53,9 @@ The host's committer passes the pull's `traceparent` on to its archive call, whi
 chain browser → hub → host hooks → committer pull → archive. Spans of the OTLP export carry
 `dictationId` and `partSeq` (the part number), and so does every alert's log line.
 
-Not traced: identify and authorise (they run before the hello is read), gRPC sessions (their hello
-has no field for it), the cloud providers of Setu and the streaming recognisers (a third party's
+A gRPC session's hello carries it as `Hello.traceparent`.
+
+Not traced: identify and authorise (they run before the hello is read), the cloud providers of Setu and the streaming recognisers (a third party's
 service), and the native worker (a process on the same computer).
 
 ## The browser's `stats`
