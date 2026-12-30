@@ -9,7 +9,7 @@ export default {
   covers: ["common"],
   async run(ctx) {
     const totalMs = ctx.scale(30_000, 60_000);
-    // Dictation opens with a short phrase and a pause (as "Findings." does), then speaks on.
+    // Dictation opens with a short phrase and a pause (a heading, say), then speaks on.
     const opening = [{ kind: "pause", ms: 400 }, { kind: "speech", ms: ctx.rand.int(1_500, 1_800) }, { kind: "pause", ms: ctx.rand.int(1_100, 1_300) }];
     const sound = ctx.speech([...opening, ...ctx.phrases(totalMs - 3_500, { longPause: 0.1 }).slice(1)]);
     const browser = await ctx.browser();
