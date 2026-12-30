@@ -26,6 +26,14 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti-browser`: when it re-homes, the cut of every moved part says `rehomedFrom`, where that part was first cut;
   it is kept on the journal's cut row (`mark.rehomedFrom`), so it survives a reload, and a second re-home keeps the
   first origin. Types `PhraseMarks` and `RehomedFrom`.
+- `shruti-nighantu`, Nighantu the term matcher, and its JavaScript twin `@fhr-den/symlab-shruti-nighantu`: given
+  recognised text and a list of terms (`Lexicon::new`, ids, aliases), `Lexicon::find` proposes the spans that are
+  probably a misheard term, with candidates scored in permille by layer (exact, folded, edit distance over Bengali-aware
+  units, a Latin sound key, Bengali to Latin transliteration). It never rewrites the text; the same lexicon and text
+  give the same proposals whatever the order of the terms; limits are refused with `NighantuError`; the port is checked
+  against `crates/shruti-nighantu/tests/vectors.json`. Numbers, patterns of counts (`1+0+1`) and units after a number
+  (`DEFAULT_UNITS`, more with `Lexicon::with_units`) are never matched loosely and come with the nearest proposal as
+  `attached`; `Term::prior` and `FindSettings::prior_band_permille` rank candidates of the same span.
 
 ## [1.0.0] - 2026-12-26
 

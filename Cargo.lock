@@ -2223,6 +2223,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "shruti-nighantu"
+version = "1.0.0"
+dependencies = [
+ "shruti-tula",
+]
+
+[[package]]
 name = "shruti-node"
 version = "1.0.0"
 dependencies = [
