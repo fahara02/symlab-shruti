@@ -66,6 +66,11 @@ fn notes(words: u32) -> Proposal {
 }
 
 fn say(driver: &mut Driver, part: u32, samples: u64) -> Vec<Step> {
+    say_with(driver, part, samples, true)
+}
+
+/// Sends a whole part, then its cut saying whether the client heard a voice in it.
+fn say_with(driver: &mut Driver, part: u32, samples: u64, voiced: bool) -> Vec<Step> {
     let part_start = SampleOffset(u64::from(part) * samples);
     let frame = Frame {
         part: PartNo(part),
@@ -78,7 +83,7 @@ fn say(driver: &mut Driver, part: u32, samples: u64) -> Vec<Step> {
         part: PartNo(part),
         part_start,
         length: Samples(samples),
-        voiced: true,
+        voiced,
     }));
     steps
 }
@@ -238,4 +243,70 @@ fn a_placer_is_given_the_time_left_for_its_wish() {
     let given = left.lock().unwrap().clone();
     assert!(!given.is_empty(), "the placer was asked");
     assert!(given.iter().all(|left| left.0 > 0), "{given:?}");
+}
+
+/// A recogniser that keeps the size of the word list and `voiced` of every request, and hears
+/// nothing.
+#[derive(Clone, Default)]
+struct Watching(std::sync::Arc<std::sync::Mutex<Vec<(usize, bool)>>>);
+
+impl Recognise for Watching {
+    fn hear(
+        &mut self,
+        request: &shruti_hear::Request<'_>,
+    ) -> Result<shruti_hear::Heard, HearFailure> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((request.words.len(), request.voiced));
+        Ok(shruti_hear::Heard {
+            text: Spoken::new(String::new()),
+            confidence: None,
+        })
+    }
+}
+
+// covers: REQ-HEAR-003
+#[test]
+fn a_part_without_a_voice_is_asked_with_no_word_list_or_not_at_all() {
+    let cases = [
+        (shruti_hear::HearUnvoiced::Ask, vec![(1, true), (0, false)]),
+        (shruti_hear::HearUnvoiced::Skip, vec![(1, true)]),
+    ];
+    for (hear_unvoiced, expected) in cases {
+        let clock = FakeClock::at(TimeMs(0));
+        let watching = Watching::default();
+        let mut by_name: BTreeMap<String, Box<dyn Recognise + Send>> = BTreeMap::new();
+        by_name.insert("local".to_owned(), Box::new(watching.clone()));
+        let mut parts = World::new(by_name, Box::new(clock.clone()));
+        parts.hear_unvoiced = hear_unvoiced;
+        let mut english = LanguageDraft::new("en", &[Script::Latin]);
+        english.words = vec!["listed".to_owned()];
+        let draft = SettingsDraft {
+            language: "en".to_owned(),
+            languages: vec![english],
+            recognisers: vec![RecogniserDraft::new("local")],
+            live_words: false,
+            placement: false,
+            ..SettingsDraft::default()
+        };
+        let (mut driver, _) = Driver::start(Settings::check(&draft).unwrap(), parts);
+        say_with(&mut driver, 0, RATE, true);
+        say_with(&mut driver, 1, RATE, false);
+        assert_eq!(*watching.0.lock().unwrap(), expected, "{hear_unvoiced:?}");
+        let reasons: Vec<NotHeardReason> = driver
+            .dictation()
+            .events()
+            .iter()
+            .filter_map(|event| {
+                if let EventKind::NotHeard(ended) = &event.kind {
+                    Some(ended.reason)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let silence = vec![NotHeardReason::EmptyAnswer, NotHeardReason::Unvoiced];
+        assert_eq!(reasons, silence, "silence either way: {hear_unvoiced:?}");
+    }
 }

@@ -79,6 +79,11 @@ pub struct Phrase {
     /// Where each word was said on the dictation's clock, when the recogniser gave word times;
     /// empty otherwise.
     pub times: Vec<Stretch>,
+    /// The client heard no voice in the part (its cut said `voiced: false`), yet a recogniser
+    /// wrote words for it: a host may show them as doubtful. In the journal it is the phrase
+    /// event's tag (`EventKind::Phrase`), not a field, so phrases of older journals read as
+    /// they were.
+    pub from_unvoiced: bool,
 }
 
 /// Why no phrase could be written for a part.
@@ -95,6 +100,11 @@ pub enum NotHeardReason {
     TooShort,
     /// A voice was heard, but the recogniser answered with empty text: not understood.
     EmptyAnswer,
+    /// Silence: the client heard no voice in the part (its cut said `voiced: false`), and the
+    /// recogniser answered with empty text, was not asked (the hub's `hearUnvoiced: "skip"`), or
+    /// none takes a part that short. No phrase is written and nothing needs looking at; the
+    /// part's range still accounts for its samples.
+    Unvoiced,
 }
 
 /// A part that was cut and could not be heard.
@@ -205,6 +215,7 @@ impl Decode for Phrase {
             doubt: Doubt::decode(input)?,
             gaps: input.list()?,
             times: input.list()?,
+            from_unvoiced: false,
         })
     }
 }
@@ -217,6 +228,7 @@ impl Encode for NotHeardReason {
             NotHeardReason::TooManyGaps => 4,
             NotHeardReason::TooShort => 5,
             NotHeardReason::EmptyAnswer => 6,
+            NotHeardReason::Unvoiced => 7,
         });
     }
 }
@@ -230,6 +242,7 @@ impl Decode for NotHeardReason {
             4 => Ok(NotHeardReason::TooManyGaps),
             5 => Ok(NotHeardReason::TooShort),
             6 => Ok(NotHeardReason::EmptyAnswer),
+            7 => Ok(NotHeardReason::Unvoiced),
             _ => Err(DecodeError::BadTag { at }),
         }
     }

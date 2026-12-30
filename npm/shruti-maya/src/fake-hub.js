@@ -201,11 +201,14 @@ export class FakeHub {
       if (cut?.result) {
         const part = r.next;
         const { result } = cut;
-        // As the hub's core: an empty answer is notHeard for a part with a voice; a part without
-        // one ends with its (empty) phrase.
-        if (result.text === null || (result.text === "" && cut.voiced !== false)) {
+        // As the hub's core: an empty answer is notHeard, "emptyAnswer" for a part with a voice
+        // and "unvoiced" (silence, no phrase) for a part without one; words written for a part
+        // without a voice are a phrase marked fromUnvoiced.
+        const unvoiced = cut.voiced === false;
+        if (result.text === null || result.text === "") {
           r.ended.set(part, "notHeard");
-          this.emit(r, { kind: "notHeard", notHeard: { part, start: cut.partStart, length: cut.length, reason: result.text === "" ? "emptyAnswer" : "allFailed", gaps: [] } });
+          const reason = result.text === null ? "allFailed" : unvoiced ? "unvoiced" : "emptyAnswer";
+          this.emit(r, { kind: "notHeard", notHeard: { part, start: cut.partStart, length: cut.length, reason, gaps: [] } });
         } else {
           r.ended.set(part, "phrase");
           const phrase = { part, start: cut.partStart, length: cut.length, text: result.text, language: "en", recogniser: "maya", confidence: 900, gaps: [], times: [] };
@@ -213,6 +216,7 @@ export class FakeHub {
           if (cut.label) phrase.label = cut.label;
           if (cut.saidAtMs !== undefined) phrase.saidAtMs = cut.saidAtMs;
           if (cut.rehomedFrom) phrase.rehomedFrom = cut.rehomedFrom;
+          if (unvoiced) phrase.fromUnvoiced = true;
           this.emit(r, { kind: "phrase", phrase });
         }
         r.sound.delete(part);
@@ -243,10 +247,12 @@ export class FakeHub {
     const cut = r.cuts.get(part);
     if (!cut || cut.hearing || this.covered(r, part) < cut.length) return;
     cut.hearing = true;
-    // As the hub's core: a part without a voice is heard too (voiced only decides how an empty
-    // answer ends), unless no recogniser takes a part that short (not modelled).
+    // As the hub's core: a part without a voice is heard with no word list (hearUnvoiced "ask",
+    // the default) or not at all ("skip": answered empty at once), unless no recogniser takes a
+    // part that short (not modelled).
     const samples = this.samplesOf(r, part, cut.length);
-    const answer = this.hearing.hear(samples, { wordList: r.wordList ?? [] });
+    const unvoiced = cut.voiced === false;
+    const answer = unvoiced && r.hearUnvoiced === "skip" ? { text: "", latencyMs: 0, fail: false } : this.hearing.hear(samples, { wordList: unvoiced ? [] : (r.wordList ?? []) });
     const soundSha256 = digest([samples]);
     const generation = this.generation ?? 0;
     setTimeout(() => {

@@ -110,7 +110,7 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       ctx.hub.wordList = hubOptions.words ?? [];
       // The fake hub hands its word list to the script like the real hub's http-json word_list.
       const make = ctx.hub.make.bind(ctx.hub);
-      ctx.hub.make = (p) => Object.assign(make(p), { wordList: hubOptions.words ?? [] });
+      ctx.hub.make = (p) => Object.assign(make(p), { wordList: hubOptions.words ?? [], hearUnvoiced: hubOptions.hearUnvoiced ?? "ask" });
     } else ctx.hub = await startRealHub(ctx, hubOptions);
     runCtx.hub = ctx.hub;
     ctx.runCtx = runCtx;

@@ -7,6 +7,7 @@ use crate::dictation::work::Resolution;
 use crate::model::command::Frame;
 use crate::model::event::EventKind;
 use crate::model::outcome::{Answer, Refused};
+use crate::model::phrase::NotHeardReason;
 use crate::model::step::Note;
 use crate::model::wish::Wish;
 use crate::sound::store::Admitted;
@@ -119,11 +120,15 @@ impl Stepper<'_> {
         self.answer(answer);
     }
 
-    /// The client discarded a part: no speech. A hearing under way is given up.
+    /// The client discarded a part: no speech. A hearing under way is given up. A part that
+    /// already ended without speech (discarded, or silence) already had it.
     pub fn on_discard(&mut self, part: PartNo) {
-        if part < self.durable.next_commit
-            || self.work.done.get(&part) == Some(&Resolution::Discarded)
-        {
+        let silent = match self.work.done.get(&part) {
+            Some(Resolution::Discarded) => true,
+            Some(Resolution::NotHeard(not_heard)) => not_heard.reason == NotHeardReason::Unvoiced,
+            Some(Resolution::Heard(..)) | None => false,
+        };
+        if part < self.durable.next_commit || silent {
             return self.answer(Answer::AlreadyHad);
         }
         if self.work.done.contains_key(&part) {

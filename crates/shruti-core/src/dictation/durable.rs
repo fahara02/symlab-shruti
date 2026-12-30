@@ -11,7 +11,7 @@ use crate::base::units::{Epoch, ItemId, PartNo, QuestionId, Revision, SampleOffs
 use crate::model::command::Focus;
 use crate::model::event::{Event, EventKind};
 use crate::model::item::Change;
-use crate::model::phrase::{Missing, NotHeard, Phrase};
+use crate::model::phrase::{Missing, NotHeard, NotHeardReason, Phrase};
 use crate::model::question::Reply;
 use crate::model::settings::Settings;
 use crate::model::words::{Source, Span};
@@ -54,8 +54,8 @@ pub struct Durable {
     pub board: Board,
     /// Why the core last left words not placed after placements were refused.
     pub left_not_placed: Option<crate::model::outcome::PlacementFault>,
-    /// Parts that ended not heard or missing and whose text has not come later. A spoken change
-    /// never reaches past one of them.
+    /// Parts that ended not heard (silence aside) or missing and whose text has not come later.
+    /// A spoken change never reaches past one of them.
     pub unheard: BTreeSet<PartNo>,
 }
 
@@ -375,10 +375,13 @@ impl Durable {
         Ok(())
     }
 
-    /// Commits a part that could not be heard.
+    /// Commits a part that could not be heard. Silence (`Unvoiced`) is not among the parts not
+    /// heard: nothing was said there, so nothing waits on it.
     fn commit_not_heard(&mut self, not_heard: &NotHeard) -> Result<(), InternalFault> {
         self.commit(not_heard.part, not_heard.start.plus(not_heard.length))?;
-        let _new = self.unheard.insert(not_heard.part);
+        if not_heard.reason != NotHeardReason::Unvoiced {
+            let _new = self.unheard.insert(not_heard.part);
+        }
         Ok(())
     }
 

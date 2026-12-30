@@ -544,6 +544,7 @@ message Phrase {
   Doubt doubt = 8;
   repeated Stretch gaps = 9; // sound that never arrived
   repeated Stretch times = 10; // where each word was said; empty when not known
+  bool from_unvoiced = 11; // the client heard no voice in the part, yet words were written
 }
 
 message Doubt {
@@ -567,6 +568,7 @@ enum NotHeardReason {
   NOT_HEARD_REASON_TOO_MANY_GAPS = 3;
   NOT_HEARD_REASON_TOO_SHORT = 4; // speech too short for any recogniser: something was said
   NOT_HEARD_REASON_EMPTY_ANSWER = 5; // a voice was heard, the recogniser answered with no text
+  NOT_HEARD_REASON_UNVOICED = 6; // silence: no voice heard, and no words came (or none was asked)
 }
 
 message NotHeard {

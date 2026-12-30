@@ -348,6 +348,7 @@ fn json_phrase(value: &Value) -> Phrase {
                 to: SampleOffset(to),
             })
             .collect(),
+        from_unvoiced: value["fromUnvoiced"].as_bool().unwrap_or(false),
     }
 }
 
@@ -552,5 +553,6 @@ fn proto_phrase(phrase: wire::Phrase) -> Phrase {
                 to: SampleOffset(time.to),
             })
             .collect(),
+        from_unvoiced: phrase.from_unvoiced,
     }
 }

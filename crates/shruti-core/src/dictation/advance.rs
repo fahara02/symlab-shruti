@@ -105,10 +105,11 @@ impl Stepper<'_> {
         let _previous = self.work.hearings.insert(part, work);
     }
 
-    /// How a part too short for every recogniser of its language ends: discarded as silence
-    /// when the host heard no voice in it, else not understood (`TooShort`), so that a short
-    /// word such as a "no" never vanishes unseen. `None` when some recogniser takes it, or
-    /// when the language has no recogniser at all (that part ends as `NoRecogniser`).
+    /// How a part too short for every recogniser of its language ends: as silence
+    /// (`Unvoiced`) when the host heard no voice in it, else not understood (`TooShort`), so
+    /// that a short word such as a "no" never vanishes unseen. `None` when some recogniser
+    /// takes it, or when the language has no recogniser at all (that part ends as
+    /// `NoRecogniser`).
     fn too_short(
         &self,
         (part, start, length): (PartNo, SampleOffset, Samples),
@@ -119,14 +120,16 @@ impl Stepper<'_> {
         if serving.is_empty() || !self.candidates(language, length).is_empty() {
             return None;
         }
-        if !self.work.sound.get(part).is_none_or(|slot| slot.voiced) {
-            return Some(Resolution::Discarded);
-        }
+        let voiced = self.work.sound.get(part).is_none_or(|slot| slot.voiced);
         Some(Resolution::NotHeard(NotHeard {
             part,
             start,
             length,
-            reason: NotHeardReason::TooShort,
+            reason: if voiced {
+                NotHeardReason::TooShort
+            } else {
+                NotHeardReason::Unvoiced
+            },
             gaps: gaps.to_vec(),
         }))
     }
@@ -241,7 +244,7 @@ impl Stepper<'_> {
             .map(|r| r.answer_budget());
         let until = self.now.after(budget.unwrap_or_default());
         let second = work.hearing.wants_second() && work.hearing.in_hand() > 0;
-        let words = self.words_for(&work.language);
+        let words = self.hearing_words(work);
         let wish = self.wish_id();
         let Some(work) = self.work.hearings.get_mut(&part) else {
             return false;
@@ -260,8 +263,19 @@ impl Stepper<'_> {
             until,
             request_key: request_key(part, asked, (&work.language, &work.clip)),
             second,
+            voiced: work.voiced,
         }));
         true
+    }
+
+    /// The word list of a part's hearing; none for a part the client heard no voice in: a list
+    /// on silence is how a recogniser comes to "hear" its terms there.
+    fn hearing_words(&self, work: &PartHearing) -> Arc<[String]> {
+        if work.voiced {
+            self.words_for(&work.language)
+        } else {
+            Arc::default()
+        }
     }
 
     /// The word list of a hearing: the language's, and the words of the field the cursor stands
@@ -314,8 +328,9 @@ impl Stepper<'_> {
             let forgotten = work.hearing.waiting_wishes().into_iter();
             forgotten.for_each(|wish| self.wish(Wish::Forget(wish)));
             let resolution = match work.hearing.outcome() {
-                Ok(heard) if heard.text.as_str().is_empty() && work.voiced => {
-                    not_heard(part, work, NotHeardReason::EmptyAnswer)
+                Ok(heard) if heard.text.as_str().is_empty() => {
+                    let reason = empty_answer(work.voiced);
+                    not_heard(part, work, reason)
                 }
                 Ok(heard) => self.phrase_of(part, &work, heard),
                 Err(reason) => not_heard(part, work, reason),
@@ -332,11 +347,10 @@ impl Stepper<'_> {
         let heard = self.settle_heading(heard, language);
         let (found, disputed) = self.questions_of(&heard, language);
         let fallback = self.settings.recogniser(heard.recogniser);
-        let silent = heard.text.as_str().is_empty();
         let doubt = Doubt {
             provisional: heard.provisional || fallback.is_some_and(|r| r.is_fallback()),
             low_confidence: heard.confidence.is_some_and(|value| value < low),
-            unchecked: work.hearing.wants_second() && heard.second.is_none() && !silent,
+            unchecked: work.hearing.wants_second() && heard.second.is_none(),
             disputed,
             unasked: false,
         };
@@ -355,6 +369,7 @@ impl Stepper<'_> {
             doubt,
             gaps: gaps_of(work),
             times,
+            from_unvoiced: !work.voiced,
         };
         Resolution::Heard(Box::new(phrase), found)
     }
@@ -394,6 +409,16 @@ impl Stepper<'_> {
         } else {
             heard
         }
+    }
+}
+
+/// How a part a recogniser answered with empty text ends: not understood when the client heard
+/// a voice in it (or did not say), else silence. Neither is a phrase.
+const fn empty_answer(voiced: bool) -> NotHeardReason {
+    if voiced {
+        NotHeardReason::EmptyAnswer
+    } else {
+        NotHeardReason::Unvoiced
     }
 }
 
