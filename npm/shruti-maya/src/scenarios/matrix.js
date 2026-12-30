@@ -301,7 +301,7 @@ export const MATRIX = [
   { fault: "A second device for the same person", by: "MD, MD-offline (the first device gone at the takeover, back after 30 s)", status: "covered" },
   { fault: "Laptop sleep / phone lock", by: "MS", status: "emulated", note: "a real sleep also freezes the page's timers" },
   { fault: "Microphone unplugged / switched", by: "S17 (lost mid-part), S18 (switched, a new rate), S19 (dropped quanta)", status: "emulated", note: "Ison 1.4's marks on the emulated capture; real devices need a real browser" },
-  { fault: "Hub restart / deploy", by: "S4h (killed), S16 (drained: P13 <= 5 s), MD-crash (killed while it holds a replaced speaker's parts)", status: "covered" },
+  { fault: "Hub restart / deploy", by: "S4h (killed), S16 (drained: P13 <= 5 s), MD-crash (killed while it holds a replaced speaker's parts), MR-hub (the host's view: open details, grants, acks; real hub)", status: "covered" },
   { fault: "Host restart", by: "S9 (unacked commits come again, acked never)", status: "covered" },
   { fault: "Host database down 5 min", by: "-", status: "not yet", note: "needs a host store model with a bounded hold and an alert" },
   { fault: "A recogniser down / slow", by: "MF (real hub)", status: "covered" },

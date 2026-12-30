@@ -13,6 +13,11 @@
 //! `<id>.journal.hold`, written whole to `<id>.journal.hold.tmp`, synced and renamed over the one
 //! before, so it is the old hold or the new one, never a mix. A hub that does not know holds lists
 //! and reads the journals as it always did, and leaves the file alone.
+//!
+//! So are the dictation's details (`<id>.journal.meta`) and the host's ack (`<id>.journal.acks`)
+//! ([`Beside`]), each written the same way, then the folder synced. A hub older than this one
+//! lists only `*.journal` and never reads them; when it deletes a journal it leaves them, and the
+//! next start of this hub removes them ([`Journal::tidy`]), with any temporary file a crash left.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -21,12 +26,18 @@ use std::path::{Path, PathBuf};
 use shruti_core::fnv1a;
 
 use crate::id::DictationId;
-use crate::journal::{Journal, JournalError};
+use crate::journal::{Beside, Journal, JournalError};
 
 /// The ending of a journal file's name.
 const EXTENSION: &str = "journal";
 /// What a hold's file adds to its journal's name.
 const HOLD_ENDING: &str = "hold";
+/// What the details' file adds to its journal's name.
+const DETAILS_ENDING: &str = "meta";
+/// What the ack's file adds to its journal's name.
+const ACKED_ENDING: &str = "acks";
+/// What a file being written adds to its name.
+const TEMPORARY_ENDING: &str = ".tmp";
 /// Bytes of a record's length.
 const LENGTH_BYTES: usize = 4;
 /// Bytes of a record's checksum.
@@ -59,13 +70,72 @@ impl FileJournal {
             .join(format!("{}.{EXTENSION}", dictation.as_str()))
     }
 
-    /// The file of a dictation's hold, beside its journal.
-    fn hold_path(&self, dictation: &DictationId, ending: &str) -> PathBuf {
-        self.folder.join(format!(
-            "{}.{EXTENSION}.{HOLD_ENDING}{ending}",
-            dictation.as_str()
-        ))
+    /// The file of what is kept beside a dictation's journal (`kind`: hold, meta or acks), with
+    /// `ending` after it ("" or the temporary ending).
+    fn beside_path(&self, dictation: &DictationId, kind: &str, ending: &str) -> PathBuf {
+        self.folder
+            .join(format!("{}.{EXTENSION}.{kind}{ending}", dictation.as_str()))
     }
+
+    /// Keeps the bytes beside a journal whole: written to a temporary file, synced, renamed over
+    /// the one before and the folder synced. `None` removes the file.
+    fn keep_whole(
+        &self,
+        dictation: &DictationId,
+        kind: &str,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        let path = self.beside_path(dictation, kind, "");
+        let Some(bytes) = bytes else {
+            return match fs::remove_file(&path) {
+                Ok(()) => sync_folder(&self.folder).map_err(io_error),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(io_error(error)),
+            };
+        };
+        let temporary = self.beside_path(dictation, kind, TEMPORARY_ENDING);
+        let mut file = open_new(&temporary).map_err(io_error)?;
+        file.write_all(bytes).map_err(io_error)?;
+        file.sync_data().map_err(io_error)?;
+        fs::rename(&temporary, &path).map_err(io_error)?;
+        sync_folder(&self.folder).map_err(io_error)
+    }
+
+    /// The bytes kept beside a journal, if any.
+    fn read_whole(
+        &self,
+        dictation: &DictationId,
+        kind: &str,
+    ) -> Result<Option<Vec<u8>>, JournalError> {
+        match fs::read(self.beside_path(dictation, kind, "")) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(io_error(error)),
+        }
+    }
+}
+
+/// The ending of a kind's file.
+fn ending_of(kind: Beside) -> &'static str {
+    match kind {
+        Beside::Details => DETAILS_ENDING,
+        Beside::Acked => ACKED_ENDING,
+    }
+}
+
+/// The dictation a file kept beside a journal belongs to, and whether it is a temporary file:
+/// `<id>.journal.<kind>` or `<id>.journal.<kind>.tmp`. `None` for any other file.
+fn beside_of(name: &str) -> Option<(&str, bool)> {
+    let (name, temporary) = match name.strip_suffix(TEMPORARY_ENDING) {
+        Some(name) => (name, true),
+        None => (name, false),
+    };
+    let (stem, kind) = name.rsplit_once('.')?;
+    if ![HOLD_ENDING, DETAILS_ENDING, ACKED_ENDING].contains(&kind) {
+        return None;
+    }
+    let id = stem.strip_suffix(EXTENSION)?.strip_suffix('.')?;
+    Some((id, temporary))
 }
 
 impl Journal for FileJournal {
@@ -96,6 +166,9 @@ impl Journal for FileJournal {
 
     fn delete(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
         self.keep_hold(dictation, None)?;
+        for kind in Beside::ALL {
+            self.keep_beside(dictation, kind, None)?;
+        }
         match fs::remove_file(self.path(dictation)) {
             Ok(()) => sync_folder(&self.folder).map_err(io_error),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -124,28 +197,51 @@ impl Journal for FileJournal {
         dictation: &DictationId,
         hold: Option<&[u8]>,
     ) -> Result<(), JournalError> {
-        let path = self.hold_path(dictation, "");
-        let Some(bytes) = hold else {
-            return match fs::remove_file(&path) {
-                Ok(()) => sync_folder(&self.folder).map_err(io_error),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(io_error(error)),
-            };
-        };
-        let temporary = self.hold_path(dictation, ".tmp");
-        let mut file = open_new(&temporary).map_err(io_error)?;
-        file.write_all(bytes).map_err(io_error)?;
-        file.sync_data().map_err(io_error)?;
-        fs::rename(&temporary, &path).map_err(io_error)?;
-        sync_folder(&self.folder).map_err(io_error)
+        self.keep_whole(dictation, HOLD_ENDING, hold)
     }
 
     fn hold(&mut self, dictation: &DictationId) -> Result<Option<Vec<u8>>, JournalError> {
-        match fs::read(self.hold_path(dictation, "")) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(io_error(error)),
+        self.read_whole(dictation, HOLD_ENDING)
+    }
+
+    fn keep_beside(
+        &mut self,
+        dictation: &DictationId,
+        kind: Beside,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        self.keep_whole(dictation, ending_of(kind), bytes)
+    }
+
+    fn beside(
+        &mut self,
+        dictation: &DictationId,
+        kind: Beside,
+    ) -> Result<Option<Vec<u8>>, JournalError> {
+        self.read_whole(dictation, ending_of(kind))
+    }
+
+    fn tidy(&mut self) -> Result<(), JournalError> {
+        let mut removed = false;
+        for entry in fs::read_dir(&self.folder).map_err(io_error)? {
+            let path = entry.map_err(io_error)?.path();
+            let name = path.file_name().and_then(|name| name.to_str());
+            let Some((id, temporary)) = name.and_then(beside_of) else {
+                continue;
+            };
+            let journal = self.folder.join(format!("{id}.{EXTENSION}"));
+            if temporary || !journal.exists() {
+                match fs::remove_file(&path) {
+                    Ok(()) => removed = true,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(io_error(error)),
+                }
+            }
         }
+        if removed {
+            sync_folder(&self.folder).map_err(io_error)?;
+        }
+        Ok(())
     }
 
     fn trim(&mut self, dictation: &DictationId) -> Result<(), JournalError> {
@@ -201,7 +297,7 @@ fn open_for_append(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-/// Opens a hold's file to write it whole, emptied first; private to its owner on Unix.
+/// Opens a file kept beside a journal to write it whole, emptied first; private to its owner on Unix.
 fn open_new(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     let _options = options.create(true).write(true).truncate(true);
@@ -377,6 +473,63 @@ mod tests {
         journal.keep_hold(&id, Some(b"third")).unwrap();
         journal.delete(&id).unwrap();
         assert_eq!(journal.hold(&id).unwrap(), None, "deleted with its journal");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        let _cleaned = fs::remove_dir_all(&folder);
+    }
+    // covers: REQ-SERVER-040
+    #[test]
+    fn details_and_the_ack_are_kept_beside_the_journal_and_left_ones_are_tidied() {
+        let folder = folder("beside");
+        let mut journal = FileJournal::open(&folder).unwrap();
+        let id = DictationId::parse("d-meta").unwrap();
+        journal.append(&id, b"events").unwrap();
+        journal
+            .keep_beside(&id, Beside::Details, Some(b"details"))
+            .unwrap();
+        journal
+            .keep_beside(&id, Beside::Acked, Some(b"one"))
+            .unwrap();
+        journal
+            .keep_beside(&id, Beside::Acked, Some(b"two"))
+            .unwrap();
+        assert_eq!(
+            journal.beside(&id, Beside::Details).unwrap(),
+            Some(b"details".to_vec())
+        );
+        assert_eq!(
+            journal.beside(&id, Beside::Acked).unwrap(),
+            Some(b"two".to_vec())
+        );
+        assert!(folder.join("d-meta.journal.meta").exists());
+        assert!(folder.join("d-meta.journal.acks").exists());
+        assert_eq!(journal.records(&id).unwrap(), vec![b"events".to_vec()]);
+        assert_eq!(journal.dictations().unwrap(), vec![id.clone()]);
+        // What an older hub leaves: a journal deleted without its details and ack, and a
+        // temporary file a crash cut short.
+        let left = DictationId::parse("d-left").unwrap();
+        journal
+            .keep_beside(&left, Beside::Details, Some(b"left"))
+            .unwrap();
+        journal
+            .keep_beside(&left, Beside::Acked, Some(b"left"))
+            .unwrap();
+        fs::write(folder.join("d-meta.journal.acks.tmp"), b"torn").unwrap();
+        fs::write(folder.join("other.txt"), b"not ours").unwrap();
+        journal.tidy().unwrap();
+        assert_eq!(journal.beside(&left, Beside::Details).unwrap(), None);
+        assert_eq!(journal.beside(&left, Beside::Acked).unwrap(), None);
+        assert!(!folder.join("d-meta.journal.acks.tmp").exists());
+        assert!(
+            folder.join("other.txt").exists(),
+            "not a journal's: left alone"
+        );
+        assert_eq!(
+            journal.beside(&id, Beside::Acked).unwrap(),
+            Some(b"two".to_vec())
+        );
+        fs::remove_file(folder.join("other.txt")).unwrap();
+        journal.delete(&id).unwrap();
+        assert_eq!(journal.beside(&id, Beside::Details).unwrap(), None);
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         let _cleaned = fs::remove_dir_all(&folder);
     }

@@ -469,6 +469,115 @@ async fn twenty_dictations_are_rebuilt_and_ready_within_five_seconds() {
     let _left = std::fs::remove_dir_all(&folder);
 }
 
+/// The commits of one pull that are events (not reports).
+async fn pulled_events(admin: SocketAddr) -> Vec<Value> {
+    let path = ("GET", "/v1/admin/commits?max=1000", ADMIN);
+    let (code, _retry, body) = request(admin, path, "").await;
+    assert_eq!(code, 200, "{body}");
+    let body: Value = serde_json::from_str(&body).unwrap();
+    body["commits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|commit| commit.get("seq").is_some())
+        .cloned()
+        .collect()
+}
+
+/// The host's view of one dictation in `GET /v1/admin/dictations`.
+async fn listed(admin: SocketAddr, dictation: &str) -> Value {
+    let (code, _retry, body) = request(admin, ("GET", "/v1/admin/dictations", ADMIN), "").await;
+    assert_eq!(code, 200, "{body}");
+    let body: Value = serde_json::from_str(&body).unwrap();
+    body["dictations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|found| found["dictationId"] == dictation)
+        .cloned()
+        .unwrap()
+}
+
+/// Every commit names the dictation's tenant and person.
+fn all_named(commits: &[Value]) {
+    for commit in commits {
+        assert_eq!(commit["tenant"], "tenant-1", "{commit}");
+        assert_eq!(commit["onBehalfOf"], "person-a", "{commit}");
+    }
+}
+
+// covers: REQ-SERVE-063
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_keeps_what_the_host_opened_with_and_its_pull_goes_on_after_its_ack() {
+    let heard = recogniser().await;
+    let folder = journal_folder("details");
+    let text = config(&folder, &heard.url);
+    let server = start(&text).await;
+    let wanted =
+        r#"{"profile":"notes","onBehalfOf":"person-a","tenant":"tenant-1","label":"note"}"#;
+    let (code, _retry, body) = request(
+        server.admin,
+        ("POST", "/v1/admin/dictations", ADMIN),
+        wanted,
+    )
+    .await;
+    assert_eq!(code, 201, "{body}");
+    let opened: Value = serde_json::from_str(&body).unwrap();
+    let id = opened["dictationId"].as_str().unwrap().to_owned();
+    let dictation = DictationId::parse(&id).unwrap();
+    let mut speaker = client(Kind::Ws, server.main, &attach(&dictation, Role::Speaker, 0))
+        .await
+        .unwrap();
+    say(&mut speaker, 0).await;
+    let before = speaker.receive_async().await;
+    let last = *seqs(&before).last().unwrap();
+    let first_pull = pulled_events(server.admin).await;
+    assert!(first_pull.len() >= 2, "{first_pull:?}");
+    all_named(&first_pull);
+    // The host stored them all but acked only the first: the rest must come again.
+    let ack = json!({ "acks": [{ "dictationId": id, "seq": 1 }] }).to_string();
+    let (code, _retry, body) =
+        request(server.admin, ("POST", "/v1/admin/commits/ack", ADMIN), &ack).await;
+    assert_eq!(code, 204, "{body}");
+    let (code, _retry, _body) = request(server.admin, ("POST", "/v1/admin/drain", ADMIN), "").await;
+    assert_eq!(code, 202);
+    assert_eq!(server.run.await.unwrap(), Drained::Quiet);
+
+    let server = start(&text).await;
+    let shown = listed(server.admin, &id).await;
+    assert_eq!(shown["profile"], "notes", "{shown}");
+    assert_eq!(shown["tenant"], "tenant-1", "{shown}");
+    assert_eq!(shown["onBehalfOf"], "person-a", "{shown}");
+    assert_eq!(shown["label"], "note", "{shown}");
+    assert_eq!(shown["ackedSeq"], 1, "{shown}");
+    let again = pulled_events(server.admin).await;
+    assert_eq!(
+        again.first().map(|commit| commit["seq"].clone()),
+        Some(json!(2))
+    );
+    all_named(&again);
+    let mut speaker = client(
+        Kind::Ws,
+        server.main,
+        &attach(&dictation, Role::Speaker, last),
+    )
+    .await
+    .unwrap();
+    let _caught_up = speaker.receive_async().await;
+    say(&mut speaker, 1).await;
+    let after = speaker.receive_async().await;
+    assert_eq!(phrase_parts(&after), vec![1], "{after:?}");
+    let newest = pulled_events(server.admin).await;
+    assert!(newest.len() > again.len(), "{newest:?}");
+    assert!(
+        newest
+            .iter()
+            .all(|commit| commit["seq"].as_u64().unwrap() >= 2)
+    );
+    all_named(&newest);
+    let _left = std::fs::remove_dir_all(&folder);
+}
+
 /// Writes the config of a binary test; its path.
 #[cfg(unix)]
 fn config_file(name: &str, text: &str) -> PathBuf {

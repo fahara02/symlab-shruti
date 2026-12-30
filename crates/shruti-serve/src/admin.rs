@@ -19,6 +19,7 @@ use shruti_json::event_json;
 use shruti_server::{Caller, DictationId, Role};
 
 use crate::hooks::{self, HostGrant, HttpHooks};
+use crate::notes;
 use crate::served::{Peer, Served};
 
 mod drain;
@@ -62,8 +63,6 @@ pub struct AdminState {
     served: Arc<Served>,
     hooks: Option<Arc<HttpHooks>>,
     plan: AdminPlan,
-    /// Each host-opened dictation's profile and label.
-    labels: Mutex<BTreeMap<String, (String, Option<String>)>>,
     /// Lost reports not yet pulled (each pull takes those of its tenant).
     lost: Mutex<Vec<shruti_server::Lost>>,
 }
@@ -91,11 +90,14 @@ const PULL_MAX: usize = 1_000;
 
 /// The admin routes on their state.
 pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
+    // The grants given before a restart, noted on their dictations in the hub.
+    if let Some(hooks) = &plan.hooks {
+        notes::restore_grants(&served.hub, hooks);
+    }
     let state = Arc::new(AdminState {
         served,
         hooks: plan.hooks.clone(),
         plan,
-        labels: Mutex::new(BTreeMap::new()),
         lost: Mutex::new(Vec::new()),
     });
     Router::new()
@@ -205,13 +207,16 @@ async fn open(State(state): State<Arc<AdminState>>, _admitted: Admitted, body: S
         let owner = Caller::new(&principal)
             .acting_for(person.as_deref())
             .accountable();
+        // The label is kept with the owner and profile beside the journal: a restart keeps it.
+        let noted: BTreeMap<String, String> = label
+            .into_iter()
+            .map(|label| (notes::LABEL.to_owned(), label))
+            .collect();
         let id = state
             .served
             .hub
-            .open_unattended(&profile, &owner)
+            .open_unattended_noted(&profile, &owner, &noted)
             .map_err(drain::open_refused)?;
-        let mut labels = state.labels.lock().unwrap_or_else(PoisonError::into_inner);
-        let _old = labels.insert(id.as_str().to_owned(), (profile, label));
         Ok(id)
     })();
     match opened {
@@ -227,11 +232,6 @@ async fn list(
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Response {
     let hub = &state.served.hub;
-    let labels = state
-        .labels
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
     let mut found = Vec::new();
     for id in hub.dictation_ids() {
         let Some(status) = hub.status(&id) else {
@@ -246,7 +246,8 @@ async fn list(
         if !wanted("onBehalfOf", &person) || !wanted("tenant", &tenant) {
             continue;
         }
-        let (profile, label) = labels.get(id.as_str()).cloned().unwrap_or_default();
+        let profile = status.profile.clone().unwrap_or_default();
+        let label = status.notes.get(notes::LABEL).cloned();
         found.push(json!({
             "dictationId": id.as_str(), "profile": profile, "onBehalfOf": person, "tenant": tenant,
             "label": label, "sessions": status.sessions, "speaker": status.speaker,
@@ -301,12 +302,39 @@ async fn grant(
         let person = name(&object, "person")?;
         let roles = roles_of(&object)?;
         let until_ms = object.get("untilMs").and_then(Value::as_u64);
-        hooks.grant(&id, &person, HostGrant { roles, until_ms });
+        let grant = HostGrant { roles, until_ms };
+        keep_grant(&state, &id, &person, &grant)?;
+        hooks.grant(&id, &person, grant);
         Ok(())
     })();
     match granted {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(refused) => refused,
+    }
+}
+
+/// Notes a grant (or one taken back) on its dictation in the hub, so a restart keeps it; a grant
+/// for a dictation the hub does not hold is kept by the hooks only. A note that could not be kept
+/// is a 503 and changes nothing.
+fn keep_grant(
+    state: &AdminState,
+    id: &str,
+    person: &str,
+    grant: &HostGrant,
+) -> Result<(), Response> {
+    let hub = &state.served.hub;
+    let Some(parsed) = DictationId::parse(id).filter(|parsed| hub.status(parsed).is_some()) else {
+        return Ok(());
+    };
+    let key = format!("{}{person}", notes::GRANT);
+    if hub.note(&parsed, &key, Some(&notes::grant_note(grant))) {
+        Ok(())
+    } else {
+        Err(problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "",
+            "the grant could not be kept",
+        ))
     }
 }
 
@@ -344,10 +372,15 @@ async fn ungrant(
         let id = name(&object, "dictationId")?;
         let person = name(&object, "person")?;
         let reason = name(&object, "reason")?;
+        let parsed = dictation(&id, "dictationId")?;
         if let Some(hooks) = &state.hooks {
+            let taken_back = HostGrant {
+                roles: Vec::new(),
+                until_ms: None,
+            };
+            keep_grant(&state, &id, &person, &taken_back)?;
             hooks.ungrant(&id, &person, &reason);
         }
-        let parsed = dictation(&id, "dictationId")?;
         state.served.hub.revoke_for(&person, &parsed, Some(&reason));
         Ok(())
     })();

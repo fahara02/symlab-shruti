@@ -74,6 +74,8 @@ pub mod marks;
 pub mod metrics;
 pub mod nadi;
 #[doc(hidden)]
+pub mod notes;
+#[doc(hidden)]
 pub mod pages;
 #[doc(hidden)]
 pub mod placers;

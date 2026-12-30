@@ -11,6 +11,7 @@ use shruti_core::{Answer, InternalFault, Note, PartNo, Readiness, Seq, Step, Tim
 use shruti_hear::Driver;
 
 use crate::id::DictationId;
+use crate::journal::details::Details;
 use crate::journal::{Journal, Record};
 use crate::message::{
     ClientCommand, ClientMessage, CloseReason, Refusal, SendError, ServerMessage,
@@ -74,6 +75,8 @@ pub(crate) struct Room {
     held: Option<handover::Held>,
     /// The speaker's part with sound and no cut yet, and when its last sound came.
     open: (Option<PartNo>, TimeMs),
+    /// Its details: given when it opened, and the host's notes since; kept beside the journal.
+    details: Details,
 }
 
 /// A client that asks to attach.
@@ -131,6 +134,7 @@ impl Room {
             pending: None,
             held: None,
             open: (None, context.now),
+            details: Details::default(),
         };
         room.resend = first
             .iter()

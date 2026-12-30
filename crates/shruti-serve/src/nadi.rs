@@ -356,7 +356,9 @@ pub fn resumes_speaker(hello: &shruti_server::Hello) -> bool {
     )
 }
 
-/// A transport's session began: its dictation's trace is kept and a resumed speaker noted.
+/// A transport's session began: its dictation's trace is kept and a resumed speaker noted. The
+/// trace is noted on the dictation in the hub too (`Hub::note`, which writes only when it
+/// changed), so a restart keeps it.
 pub fn greeted(
     served: &crate::Served,
     link: &crate::Link,
@@ -364,8 +366,15 @@ pub fn greeted(
     resumed: bool,
 ) {
     if let Some(session) = link.session() {
-        let dictation = session.dictation().as_str();
-        served.metrics.nadi().greeted(dictation, trace, resumed);
+        let id = session.dictation();
+        if let Some(trace) = &trace {
+            let header = trace.header();
+            let _kept_or_lost_with_a_restart =
+                served
+                    .hub
+                    .note(id, crate::notes::TRACEPARENT, Some(&header));
+        }
+        served.metrics.nadi().greeted(id.as_str(), trace, resumed);
     }
 }
 

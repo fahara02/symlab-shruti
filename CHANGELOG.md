@@ -28,6 +28,12 @@ All notable changes to Symlab Shruti are documented here. The format follows
   what arrived or `missing` as they were before holds were kept; the journal is read as always, never refused or
   deleted. A host's own `Journal` keeps no hold unless it implements the new `keep_hold` and `hold` (both have
   defaults that keep nothing).
+- The hub keeps a dictation's details and the host's ack beside its journal (`<id>.journal.meta`,
+  `<id>.journal.acks`; see Fixed), never in it. Going back to an older hub reads every journal as before and only
+  loses them (as before this release); a hub of this release removes what an older one left beside a journal it
+  deleted. A host's own `Journal` keeps them only if it implements the new `keep_beside` and `beside` (and `tidy`),
+  which have defaults that keep nothing. `DictationStatus` gained `profile` and `notes`; `Hub` gained
+  `open_unattended_noted` and `note`.
 - `shruti_serve::proto::v1::Hello` gained the optional `hands_over` and `traceparent`, and `ServerEnvelope`'s message
   the `HandingOver` variant: code that builds a `Hello` by its fields adds them (`None`). On the wire both are
   optional, so older gRPC clients and hubs work as before.
@@ -262,6 +268,18 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti-browser`: option `discardRanges` (default true), the bridge for hubs before 1.1.0-rc.8 (see Upgrading).
 
 ### Fixed
+
+- `shruti-server`, `shruti-serve`: a dictation rebuilt after a restart lost what the host gave it at open and since,
+  and the host's ack. The hub kept the owner, the profile, the label, the grants given since the open and the trace only
+  in memory, and the host's ack too, so after a restart on `[journal] keep = "files"` every commit (old and new) said
+  `tenant: null` and `onBehalfOf: null`, the admin list said `profile: ""` with no tenant, person or label, the
+  committer's pull started again from seq 1, the rebuilt dictation's owner no longer counted for its limits, and grants
+  were forgotten (a grant taken back too). Now the dictation's details (owner, profile and the host's notes: the
+  label, the grants and the trace) are kept beside its journal before its first record and whenever a note changes,
+  and the host's ack whenever it moves on: `<id>.journal.meta` and `<id>.journal.acks`, each written to a temporary
+  file, synced, renamed and the folder synced, as the hold is. A restart reads them back: the commits and the admin
+  list show every field again, the pull goes on after the last ack (unacked events come again, acked ones never), and
+  the grants answer before the authorise hook again. The journal's records are unchanged.
 
 - `shruti-serve`: P13 (restart to the first resumed frame) is timed only for the dictations the hub rebuilt from its
   journal at its start, each once, by its own first resumed frame. Before, the first resumed frame of any dictation

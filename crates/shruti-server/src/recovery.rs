@@ -5,17 +5,23 @@
 //! longer serve anyone. Then every other dictation is rebuilt with `Dictation::rebuild` and
 //! waits for its clients; its speaker is told where to send sound again from. A hold for a
 //! replaced speaker kept beside the journal is held again until the moment it was held until; one
-//! that cannot be read is let go, and the journal kept.
+//! that cannot be read is let go, and the journal kept. So are the dictation's details (its owner,
+//! profile and the host's notes) and the host's ack kept beside it: read back, the rebuilt
+//! dictation keeps its owner (its limits and the host's budgets count it as before), the host
+//! sees its details, and its pull goes on after its last ack. What cannot be read is let go and
+//! the journal kept: a journal an older hub wrote has none, and is rebuilt as before. Before any
+//! of it, what an older hub left beside journals it deleted is removed (`Journal::tidy`).
 
 use std::sync::{Arc, Mutex};
 
-use shruti_core::{Event, EventKind, InternalFault, TimeMs};
+use shruti_core::{Event, EventKind, InternalFault, Seq, TimeMs};
 use shruti_hear::Driver;
 
 use crate::hub::{Entry, Shared, lock};
 use crate::id::DictationId;
+use crate::journal::details::{self, Details};
 use crate::journal::hold::Hold;
-use crate::journal::{JournalError, read_back};
+use crate::journal::{Beside, JournalError, read_back};
 use crate::room::Room;
 
 /// What a new hub found in its journal.
@@ -49,7 +55,11 @@ pub enum RecoveryFault {
 /// Reads the journal into the registry; see the module's comment.
 pub(crate) fn recover(shared: &Shared) -> Recovery {
     let mut recovery = Recovery::default();
-    let listed = lock(&shared.journal).dictations();
+    let mut journal = lock(&shared.journal);
+    // Best effort: what is left is never read, as no journal is listed for it.
+    let _left_for_later = journal.tidy();
+    let listed = journal.dictations();
+    drop(journal);
     let ids = match listed {
         Ok(ids) => ids,
         Err(error) => {
@@ -102,20 +112,36 @@ fn rebuild(
         _ => return Err(RecoveryFault::NoSettings),
     };
     let sound_ms = settings.limits().kept_sound_ms_max;
-    let world = shared.world_for(id, None, &settings);
+    let (kept_details, acked) = kept_beside(shared, id);
+    let owner = kept_details.owner.clone();
+    let world = shared.world_for(id, owner.as_deref(), &settings);
     let (driver, first) = Driver::rebuild(events, world).map_err(RecoveryFault::Rebuild)?;
     let context = shared.context(now);
     let mut room = Room::new(id.clone(), driver, first, &context)
         .map_err(|_refused| RecoveryFault::JournalFailed)?;
+    room.set_details(kept_details);
+    room.ack_again(acked);
     let kept = lock(&shared.journal).hold(id).ok().flatten();
     room.hold_again(kept.and_then(|bytes| Hold::decode(&bytes).ok()), &context);
     let entry = Entry {
         room: Arc::new(Mutex::new(room)),
         sound_ms,
-        owner: None,
+        owner,
     };
     let _none = lock(&shared.registry).insert(id.clone(), entry);
     Ok(())
+}
+
+/// The details and the host's ack kept beside a journal; what is missing or cannot be read is
+/// let go: no details, and nothing acked (the host is given every event again, never fewer).
+fn kept_beside(shared: &Shared, id: &DictationId) -> (Details, Seq) {
+    let mut journal = lock(&shared.journal);
+    let found = journal.beside(id, Beside::Details).ok().flatten();
+    let acked = journal.beside(id, Beside::Acked).ok().flatten();
+    drop(journal);
+    let found = found.and_then(|bytes| Details::decode(&bytes).ok());
+    let acked = acked.and_then(|bytes| details::decode_acked(&bytes).ok());
+    (found.unwrap_or_default(), acked.unwrap_or(Seq(0)))
 }
 
 /// Deletes a journal and lists its dictation.

@@ -17,7 +17,8 @@ use shruti_hear::{Driver, World};
 
 use crate::clock::{DriverClock, SharedClock, WallClock};
 use crate::id::{DictationId, IdSource};
-use crate::journal::{Journal, MemoryJournal};
+use crate::journal::details::Details;
+use crate::journal::{Beside, Journal, MemoryJournal};
 use crate::message::{CloseReason, Hello, JoinOptions, Refusal};
 use crate::observe::{Observe, Unobserved};
 use crate::recovery::{Recovery, recover};
@@ -44,7 +45,8 @@ pub trait Worlds: Send + Sync {
     }
 
     /// The world for this dictation with its owner, the name its limits count against, when the
-    /// hub knows it (`None` for a dictation rebuilt from its journal after a restart). A host
+    /// hub knows it (`None` for a dictation rebuilt after a restart from a journal an older hub
+    /// wrote, which kept no details beside it). A host
     /// that keeps budgets per owner reads it here. The default is [`Worlds::make_for`].
     fn make_owned(
         &self,
@@ -99,7 +101,8 @@ pub(crate) struct Entry {
     pub(crate) room: Arc<Mutex<Room>>,
     /// Its `kept_sound_ms_max`.
     pub(crate) sound_ms: u64,
-    /// The principal that opened it; `None` for one rebuilt from the journal.
+    /// The principal that opened it; `None` for one rebuilt from a journal with no details
+    /// kept beside it.
     pub(crate) owner: Option<String>,
 }
 
@@ -291,8 +294,15 @@ impl Hub {
             lease: None,
             hands_over,
         };
+        let details = Details {
+            owner: Some(accountable.clone()),
+            profile: Some(profile.to_owned()),
+            notes: BTreeMap::new(),
+        };
+        shared.keep_details(&id, &details)?;
         // Started outside the registry: its first records are synced to the journal.
-        let (room, attached) = self.start_room(&id, settings, (joining, &accountable))?;
+        let (mut room, attached) = self.start_room(&id, settings, (joining, &accountable))?;
+        room.set_details(details);
         let room = Arc::new(Mutex::new(room));
         let entry = Entry {
             room: Arc::clone(&room),
@@ -522,6 +532,16 @@ impl Shared {
         let mut world = self.worlds.make_owned(dictation, owner, settings);
         world.clock = Box::new(DriverClock(Arc::clone(&self.clock)));
         world
+    }
+
+    /// Keeps a new dictation's details beside its journal, before its first record, so every
+    /// journal this hub writes has them; a failure deletes what was kept.
+    pub(crate) fn keep_details(&self, id: &DictationId, details: &Details) -> Result<(), Refusal> {
+        let kept = lock(&self.journal).keep_beside(id, Beside::Details, Some(&details.encode()));
+        kept.map_err(|_failed| {
+            self.forget_journal(id);
+            Refusal::JournalFailed
+        })
     }
 
     /// Deletes a dictation's journal. A failure leaves the file for the next start, which deletes

@@ -1,9 +1,17 @@
 //! What a room keeps for the host: its committed events after the host's ack, the ack itself,
-//! and how long an ended room waits for it.
+//! and how long an ended room waits for it; and the dictation's details with the host's notes.
+//! The ack and the details are kept beside the journal (`Journal::keep_beside`), so a new hub
+//! after a restart goes on after the last ack and still knows the details.
+
+use std::collections::BTreeMap;
 
 use shruti_core::{Event, EventKind, Seq, TimeMs};
 
-use super::Room;
+use super::handover::journal as journal_of;
+use super::{Context, Room};
+use crate::commits::NOTES_MAX;
+use crate::journal::Beside;
+use crate::journal::details::{self, Details};
 use crate::message::CloseReason;
 use crate::role::Role;
 
@@ -21,11 +29,65 @@ impl Room {
         events.iter().take(max).cloned().collect()
     }
 
-    /// The host stored its events up to `seq`.
-    pub(crate) fn ack(&mut self, seq: Seq) {
+    /// The host stored its events up to `seq`. An ack that moves on is kept beside the journal;
+    /// one that could not be kept is still held here, and after a restart the host is given its
+    /// events again (at least once, never lost).
+    pub(crate) fn ack(&mut self, seq: Seq, context: &Context<'_>) {
         if seq > self.acked {
             self.acked = seq.min(self.latest());
+            let bytes = details::encode_acked(self.acked);
+            let _kept_or_given_again =
+                journal_of(context).keep_beside(&self.id, Beside::Acked, Some(&bytes));
         }
+    }
+
+    /// After a rebuild: the host's ack kept beside the journal, at most the last event.
+    pub(crate) fn ack_again(&mut self, acked: Seq) {
+        self.acked = acked.min(self.latest());
+    }
+
+    /// Its details.
+    pub(crate) fn details(&self) -> &Details {
+        &self.details
+    }
+
+    /// Takes the details it opened with or was rebuilt with; they are kept already.
+    pub(crate) fn set_details(&mut self, details: Details) {
+        self.details = details;
+    }
+
+    /// Sets a host's note (`None` removes it) and keeps the details beside the journal; false
+    /// and nothing changed when they could not be kept or the notes are full.
+    pub(crate) fn note(&mut self, key: &str, value: Option<&str>, context: &Context<'_>) -> bool {
+        let mut notes: BTreeMap<String, String> = self.details.notes.clone();
+        match value {
+            Some(value) => {
+                let new = !notes.contains_key(key);
+                if new && notes.len() >= NOTES_MAX {
+                    return false;
+                }
+                let _before = notes.insert(key.to_owned(), value.to_owned());
+            }
+            None => {
+                if notes.remove(key).is_none() {
+                    return true;
+                }
+            }
+        }
+        if self.details.notes == notes {
+            return true;
+        }
+        let details = Details {
+            notes,
+            ..self.details.clone()
+        };
+        let kept = journal_of(context)
+            .keep_beside(&self.id, Beside::Details, Some(&details.encode()))
+            .is_ok();
+        if kept {
+            self.details = details;
+        }
+        kept
     }
 
     /// Sessions, whether one speaks, its last event and the host's ack.

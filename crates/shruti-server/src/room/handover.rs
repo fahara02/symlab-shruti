@@ -445,7 +445,7 @@ impl Held {
 }
 
 /// The journal, locked.
-fn journal<'a>(context: &'a Context<'_>) -> MutexGuard<'a, Box<dyn Journal>> {
+pub(super) fn journal<'a>(context: &'a Context<'_>) -> MutexGuard<'a, Box<dyn Journal>> {
     context
         .journal
         .lock()

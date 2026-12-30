@@ -203,6 +203,12 @@ fn rebuild(parts: HubParts, metrics: &Metrics) -> Result<Hub, StartError> {
             .iter()
             .map(shruti_server::DictationId::as_str),
     );
+    // The traces the rebuilt dictations' sessions came with, noted before the restart.
+    for id in &recovery.rebuilt {
+        if let Some(trace) = crate::notes::trace_of(&hub, id) {
+            metrics.nadi().greeted(id.as_str(), Some(trace), false);
+        }
+    }
     Ok(hub)
 }
 

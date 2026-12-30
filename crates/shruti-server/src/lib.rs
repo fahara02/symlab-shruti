@@ -55,14 +55,16 @@ mod session;
 mod settings;
 
 pub use clock::{SharedClock, WallClock};
-pub use commits::{DictationStatus, Lost, PULL_EVENTS_MAX};
+pub use commits::{
+    DictationStatus, Lost, NOTE_KEY_BYTES_MAX, NOTE_VALUE_BYTES_MAX, NOTES_MAX, PULL_EVENTS_MAX,
+};
 pub use hub::{Hub, HubParts, Worlds};
 #[cfg(feature = "random-ids")]
 pub use id::RandomIds;
 pub use id::{CountingIds, DictationId, ID_CHARS_MAX, IdSource};
 #[cfg(feature = "file-journal")]
 pub use journal::file::FileJournal;
-pub use journal::{Journal, JournalError, MemoryJournal, Record};
+pub use journal::{Beside, Journal, JournalError, MemoryJournal, Record};
 pub use message::{
     ClientCommand, ClientMessage, CloseReason, Hello, JoinOptions, Refusal, SendError,
     ServerMessage,

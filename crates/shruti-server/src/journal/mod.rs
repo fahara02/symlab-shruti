@@ -6,8 +6,10 @@
 //! The hub writes one record per call that changed the dictation: the moment it was written and
 //! the canonical encoding of the new events ([`Record`]). A journal stores records as bytes.
 //! Beside a dictation's journal, never in it, a journal may keep the hub's hold for a replaced
-//! speaker (`hold`), so that a hub of any version reads the journal itself as it always did.
+//! speaker (`hold`), the dictation's details and the host's ack ([`Beside`]), so that a hub of
+//! any version reads the journal itself as it always did.
 
+pub(crate) mod details;
 #[cfg(feature = "file-journal")]
 pub mod file;
 pub(crate) mod hold;
@@ -30,6 +32,9 @@ use crate::id::DictationId;
 /// 4. It never panics; errors hold no text of a record and no path.
 /// 5. A hold kept with `keep_hold` replaces the one before it whole or not at all, `hold` gives
 ///    it back, and `keep_hold(.., None)` and `delete` remove it.
+/// 6. So does each [`Beside`] kept with `keep_beside`: it replaces the one before it of its kind
+///    whole or not at all, `beside` gives it back, and `keep_beside(.., None)` and `delete`
+///    remove it. `dictations` never lists what is kept beside a journal.
 pub trait Journal: Send {
     /// Adds a record at the end of the dictation's journal, creating it if needed.
     ///
@@ -97,6 +102,65 @@ pub trait Journal: Send {
         let _none_kept = dictation;
         Ok(None)
     }
+
+    /// Keeps what the hub keeps beside the dictation's journal, of one kind, in place of the one
+    /// of that kind kept before; `None` removes it. The journal's records never hold it. The
+    /// default keeps nothing: the dictation's details and the host's ack are then lost with the
+    /// process, as before they were kept.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be kept or removed.
+    fn keep_beside(
+        &mut self,
+        dictation: &DictationId,
+        kind: Beside,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        let _kept_nowhere = (dictation, kind, bytes);
+        Ok(())
+    }
+
+    /// What is kept beside the dictation's journal of one kind, if any.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be read.
+    fn beside(
+        &mut self,
+        dictation: &DictationId,
+        kind: Beside,
+    ) -> Result<Option<Vec<u8>>, JournalError> {
+        let _none_kept = (dictation, kind);
+        Ok(None)
+    }
+
+    /// Removes what is kept beside journals that are gone: a hub older than this one deletes a
+    /// journal and its hold only. A new hub calls it before it reads its journals back. The
+    /// default does nothing.
+    ///
+    /// # Errors
+    ///
+    /// When the journals could not be listed or what is left could not be removed.
+    fn tidy(&mut self) -> Result<(), JournalError> {
+        Ok(())
+    }
+}
+
+/// What the hub keeps beside a dictation's journal, besides a hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Beside {
+    /// The dictation's details: given when it opened (its owner and profile), and the host's
+    /// notes since. Kept when it opens and when a note changes.
+    Details,
+    /// The last event the host acked. Kept when an ack moves it on.
+    Acked,
+}
+
+impl Beside {
+    /// The kinds, in order.
+    pub const ALL: [Beside; 2] = [Beside::Details, Beside::Acked];
 }
 
 /// What went wrong with a journal. No path and no content.
@@ -155,6 +219,7 @@ impl Record {
 pub struct MemoryJournal {
     dictations: Arc<Mutex<BTreeMap<DictationId, Vec<Vec<u8>>>>>,
     holds: Arc<Mutex<BTreeMap<DictationId, Vec<u8>>>>,
+    beside: Arc<Mutex<BTreeMap<(DictationId, Beside), Vec<u8>>>>,
 }
 
 impl MemoryJournal {
@@ -173,7 +238,11 @@ impl MemoryJournal {
             .unwrap_or_else(PoisonError::into_inner);
         let records: usize = dictations.values().flatten().map(Vec::len).sum();
         let holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
-        records.saturating_add(holds.values().map(Vec::len).sum())
+        let held: usize = holds.values().map(Vec::len).sum();
+        drop(holds);
+        let beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept: usize = beside.values().map(Vec::len).sum();
+        records.saturating_add(held).saturating_add(kept)
     }
 }
 
@@ -207,6 +276,9 @@ impl Journal for MemoryJournal {
         drop(dictations);
         let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
         let _hold = holds.remove(dictation);
+        drop(holds);
+        let mut beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        beside.retain(|(id, _kind), _bytes| id != dictation);
         Ok(())
     }
 
@@ -234,6 +306,30 @@ impl Journal for MemoryJournal {
     fn hold(&mut self, dictation: &DictationId) -> Result<Option<Vec<u8>>, JournalError> {
         let holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(holds.get(dictation).cloned())
+    }
+
+    fn keep_beside(
+        &mut self,
+        dictation: &DictationId,
+        kind: Beside,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), JournalError> {
+        let mut beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (dictation.clone(), kind);
+        let _before = match bytes {
+            Some(bytes) => beside.insert(key, bytes.to_vec()),
+            None => beside.remove(&key),
+        };
+        Ok(())
+    }
+
+    fn beside(
+        &mut self,
+        dictation: &DictationId,
+        kind: Beside,
+    ) -> Result<Option<Vec<u8>>, JournalError> {
+        let beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(beside.get(&(dictation.clone(), kind)).cloned())
     }
 }
 

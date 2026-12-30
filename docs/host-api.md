@@ -154,6 +154,12 @@ parts again once the restarted hub says where from (`sendAgainFrom`). A client t
 close and reconnects as it always did. The committer's hold and forwarded sound waiting in the spool stay on disk for
 the next start, which rebuilds every dictation from its journal before it listens.
 
+A restart keeps the host's view of every dictation it rebuilds: what it was opened with (profile, `onBehalfOf`,
+`tenant`, `label`), the grants given or taken back since, the trace its sessions came with, and the host's last ack.
+They are kept beside the dictation's journal (`<id>.journal.meta`, `<id>.journal.acks`), so after the restart the
+commits and the list show every field as before, and the pull goes on after the last ack: what was not acked comes
+again, what was acked never does.
+
 ## Committer (the host stores what was said)
 
 The host pulls committed events, stores them, and acks them. Until an event is acked, its dictation's journal is kept,
