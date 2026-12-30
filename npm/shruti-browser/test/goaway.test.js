@@ -61,7 +61,11 @@ async function setup() {
     now: () => Date.now(),
   });
   const inbox = [];
-  coordinator.addTab("a", (message) => inbox.push(message));
+  // The tab answers the worker's token asks at once (no token: the fake hub needs none).
+  coordinator.addTab("a", (message) => {
+    inbox.push(message);
+    if (message.t === "tokenWanted") queueMicrotask(() => coordinator.fromTab("a", { t: "token", ask: message.ask, token: null }));
+  });
   const call = async (message) => {
     const req = Math.random();
     await coordinator.fromTab("a", { ...message, req });
@@ -120,6 +124,8 @@ test("on goAway the client comes back after retryAfterMs without a failure, and 
     assert.ok(!r.events.some((e) => e.kind === "missing" || e.kind === "notHeard"));
     assert.ok(await until(async () => (await journal.kept("ann")).length === 0), "no row left on the device");
   } finally {
+    await call({ t: "leave", dictationId: sessions[0]?.dictationId }).catch(() => {});
+    for (const session of sessions) await session.close().catch(() => {});
     globalThis.WebSocket = before;
     await hub.stop();
   }
