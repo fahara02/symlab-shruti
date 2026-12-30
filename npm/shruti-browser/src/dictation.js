@@ -19,6 +19,9 @@ const CLOSE_BACKSTOP_MS = 6_000;
 const SENDS_OUT_MAX = 32;
 const LEVEL_EVERY_MS = 100;
 
+/** The most parts whose speakers a dictation keeps for tabs that attach later, as the hub does. */
+const SPEAKERS_KEPT = 4096;
+
 export class Dictation {
   /**
    * `env`: { connect, url, transport, cutting, detector, journal (Journal | null), token(id),
@@ -28,6 +31,8 @@ export class Dictation {
     this.env = env;
     this.id = dictationId;
     this.tabs = new Map(); // tabId -> { role, replaced }
+    // The last `speakers` of each part, for a tab that attaches later (at most SPEAKERS_KEPT).
+    this.speakers = new Map();
     this.session = null;
     this.sessionRole = null;
     this.link = "connecting"; // connecting | open | offline | ended
@@ -315,7 +320,23 @@ export class Dictation {
       case "handingOver":
         handOver(this).catch(() => {});
         break;
+      case "speakers":
+        this.keepSpeakers(message.speakers);
+        break;
     }
+  }
+
+  /** Keeps a part's speakers in place of what it had; the lowest part goes when full. */
+  keepSpeakers(speakers) {
+    if (!speakers || !Number.isSafeInteger(speakers.part)) return;
+    this.speakers.delete(speakers.part);
+    this.speakers.set(speakers.part, speakers);
+    while (this.speakers.size > SPEAKERS_KEPT) this.speakers.delete(Math.min(...this.speakers.keys()));
+  }
+
+  /** The last speakers of each part, by part, for a tab that attaches. */
+  keptSpeakers() {
+    return [...this.speakers.values()].sort((a, b) => a.part - b.part);
   }
 
   fromEvent(event) {

@@ -241,8 +241,8 @@ class Door {
     this.port.postMessage({ t: "gone", ask, dictationId: replacement });
   }
 
-  handle(dictationId, role, state) {
-    const handle = new Handle(this, dictationId, role, state);
+  handle(dictationId, role, state, speakers) {
+    const handle = new Handle(this, dictationId, role, state, speakers);
     this.handles.set(dictationId, handle);
     return handle;
   }
@@ -255,7 +255,7 @@ class Door {
       },
       attach: async (dictationId, role, o = {}) => {
         const r = await this.call({ t: "attach", dictationId, role, onBehalfOf: o.onBehalfOf });
-        return this.handle(r.dictationId, r.role, r.state);
+        return this.handle(r.dictationId, r.role, r.state, r.speakers);
       },
       kept: (o = {}) => this.call({ t: "kept", owner: o.owner }),
       purge: (dictationId) => this.call({ t: "purge", dictationId }),
@@ -286,12 +286,22 @@ class Door {
 }
 
 class Handle {
-  constructor(door, dictationId, role, state) {
+  constructor(door, dictationId, role, state, speakers = []) {
     this.door = door;
     this.dictationId = dictationId;
     this.role = role;
     this.current = state;
-    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set(), stop: new Set(), mark: new Set() };
+    this.listeners = {
+      state: new Set(),
+      message: new Set(),
+      level: new Set(),
+      resume: new Set(),
+      stop: new Set(),
+      mark: new Set(),
+      speakers: new Set(),
+    };
+    /** The last speakers of each part this tab knows (the worker's, when it attached), by part. */
+    this.kept = new Map((Array.isArray(speakers) ? speakers : []).map((each) => [each.part, each]));
     /** The page's own stop for each capture it handed over (`speak(sink, { stop })`), by id. */
     this.captures = new Map();
     this.nextCapture = 1;
@@ -301,8 +311,13 @@ class Handle {
     if (m.t === "state") {
       this.current = m.state;
       for (const l of this.listeners.state) l(m.state);
-    } else if (m.t === "message") for (const l of this.listeners.message) l(m.message);
-    else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
+    } else if (m.t === "message") {
+      for (const l of this.listeners.message) l(m.message);
+      if (m.message?.kind === "speakers" && Number.isSafeInteger(m.message.speakers?.part)) {
+        this.kept.set(m.message.speakers.part, m.message.speakers);
+        for (const l of this.listeners.speakers) l(m.message.speakers);
+      }
+    } else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
     else if (m.t === "mark") for (const l of this.listeners.mark) l(m.mark);
     else if (m.t === "resumeWanted") for (const l of this.listeners.resume) l();
     else if (m.t === "stopCapture") {
@@ -335,6 +350,17 @@ class Handle {
   }
   onLevel(l) {
     return this.on("level", l);
+  }
+  /**
+   * Who spoke each part's words (`[kantha]` on the hub): the `speakers` of a part, after its
+   * phrase, later or not at all, never holding the phrase back.
+   */
+  onSpeakers(l) {
+    return this.on("speakers", l);
+  }
+  /** The last speakers of each part this tab knows, by part. */
+  speakers() {
+    return [...this.kept.values()].sort((a, b) => a.part - b.part);
   }
   /**
    * Ison's marks of the speaking capture (Ison 1.4 on): deviceChange, micLost, gap, processing,
