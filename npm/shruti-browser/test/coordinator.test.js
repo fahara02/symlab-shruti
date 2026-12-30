@@ -255,8 +255,8 @@ test("a speaker whose sound stops (a frozen page that keeps its lock) is treated
 });
 
 // covers: REQ-SANCHAY-016
-test("a speaker tab frozen with its lock held (a crash through DevTools) is gone within the live watch, not the heartbeat", async () => {
-  const { call, stateOf, coordinator } = await setup();
+test("a speaker tab frozen with its lock held (a crash through DevTools) shows speakerGone within the live watch, and is stopped at the heartbeat", async () => {
+  const { call, stateOf, coordinator, tabs } = await setup();
   await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
   await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
   const port = {};
@@ -272,12 +272,97 @@ test("a speaker tab frozen with its lock held (a crash through DevTools) is gone
   await coordinator.checkLive();
   await until(() => stateOf("b", "v1")?.kind === "speakerGone");
   assert.equal(stateOf("b", "v1").kind, "speakerGone");
-  assert.equal(d.capture, null, "its capture is stopped, the dictation paused");
+  assert.equal(d.capture, null, "the dictation is paused");
+  assert.ok(!tabs.a.some((m) => m.t === "stopCapture"), "a soft gone: the tab is not told to stop");
+  // No frame by the heartbeat: the tab is gone for good and told to stop.
+  d.stalled.lastFrameAt -= 4_000;
+  await coordinator.checkSpeakers();
+  assert.ok(tabs.a.some((m) => m.t === "stopCapture" && m.why === "gone"), "stopped at the heartbeat");
+  assert.equal(d.stalled, null);
   port.onEvent?.({ type: "end", samples: 0 });
   await tick();
   assert.ok(port.closed);
   await call("b", { t: "speak", dictationId: "v1", port: {} });
   assert.equal(stateOf("b", "v1").kind, "speaking");
+});
+
+/** The cuts sent for a dictation, in part order. */
+const cutsOf = (hub, id) => hub.dictations.get(id).commands.filter((c) => c.kind === "cut").sort((x, y) => x.part - y.part);
+
+// covers: REQ-SANCHAY-018
+test("a live tab whose frames stop 400 ms and come back is paused once, then goes on by itself: nothing lost, parts contiguous", async () => {
+  const { call, stateOf, coordinator, tabs, hub } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await call("a", { t: "speak", dictationId: "v1", port });
+  speakFor(port, 1_000);
+  const d = coordinator.dictations.get("v1");
+  d.capture.lastFrameAt -= 400;
+  await coordinator.checkLive();
+  await until(() => stateOf("b", "v1")?.kind === "speakerGone");
+  assert.equal(stateOf("a", "v1").kind, "speakerGone");
+  // The capture worker comes back: its frames resume the dictation, no one asked.
+  speakFor(port, 1_000);
+  assert.equal(stateOf("a", "v1").kind, "speaking");
+  assert.equal(stateOf("b", "v1").kind, "speakerElsewhere");
+  await coordinator.checkLive();
+  await coordinator.checkSpeakers();
+  assert.equal(stateOf("a", "v1").kind, "speaking", "frames keep coming");
+  await call("a", { t: "stopSpeaking", dictationId: "v1" });
+  port.onEvent({ type: "end", samples: 0 });
+  await until(() => cutsOf(hub, "v1").length === 2);
+  assert.ok(!tabs.a.some((m) => m.t === "stopCapture" && m.why !== "stopped"), "never told to stop but at its own stop");
+  const kinds = hub.dictations.get("v1").commands.map((c) => c.kind).filter((k) => k === "pause" || k === "unpause");
+  assert.deepEqual(kinds, ["pause", "unpause"], "one pause, then the automatic resume");
+  const cuts = cutsOf(hub, "v1");
+  assert.deepEqual(cuts.map((c) => [c.part, c.partStart, c.length]), [
+    [0, 0, 16_000],
+    [1, 16_000, 16_000],
+  ], "cut at the stall's exact sample, the next part from the very next one");
+  for (const c of cuts) assert.equal(hub.covered("v1", c.part), c.length, `part ${c.part} whole`);
+});
+
+// covers: REQ-SANCHAY-018
+test("a tab that takes over while the speaker is stalled wins: the stalled tab, back, is replaced", async () => {
+  const { call, stateOf, coordinator, tabs } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v1", role: "speaker" });
+  const portA = {};
+  await call("a", { t: "speak", dictationId: "v1", port: portA });
+  speakFor(portA, 1_000);
+  const d = coordinator.dictations.get("v1");
+  d.capture.lastFrameAt -= 400;
+  await coordinator.checkLive();
+  await until(() => stateOf("b", "v1")?.kind === "speakerGone");
+  const portB = {};
+  await call("b", { t: "speak", dictationId: "v1", port: portB });
+  assert.equal(stateOf("b", "v1").kind, "speaking");
+  assert.equal(stateOf("a", "v1").kind, "replaced");
+  assert.ok(tabs.a.some((m) => m.t === "stopCapture" && m.why === "replaced"), "the stalled tab is told to stop");
+  speakFor(portA, 200);
+  assert.equal(d.capture.tabId, "b", "its late frames take nothing back");
+  assert.equal(stateOf("a", "v1").kind, "replaced");
+  portA.onEvent({ type: "end", samples: 0 });
+  await tick();
+  assert.ok(portA.closed);
+});
+
+// covers: REQ-SANCHAY-018
+test("another dictation asking for the microphone ends a stalled capture at once, never micElsewhere", async () => {
+  const { call, stateOf, coordinator, tabs } = await setup();
+  await call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  await call("b", { t: "attach", dictationId: "v2", role: "speaker" });
+  const portA = {};
+  await call("a", { t: "speak", dictationId: "v1", port: portA });
+  speakFor(portA, 1_000);
+  coordinator.dictations.get("v1").capture.lastFrameAt -= 400;
+  await coordinator.checkLive();
+  await until(() => stateOf("a", "v1")?.kind === "speakerGone");
+  await call("b", { t: "speak", dictationId: "v2", port: {} });
+  assert.equal(stateOf("b", "v2").kind, "speaking");
+  assert.ok(tabs.a.some((m) => m.t === "stopCapture" && m.why === "gone"), "the stalled capture is stopped");
+  assert.equal(stateOf("a", "v1").kind, "speakerGone", "its dictation stays paused");
 });
 
 // covers: REQ-SANCHAY-016

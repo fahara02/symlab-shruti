@@ -225,9 +225,12 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti-browser`: a speaking tab whose capture stops sending frames for 250 ms (with no `micLost`, muted or ended
   track, or stopped audio context) counts as gone even while it still holds its Web Lock, so a renderer frozen or
   crashed through DevTools (`Page.crash`), which may keep its lock, shows `speakerGone` to the other tabs within the
-  0.5 s budget instead of after the 3 s heartbeat. A worker whose own look comes late (a long task, clamped timers, a
-  sleep) judges no capture for the heartbeat's span. Maya's S8 freezes a speaker tab with its locks held and needs
-  `speakerGone` within 0.5 s.
+  0.5 s budget instead of after the 3 s heartbeat. This gone is soft: the dictation pauses at its exact sample, but the
+  tab is not told to stop, and when its frames come back (a capture worker that only stalled) with nobody else
+  speaking, the dictation goes on by itself from the next sample; only the heartbeat, a freed lock or another speaker
+  stops it for good. A worker whose own look comes late (a long task, clamped timers, a sleep) judges no capture for
+  the heartbeat's span. Maya's S8 freezes a speaker tab with its locks held and needs `speakerGone` within 0.5 s, and
+  stalls a live one 400 ms, which must go on with nothing lost.
 - `shruti-browser`: `openShrutiBrowser` passes `segmentMarks` and `shedPreviewsAtBuffers` to the worker; before,
   `segmentMarks: false` did nothing.
 - `shruti-browser`, tabs and workers: a speaker page hidden into the back/forward cache (or closed) is told to stop its

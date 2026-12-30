@@ -302,7 +302,7 @@ export class Coordinator {
 
   speakerOnly(tabId, id) {
     const d = this.dictation(id);
-    if (d.capture?.tabId !== tabId) throw coded("notSpeaker", "this tab is not speaking");
+    if ((d.capture ?? d.stalled)?.tabId !== tabId) throw coded("notSpeaker", "this tab is not speaking");
     return d;
   }
 
@@ -427,13 +427,17 @@ export class Coordinator {
    */
   async holdMic(d, steal, source = "mic", lost = () => {}) {
     const holder = this.mics.get(source);
-    if (holder && holder !== d) {
+    // A dictation whose capture stalled (soft gone, already paused) gives the microphone up at
+    // once: its tab may be dead with its lock held, and the next speaker must not wait for it.
+    const freed = holder && holder !== d && holder.stalled && !holder.capture;
+    if (freed) await holder.finishStalled("gone");
+    else if (holder && holder !== d) {
       if (!steal) throw coded("micElsewhere", "the microphone is with another dictation");
       await holder.pause();
     }
     let release;
     try {
-      release = await this.env.micLock(steal, source, lost);
+      release = await this.micLockSoon(steal, source, lost, freed);
     } catch {
       throw coded("micElsewhere", "the microphone is held elsewhere on this device");
     }
@@ -444,6 +448,21 @@ export class Coordinator {
       release();
       for (const other of this.dictations.values()) if (other !== d) other.changed();
     };
+  }
+
+  /**
+   * The source's Web Lock. Just let go by a stalled dictation (`freed`), it may take a moment to
+   * come free: asked again a few times, bounded.
+   */
+  async micLockSoon(steal, source, lost, freed) {
+    for (let tries = freed ? 5 : 1; ; tries -= 1) {
+      try {
+        return await this.env.micLock(steal, source, lost);
+      } catch (error) {
+        if (tries <= 1) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
   }
 
   /** The dictation holding the device's main microphone, if any. */

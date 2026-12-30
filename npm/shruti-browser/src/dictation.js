@@ -35,6 +35,12 @@ export class Dictation {
     this.capture = null; // { tabId, stop, cutter, part, release }
     this.paused = null; // { part, offset }
     this.speakerGone = null;
+    /**
+     * A capture the live watch found silent: the dictation is paused at its exact sample and the
+     * other tabs see speakerGone, but its tab is not told to stop. Its frames coming back first
+     * resume it; the heartbeat, a freed lock or another speaker ends it (see stall).
+     */
+    this.stalled = null;
     this.micFailed = null;
     /** Parts cut and not yet finished by the hub (what `offline` reports as kept). */
     this.pending = new Set();
@@ -651,6 +657,9 @@ export class Dictation {
       }
     }
     if (this.hubSpeakerElsewhere && !steal) throw coded("speakerElsewhere", "another device or tab speaks into this dictation");
+    // A stalled capture is let go before anyone speaks: another tab replaces it, its own tab
+    // starts again (its locks are free for the new capture either way).
+    if (this.stalled) await this.finishStalled(this.stalled.tabId === tabId ? "restarted" : "replaced");
     if (this.capture && this.capture.tabId !== tabId) {
       if (!steal) throw coded("speakerElsewhere", "another tab speaks");
       this.tabs.get(this.capture.tabId).replaced = true;
@@ -720,6 +729,7 @@ export class Dictation {
     // Ison's port stays open until Ison ends the capture (it drains then), even after this side
     // stopped taking its sound; only then, or after a backstop, is the port closed.
     capture.close = consume((event) => {
+      if (this.stalled === capture) this.fromStalled(capture, event);
       if (this.capture === capture) this.fromCapture(event);
       // Closed on the next turn, after Ison's reader has answered "drained" for this end.
       else if (event.type === "end" || event.type === "error") setTimeout(() => capture.closeNow?.(), 0);
@@ -875,7 +885,10 @@ export class Dictation {
   /** Ends the capture: the open part is cut and kept before this resolves. */
   async stopCapture(why) {
     const capture = this.capture;
-    if (!capture) return;
+    if (!capture) {
+      if (this.stalled) await this.finishStalled(why);
+      return;
+    }
     this.capture = null;
     this.nadi?.stopped();
     let closed = false;
@@ -952,6 +965,8 @@ export class Dictation {
    * back/forward cache still holds its lock, for instance) is treated as gone.
    */
   checkSpeaker(silentMs) {
+    const stalled = this.stalled;
+    if (stalled && this.env.now() - stalled.lastFrameAt > silentMs) return this.finishStalled("gone");
     const capture = this.capture;
     if (capture && this.env.now() - capture.lastFrameAt > silentMs) return this.tabGone(capture.tabId, true);
     return Promise.resolve();
@@ -960,7 +975,8 @@ export class Dictation {
   /**
    * The live watch (see Coordinator.checkLive): a flowing live capture with no frame for
    * `silentMs` means its tab is gone though it kept its lock (frozen, or crashed through
-   * DevTools); it goes as at the heartbeat. A capture not flowing (no frame yet, the microphone
+   * DevTools), or a live tab whose capture worker stalled: it stalls (see stall), so a dead tab
+   * shows speakerGone at once and a live one goes on by itself. A capture not flowing (no frame yet, the microphone
    * lost, the audio context stopped), a fed recording, a pause (no capture) or a grace after this
    * worker stalled is never judged here; the heartbeat still is.
    */
@@ -968,7 +984,88 @@ export class Dictation {
     const capture = this.capture;
     if (!capture || !capture.live || !capture.flowing || now < capture.graceUntil) return Promise.resolve();
     if (now - capture.lastFrameAt <= silentMs) return Promise.resolve();
-    return this.tabGone(capture.tabId, true);
+    return this.stall();
+  }
+
+  /**
+   * The soft gone of the live watch: the open part is cut where the capture stands (nothing
+   * dropped), the hub is told to pause, and the other tabs see speakerGone and may take over;
+   * the capture's tab is not told to stop and keeps its locks, so its frames may come back.
+   */
+  async stall() {
+    const capture = this.capture;
+    if (!capture) return;
+    this.capture = null;
+    this.stalled = capture;
+    for (const tab of this.tabs.values()) tab.replaced = false;
+    const kept = this.endOpen(capture, true);
+    this.nextStart = capture.cutter.partStart;
+    this.speakerGone = { part: this.nextPart, offset: 0 };
+    this.speakerTab = null;
+    this.enqueue((s) => s.send({ kind: "pause" }));
+    this.paused = this.speakerGone;
+    this.changed();
+    await kept;
+  }
+
+  /**
+   * An event of the stalled capture: its tab is alive. With nobody else speaking meanwhile (no
+   * other tab, worker or device, the dictation not ended) the capture goes on by itself, its next
+   * part from the very next sample; else it is ended as replaced.
+   */
+  fromStalled(capture, event) {
+    const tab = this.tabs.get(capture.tabId);
+    const free = !this.ended && !this.capture && !this.hubSpeakerElsewhere && !this.quotaFull && tab && !tab.replaced;
+    if (!free) {
+      const why = this.ended ? "ended" : this.quotaFull ? "quotaFull" : "replaced";
+      this.finishStalled(why).catch(() => {});
+      return;
+    }
+    this.stalled = null;
+    this.capture = capture;
+    capture.lastFrameAt = this.env.now();
+    capture.graceUntil = 0;
+    if (this.paused) this.enqueue((s) => s.send({ kind: "unpause" }));
+    this.paused = null;
+    this.speakerGone = null;
+    this.speakerTab = capture.tabId;
+    this.changed();
+  }
+
+  /**
+   * The hard end of a stalled capture (the heartbeat, a freed lock, another speaker, a stop): its
+   * tab is told to stop, its locks and the journal's writer lock go, the dictation stays paused.
+   */
+  async finishStalled(why) {
+    const capture = this.stalled;
+    if (!capture) return;
+    this.stalled = null;
+    this.nadi?.stopped();
+    let closed = false;
+    capture.closeNow = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        capture.close();
+      } catch {
+        // the port is already closed
+      }
+    };
+    setTimeout(capture.closeNow, CLOSE_BACKSTOP_MS).unref?.();
+    this.env.post(capture.tabId, { t: "stopCapture", dictationId: this.id, why, captureId: capture.captureId });
+    capture.release?.();
+    capture.releaseWriter?.();
+    const tab = this.tabs.get(capture.tabId);
+    if (why === "replaced" && tab) tab.replaced = true;
+    if (why === "gone" && !this.paused && !this.capture && !this.ended) {
+      // Another tab said "go on" while it was stalled: it pauses again, now for good.
+      this.speakerGone = { part: this.nextPart, offset: 0 };
+      this.enqueue((s) => s.send({ kind: "pause" }));
+      this.paused = this.speakerGone;
+    }
+    if (why === "stopped" && this.speakerGone) this.speakerGone = null;
+    this.changed();
+    this.maybeDrained();
   }
 
   /** This worker stalled: the capture is not judged by the live watch until `until`. */
@@ -978,6 +1075,13 @@ export class Dictation {
 
   /** Another worker took the speaker or the microphone: this capture stops, its tab replaced. */
   lostLock() {
+    if (!this.capture && this.stalled) {
+      const tab = this.tabs.get(this.stalled.tabId);
+      if (tab) tab.replaced = true;
+      this.finishStalled("replaced").catch(() => {});
+      this.watchForSpeakerGone();
+      return;
+    }
     if (!this.capture) return;
     const tab = this.tabs.get(this.capture.tabId);
     if (tab) tab.replaced = true;
@@ -1007,6 +1111,7 @@ export class Dictation {
 
   /** The speaking tab closed or crashed: pause at the exact sample; any tab may take over. */
   async tabGone(tabId, keepTab = false) {
+    if (this.stalled?.tabId === tabId) await this.finishStalled("gone");
     const wasSpeaker = this.capture?.tabId === tabId;
     if (!keepTab) this.tabs.delete(tabId);
     if (wasSpeaker) {
