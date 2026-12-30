@@ -8,6 +8,12 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Upgrading
 
+- The hub journals what it holds for a replaced speaker as a record of its own (see Added). Journals written before
+  read as they did; a hub older than this release refuses a journal holding such a record as damaged and deletes it at
+  its start, so do not go back to an older hub while a dictation holds parts for a replaced speaker.
+- `shruti_serve::proto::v1::Hello` gained the optional `hands_over` and `traceparent`, and `ServerEnvelope`'s message
+  the `HandingOver` variant: code that builds a `Hello` by its fields adds them (`None`). On the wire both are
+  optional, so older gRPC clients and hubs work as before.
 - A browser package of this release says `handsOver` in every speaker hello, which a hub older than this release
   refuses as an unknown key: ship the hub first, or set `handOver: false` in the browser package while older hubs are
   in use. Older clients keep working with this hub: a speaker that does not say `handsOver` is replaced at once, as
@@ -61,6 +67,21 @@ All notable changes to Symlab Shruti are documented here. The format follows
   (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
 
 ### Added
+
+- The hold for a replaced speaker survives a crash or a restart of the hub (`docs/protocol.md`, Handing over). The hub
+  journals the hold and its end as records of its own beside the events: after the record's moment the byte 0 (no
+  record of events starts with it), the encoding's version, the hub record's own version and its kind. A new hub holds
+  again every hold neither ended nor released, from the first part not committed, until the same moment on its clock,
+  and numbers later leases after the held one; the replaced speaker that comes back with its lease sends what it kept
+  as before, so zero loss holds across a crash too. If it never comes back the held parts end when the hold would have;
+  a held part whose sound came only before the crash is missing with them, as no journal holds sound. Before, a hold
+  was work in hand and its parts became `missing` once the new speaker's parts came after a crash. Maya: the fake hub
+  keeps the hold over a kill and a restart, and the new scenario MD-crash kills the hub during the hold and brings the
+  first device back 30 s after the takeover. REQ-SERVER-037 to 039, REQ-MAYA-011.
+- gRPC: the hello carries the optional `hands_over` and `traceparent` (`Hello.hands_over`, `Hello.traceparent`), as the
+  WebSocket hello's `handsOver` and `traceparent`, and the server envelope carries `HandingOver { wait_ms }`
+  (`ServerEnvelope.handing_over`), so a gRPC speaker hands over as a WebSocket one does and its trace is kept.
+  REQ-SERVE-062.
 
 - Lossless speaker takeover between devices (`docs/protocol.md`, Handing over). A speaker that says `handsOver` in its
   hello and is taken over is sent `handingOver { waitMs }`; it stops, sends the rest of its sound (its look-back and
