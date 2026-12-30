@@ -388,6 +388,7 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-SERVE-051 | A cut may say `rehomedFrom: { dictationId, part }`, where a part moved by a re-home was first cut; it comes back in that part's phrase event. One that is not an object of those two keys, with a dictation id (1 to 64 letters, digits, `-` or `_`) and a part number (0 to 4294967295), is refused by name (`message.command.rehomedFrom`, `.dictationId`, `.part`), and the engine never sees it. |
 | REQ-SERVE-052 | The committer's pull (`GET /v1/admin/commits`) carries a phrase's `soundSha256` and `rehomedFrom` (with `label` and `saidAtMs`) as the sessions' phrase events do. |
 | REQ-SERVE-053 | When shruti-browser re-homes, the cut of every part it moves says `rehomedFrom`: the dictation and part where that part was first cut, kept in the journal row so it survives a reload and a second re-home (which keeps the first origin); a part first cut in the dictation it is sent to never says it. |
+| REQ-SERVE-054 | With `skip_silent = true` on a `setu` recogniser (off unless set), a part with no speech-like sound (fewer than one 20 ms frame in twenty with a mean sample size of 200 or more) is never sent to a recogniser: it is answered empty at once, so the core ends it as silence, or as not understood when the client heard a voice in it, and the hearing is counted as `silentSkipped`. Quiet real speech is still heard. | `a_part_without_speech_like_sound_is_never_sent_to_the_recogniser` |
 
 # Requirements of shruti-native
 
