@@ -493,6 +493,7 @@ Correlation, the device's stats, the budgets as metrics, alerts and an optional 
 | REQ-NADI-009 | With `nadi.traceparent` on, shruti-browser mints one W3C `traceparent` per dictation (random trace and parent ids, sampled) and sends it in every hello of that dictation, the client's own reconnects included; without it no hello carries one. |
 | REQ-NADI-010 | With `nadi.stats` on, shruti-browser's speaker sends `stats` every 30 s and once at stop: click to first frame, stop to drained, kept parts and bytes, quota state, silent samples, discards by why, the page's long tasks over 50 ms and heap, reconnects and back-to-resumed times, each count since the report before and `seq` rising; without it none is sent. |
 | REQ-NADI-011 | `POST /v1/admin/duplicates` with `{ refused, passed }` (whole numbers) counts the committer's duplicates (P7) and answers 204; any other key or value is refused with 400. |
+| REQ-NADI-012 | P13 is timed only for the dictations the server rebuilt from its journal at its start: each one's first sound frame after its speaker attached again ends it, from the server's start, once. A speaker of any other dictation attaching again (a takeover, a tab or worker handed over, a resend), or a rebuilt dictation's later resumes, never times P13 nor raises its alert. |
 
 # Requirements of shruti-bench
 

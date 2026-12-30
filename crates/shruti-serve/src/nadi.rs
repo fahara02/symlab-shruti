@@ -15,7 +15,7 @@
 //! nothing kept or sent is text, sound, a name or a person's id; dictation ids and part numbers
 //! go only into traces, logs and the committer's pull, never into metric labels.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -52,8 +52,10 @@ struct Timing {
     saved: BTreeMap<(String, u64), Instant>,
     /// Speakers attached again, until their first frame (P4, P13).
     resumes: HashMap<String, Instant>,
-    /// The start of a server that rebuilt dictations, until its first resumed frame (P13).
-    restart: Option<Instant>,
+    /// The dictations the server rebuilt from its journal at its start, each until its own first
+    /// resumed frame (P13). Only these time P13: a speaker of a dictation begun since the start
+    /// that attaches again (a takeover, a tab handed over, a resend) never does.
+    rebuilt: HashSet<String>,
 }
 
 /// The hub's telemetry. It lives in [`crate::Metrics`]; share that with `Arc`.
@@ -106,9 +108,16 @@ impl Nadi {
         self.spans_on.store(true, Ordering::Relaxed);
     }
 
-    /// The server rebuilt dictations at its start: their first resumed frame times P13.
-    pub fn expect_restart(&self) {
-        lock(&self.timing).restart = Some(self.started);
+    /// The server rebuilt these dictations from its journal at its start: the first resumed frame
+    /// of each times P13 from the server's start, once.
+    pub fn expect_restart<'a>(&self, rebuilt: impl IntoIterator<Item = &'a str>) {
+        let mut timing = lock(&self.timing);
+        for dictation in rebuilt {
+            if timing.rebuilt.len() >= TIMINGS_MAX {
+                break;
+            }
+            let _new = timing.rebuilt.insert(dictation.to_owned());
+        }
     }
 
     /// A session began: keeps the dictation's trace, and notes a speaker that attached again.
@@ -130,7 +139,8 @@ impl Nadi {
     }
 
     /// A sound frame of a part came: a part's first frame (offset 0) starts P2; a speaker's first
-    /// frame after it attached again ends P4 (and P13 after a restart).
+    /// frame after it attached again ends P4, and P13 when the dictation was rebuilt at the
+    /// server's start and this is its first resumed frame.
     pub fn sound(&self, dictation: &str, part: u32, offset: u64) {
         let mut timing = lock(&self.timing);
         if offset == 0 {
@@ -143,16 +153,16 @@ impl Nadi {
         let Some(attached) = timing.resumes.remove(dictation) else {
             return;
         };
-        let restart = timing.restart.take();
+        let restarted = timing.rebuilt.remove(dictation);
         drop(timing);
         let mut budgets = lock(&self.budgets);
         budgets
             .back_to_resumed_hub
             .observe(millis(attached.elapsed()));
-        let Some(restart) = restart else {
+        if !restarted {
             return;
-        };
-        let took = millis(restart.elapsed());
+        }
+        let took = millis(self.started.elapsed());
         budgets.restart_to_resumed.observe(took);
         drop(budgets);
         if took > Budget::RestartSlow.limit() {
@@ -439,7 +449,7 @@ mod tests {
     #[test]
     fn the_hub_times_its_own_budgets() {
         let nadi = Nadi::new(None);
-        nadi.expect_restart();
+        nadi.expect_restart(["d-1"]);
         nadi.greeted("d-1", None, true);
         nadi.sound("d-1", 0, 0);
         nadi.sound("d-1", 0, 160);
@@ -567,5 +577,73 @@ mod tests {
         );
         assert_eq!(got.get("shruti_device_quota{state=\"ok\"}"), Some(&1));
         assert_eq!(got.get("shruti_device_stats_total"), Some(&1));
+    }
+
+    /// Telemetry of a hub that started this long ago.
+    fn started_ago(ago: Duration) -> Nadi {
+        let started = Instant::now()
+            .checked_sub(ago)
+            .expect("the clock reaches back");
+        Nadi {
+            started,
+            ..Nadi::new(None)
+        }
+    }
+
+    // covers: REQ-NADI-012
+    #[test]
+    fn a_takeover_without_a_restart_times_no_restart() {
+        let nadi = started_ago(Duration::from_secs(95));
+        nadi.expect_restart([]);
+        nadi.greeted("d-1", None, true);
+        nadi.sound("d-1", 0, 0);
+        nadi.greeted("d-1", None, true);
+        nadi.sound("d-1", 0, 160);
+        nadi.sound("d-1", 0, 320);
+        let got = series(&nadi);
+        assert_eq!(
+            got.get("shruti_back_to_resumed_ms_count{side=\"hub\"}"),
+            Some(&2),
+            "P4 still timed"
+        );
+        assert_eq!(got.get("shruti_restart_to_resumed_ms_count"), Some(&0));
+        assert_eq!(got.get("shruti_alerts_total{budget=\"P13\"}"), None);
+        assert!(nadi.alerts.take().is_empty(), "no alert");
+    }
+
+    // covers: REQ-NADI-012
+    #[test]
+    fn a_dictation_begun_after_a_restart_never_times_it() {
+        let nadi = started_ago(Duration::from_secs(95));
+        nadi.expect_restart(["d-rebuilt"]);
+        nadi.greeted("d-new", None, true);
+        nadi.sound("d-new", 0, 0);
+        let got = series(&nadi);
+        assert_eq!(got.get("shruti_restart_to_resumed_ms_count"), Some(&0));
+        assert_eq!(got.get("shruti_alerts_total{budget=\"P13\"}"), None);
+    }
+
+    // covers: REQ-NADI-005, REQ-NADI-006, REQ-NADI-012
+    #[test]
+    fn a_restart_times_each_rebuilt_dictation_once() {
+        let nadi = started_ago(Duration::from_secs(6));
+        nadi.expect_restart(["d-1"]);
+        nadi.sound("d-1", 0, 0);
+        assert_eq!(
+            series(&nadi).get("shruti_restart_to_resumed_ms_count"),
+            Some(&0),
+            "not resumed yet"
+        );
+        nadi.greeted("d-1", None, true);
+        nadi.sound("d-1", 0, 160);
+        nadi.greeted("d-1", None, true);
+        nadi.sound("d-1", 0, 320);
+        let got = series(&nadi);
+        assert_eq!(got.get("shruti_restart_to_resumed_ms_count"), Some(&1));
+        assert_eq!(
+            got.get("shruti_alerts_total{budget=\"P13\"}"),
+            Some(&1),
+            "above 5 s, once"
+        );
     }
 }
