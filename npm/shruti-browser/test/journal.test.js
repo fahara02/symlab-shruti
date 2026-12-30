@@ -169,6 +169,25 @@ test("a discarded part keeps only the word discard, sent again until the hub say
   assert.deepEqual(await j.kept(), []);
 });
 
+// covers: REQ-SANCHAY-013
+test("a discard row keeps its range and why through a reload and a re-home", async () => {
+  const store = new MemoryStore();
+  const key = await keyFor();
+  const { j } = journal(store, "ann", key);
+  await j.discard("old", 2, 32_000, 24_000, "silent");
+  await j.discard("old", 3, 56_000, 1_200, "short");
+  const reloaded = journal(store, "ann", key).j;
+  assert.deepEqual(await reloaded.from("old", 0, 0), [
+    { kind: "discard", part: 2, partStart: 32_000, length: 24_000, why: "silent" },
+    { kind: "discard", part: 3, partStart: 56_000, length: 1_200, why: "short" },
+  ]);
+  await reloaded.rehome("old", "new");
+  assert.deepEqual(await reloaded.from("new", 0, 0), [
+    { kind: "discard", part: 0, partStart: 0, length: 24_000, why: "silent" },
+    { kind: "discard", part: 1, partStart: 24_000, length: 1_200, why: "short" },
+  ]);
+});
+
 test("a re-home moves the open part's numbers with the kept rows, and leaves finished parts behind", async () => {
   const store = new MemoryStore();
   const { j } = journal(store, "ann", await keyFor());

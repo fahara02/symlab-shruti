@@ -156,6 +156,8 @@ POST /v1/admin/commits/ack
 - A phrase event already carries its `language` and `confidence` (permille), as in `docs/javascript.md`.
 - A phrase event in a pull carries the same marks as in a session: `label`, `saidAtMs`, `rehomedFrom` and
   `soundSha256`, each when known (see [A phrase's sound identity](#a-phrases-sound-identity)).
+- A `discarded` event in a pull carries the part's range and why as in a session: `partStart`, `length` and `why`,
+  when the client said them (see [Every sample accounted for](#every-sample-accounted-for)).
 
 ## Sound to the host (opt-in per profile)
 
@@ -239,6 +241,40 @@ back.
 
 Failures of forwarded sound reach the committer as `{ "kind": "soundNotForwarded", "dictationId", "part", "why" }`, `why`
 one of `holdExpired`, `spoolFull`, `spoolFailed`.
+
+## Every sample accounted for
+
+A client may drop a part on its device instead of sending it to be heard. shruti-browser does so for a tail too short to
+hold words (`why: "short"`) and, under the cut policy `voicedRule: "share"`, for a part its cutter judged silent
+(`why: "silent"`). It then sends a `discard` with the part's range:
+
+```
+{ "kind": "command", "ask": 9, "command": { "kind": "discard", "part": 5, "partStart": 72000, "length": 24000, "why": "silent" } }
+```
+
+`partStart` is the part's first sample on the dictation's clock, `length` its samples (above 0); both whole numbers,
+with `partStart + length` within u64, and `why` is `silent` or `short`. Each is optional, so an older client's bare
+`{ "kind": "discard", "part": 5 }` still works, and its event says none of them. A bad one is refused with 400 naming
+it (`message.command.partStart`, `.length` or `.why`), as a bad mark on a cut is. The hub keeps them as the part's
+marks (in memory, bounded) and adds them to the part's `discarded` event, for every session and in the committer's
+pull:
+
+```
+{ "seq": 17, "at": 1798…, "kind": "discarded", "part": 5, "partStart": 72000, "length": 24000, "why": "silent" }
+```
+
+A discarded part is a part like any other: it keeps its number, so a host sees a continuous part sequence. Every part
+of a dictation ends as exactly one of a phrase (`phrase.start`, `phrase.length`), a `notHeard` (`notHeard.start`,
+`notHeard.length`), a `discarded` part (`partStart`, `length`, `why`) or a run of `missing` parts (`missing.from`,
+`missing.to`). So, for each dictation:
+
+> samples of phrases + samples of notHeard + discarded ranges (+ missing) = all samples the client captured
+
+and the parts' ranges, in part order, follow one another with no gap and no overlap. A discarded range keeps the
+timeline right: the offset of every later part is still the time since the dictation began, and a host that lines
+phrases up with the sound (or with `saidAtMs`) needs no correction for what was dropped. shruti-browser sends the range
+and why on every discard it makes, keeps them in the discard's journal row, and sends them the same when it sends the
+discard again after a reconnect or a reload.
 
 ## Parts lost on a device
 

@@ -620,16 +620,19 @@ export class Journal {
   }
 
   /**
-   * A part dropped as too short to hold words: its sound goes now, and a row saying "discard"
-   * stays until the hub says the part is discarded, so the discard is sent again after a drop.
+   * A part dropped on the device (too short to hold words, or silent): its sound goes now, and a
+   * row saying "discard", with the part's `length` in samples and `why`, stays until the hub says
+   * the part is discarded, so the same discard is sent again after a drop.
    */
-  discard(dictationId, part, partStart) {
+  discard(dictationId, part, partStart, length, why) {
     this.open.delete(`${dictationId}\u0000${part}`);
     return this.serial(async () => {
       const rows = (await this.meta()).filter((r) => r.owner === this.owner && r.dictationId === dictationId && r.part === part && r.kind !== "lost");
       await this.removeRows(rows.map((r) => r.key));
       if (this.isDone(dictationId, part)) return;
       const row = { owner: this.owner, dictationId, part, partStart, offset: 0, kind: "discard", atMs: this.now(), bytes: 64 };
+      if (Number.isSafeInteger(length)) row.length = length;
+      if (typeof why === "string") row.why = why;
       row.key = rowKey(row.owner, dictationId, part, 0, "discard");
       await this.putRow(row);
     });
@@ -673,7 +676,7 @@ export class Journal {
   /**
    * What to send again from `part`, `offset` on: in order, `{ kind: "sound", part, partStart,
    * offset, pcm }`, `{ kind: "cut", part, partStart, length, voiced }` and `{ kind: "discard",
-   * part, partStart }`. Parts the hub finished are left out.
+   * part, partStart, length, why }` (`length` and `why` absent on a row an older version kept). Parts the hub finished are left out.
    */
   async from(dictationId, part, offset) {
     const rows = (await this.locked(() => this.meta(true)))
@@ -700,7 +703,7 @@ export class Journal {
     for (const row of rows) {
       if (lost.has(row.part)) continue;
       if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced, mark: row.mark ?? {} });
-      else if (row.kind === "discard") out.push({ kind: "discard", part: row.part, partStart: row.partStart });
+      else if (row.kind === "discard") out.push(discardRow(row));
       else if (samples.has(row.key)) out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: samples.get(row.key) });
     }
     return out;
@@ -861,4 +864,12 @@ export function finishedParts(event) {
     default:
       return [];
   }
+}
+
+/** What to send again of a discard row: its part and start, and its length and why when kept. */
+function discardRow(row) {
+  const out = { kind: "discard", part: row.part, partStart: row.partStart };
+  if (row.length !== undefined) out.length = row.length;
+  if (row.why !== undefined) out.why = row.why;
+  return out;
 }
