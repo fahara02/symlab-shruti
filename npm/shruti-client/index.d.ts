@@ -109,14 +109,27 @@ export interface ConnectOptions {
    */
   onState?: (state: "connecting" | "open" | "reconnecting" | "closed") => void;
   /**
-   * Connect again after a drop (the default) and resume. The pause grows with every attempt and
-   * starts again from the first only once a welcome arrives. An HTTP session the server no longer
+   * Connect again after a drop (the default) and resume. The pause grows with every attempt
+   * (100 ms doubling, jittered to half or more of it; capped at 1 s while `urgent()` says so, 5 s
+   * otherwise, see `reconnectPauseMs`) and starts again from the first once a welcome or an
+   * answer arrives, or at once when the browser fires `online`. An HTTP session the server no longer
    * knows (404) is replaced by a fresh one that attaches after the last event. A refusal that may
    * pass (`speakerPresent`, `overLimit`, `noId`, `journalFailed`) is tried again; any other ends
    * the session with `closed` and gives the refusal to `onMessage`.
    */
   reconnect?: boolean;
+  /**
+   * Asked at each drop: true while something waits to go (a capture is speaking, sound is kept),
+   * so the pause between attempts stays at 1 s or less.
+   */
+  urgent?: () => boolean;
 }
+
+/**
+ * The pause before reconnect attempt `attempt` (0 for the first after a drop), in ms: 100 ·
+ * 2^attempt, capped at 1000 when `urgent` and at 5000 otherwise, then a random half to all of it.
+ */
+export function reconnectPauseMs(attempt: number, urgent?: boolean, random?: () => number): number;
 
 /** A session with a dictation. */
 export interface Session {
