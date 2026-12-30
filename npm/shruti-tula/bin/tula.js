@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tula: scores utterances on this machine; nothing is sent anywhere.
 //
-//   tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--keep-case]
+//   tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--numbers keep|digits] [--keep-case]
 //        [--keep-punctuation] [--worst N] [--json]
 //
 // Each utterance is { "id", "reference", "hypothesis", "keyterms"?: [..] }. A folder is read
@@ -14,7 +14,7 @@ import { basename, extname, join } from "node:path";
 import { Corpus, MAX_ALIGN_CELLS, cer, keyterms, permille, score, scoreCounts, words } from "../src/tula.js";
 
 const USAGE =
-  "usage: tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--keep-case] " +
+  "usage: tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--numbers keep|digits] [--keep-case] " +
   "[--keep-punctuation] [--worst N] [--json]";
 
 function parse(argv) {
@@ -22,6 +22,7 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--digits") options.settings.digits = argv[++i];
+    else if (arg === "--numbers") options.settings.numbers = argv[++i];
     else if (arg === "--keep-case") options.settings.lowercase = false;
     else if (arg === "--keep-punctuation") options.settings.stripPunctuation = false;
     else if (arg === "--worst") options.worst = Number.parseInt(argv[++i], 10);

@@ -7,6 +7,9 @@
 //! - [`Normaliser`]: one form for both texts before they are compared: lowercase, punctuation
 //!   (Latin and the Bengali danda `।` `॥`) stripped, whitespace folded, Bengali digits mapped
 //!   to ASCII or back, and the Bengali letters with two canonical spellings folded to one.
+//! - [`Normalisation`]: a normaliser and, when asked ([`Numbers::Digits`]), numbers in digits
+//!   or in English or Bengali words rewritten as canonical ASCII digits on both sides, so
+//!   "twenty-five" and "25" are one word. Off by default.
 //! - [`score`]: the word error rate, by Levenshtein over words, with the [`Step`]s of the
 //!   alignment. [`score_counts`] gives the same counts without the alignment, in memory
 //!   proportional to the shorter text. [`cer`]: the character error rate.
@@ -27,6 +30,52 @@
 //! [`score_counts`] (which carries the counts forward along the same choices) gives the same
 //! substitutions, deletions and insertions as [`score`].
 //!
+//! ## Numbers
+//!
+//! With [`Numbers::Digits`] ([`Normalisation`]) both texts have their numbers rewritten as
+//! canonical ASCII digits: no leading zeros (but `0.5`), no trailing zeros after the point,
+//! no group commas, never a float. Each longest run of words that forms one number becomes one
+//! word of digits; the words around it are kept.
+//!
+//! - **Digits**: Bengali `০`–`৯` become ASCII; `1,500` and `15,00,000` lose their commas;
+//!   `007` is `7`, `2.50` is `2.5`, `2.0` is `2`.
+//! - **English**: `zero`–`nineteen`, `twenty`–`ninety` with a unit after them (spaced or
+//!   hyphenated: `twenty five`, `twenty-five`), `hundred`, `thousand`, `lakh`, `million`,
+//!   `crore`, `billion`: "two hundred and five" is `205`, "three thousand four hundred" `3400`,
+//!   "a hundred" `100`, "twelve hundred" `1200`. `and` is read only after `hundred` or a scale
+//!   word and before more of the number; `a` only before `hundred` or a scale word. `point`
+//!   and digit words after it make a decimal: "one point five" is `1.5`, "zero point five"
+//!   `0.5`. A digit literal counts too: "25 thousand" is `25000`, "1.5 million" `1500000`.
+//! - **Bengali**: a word for each of 0–99 (standard spellings and common variants:
+//!   `শূন্য`/`শুন্য`, `দুই`/`দু`, `এগারো`/`এগার` and the other `-ও` endings, `চোদ্দো`/
+//!   `চৌদ্দ`/`চোদ্দ`, `বিশ`/`কুড়ি`, `ত্রিশ`/`তিরিশ`, `উন-`/`ঊন-` for 19, 29, … 89,
+//!   `উনাশি`, `আটাশি`, `বেয়াল্লিশ`, `বায়ান্ন`, and the `পঁ-` and `সাঁই-` words without
+//!   the chandrabindu); hundreds as `শ`, `শো` or `শত`, spaced or joined to the count
+//!   (`পাঁচশ`, `দুশো`, `ছশো`, `নশো`, `একশত`); `হাজার`, `লাখ`/`লক্ষ`, `কোটি`: "দুই হাজার
+//!   পাঁচশ" is `2500`. `সাড়ে` adds a half to the count after it ("সাড়ে তিন" `3.5`,
+//!   "সাড়ে তিন হাজার" `3500`), `দেড়` is 1.5 and `আড়াই` 2.5 (`দেড়শ` `150`); `দশমিক` and
+//!   digit words after it make a decimal ("তিন দশমিক পাঁচ" `3.5`), where a word of 10–99
+//!   gives its two digits. Only cardinals: words with a classifier (`দুটো`, `পাঁচটা`) and
+//!   `সোয়া`, `পৌনে` are left as written.
+//! - **The grammar**: groups (a count, times a hundred when the count is below 100, plus 1–99),
+//!   each below 1000 times a scale word smaller than the one before and small enough not to
+//!   reach it ("two million five hundred thousand" `2500000`), then a last group below the
+//!   last scale; a group too big for its scale word ends the expression before it. A half, a
+//!   fraction word or a decimal ends the expression after its scale word, if any. Words that
+//!   do not continue a number start a new one: "one two three" is `1 2 3`, "nineteen ninety"
+//!   `19 90`; `hundred`, `thousand`, `হাজার` and `শ` alone are left as words.
+//! - **Ordinals are left as words**: a number right before an English ordinal (`first`,
+//!   `third`, … `twentieth`, `hundredth`, but not `second`, which is also a unit of time) is
+//!   not rewritten, so "twenty first" stays; "twenty second" is `20 second`. Bengali ordinals
+//!   are words of their own and are left.
+//! - **Ambiguity**: words are rewritten wherever they stand, as both texts are rewritten the
+//!   same way: "the one" is `the 1`, "at one point five" `at 1.5`, Bengali `নয়` ("is not")
+//!   `9`, `এক` ("a") `1`. Punctuation is stripped first, so numbers apart only by a comma
+//!   may join: "one hundred, five" is `105`. With punctuation kept, a hyphenated word is a
+//!   number only when it is one whole (`twenty-five`); `five-twenty` is left as written.
+//! - **Bounds**: an expression takes at most [`MAX_NUMBER_WORDS`] words; values stay within
+//!   10^20 with at most 12 digits after the point, or are left as written.
+//!
 //! ## Empty texts
 //!
 //! An empty reference and an empty hypothesis: no errors, a rate of 0. An empty reference and
@@ -40,6 +89,8 @@ mod align;
 mod corpus;
 mod keyterms;
 mod normalise;
+mod number_words;
+mod numbers;
 mod score;
 
 use std::cmp::Ordering;
@@ -47,7 +98,8 @@ use std::fmt;
 
 pub use corpus::{Corpus, Totals, Worst};
 pub use keyterms::{KeytermScore, TermCount, keyterms};
-pub use normalise::{Digits, Normaliser};
+pub use normalise::{Digits, Normalisation, Normalise, Normaliser, Numbers};
+pub use numbers::MAX_NUMBER_WORDS;
 pub use score::{CharScore, Score, Step, cer, score, score_counts};
 
 /// The most words a reference or a hypothesis may have, for [`score`], [`score_counts`] and

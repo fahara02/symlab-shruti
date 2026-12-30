@@ -34,6 +34,13 @@ All notable changes to Symlab Shruti are documented here. The format follows
   against `crates/shruti-nighantu/tests/vectors.json`. Numbers, patterns of counts (`1+0+1`) and units after a number
   (`DEFAULT_UNITS`, more with `Lexicon::with_units`) are never matched loosely and come with the nearest proposal as
   `attached`; `Term::prior` and `FindSettings::prior_band_permille` rank candidates of the same span.
+- `shruti-tula` and `@fhr-den/symlab-shruti-tula`: numbers as digits, opt-in. `Normaliser::numbers(Numbers::Digits)`
+  gives a `Normalisation` that rewrites numbers in digits or in English or Bengali words as canonical ASCII digits on
+  both sides before scoring ("twenty-five", "25", "২৫" and "পঁচিশ" are all `25`; "two hundred and five" `205`,
+  "one point five" `1.5`, "1,500" `1500`, "দুই হাজার পাঁচশ" `2500`, "সাড়ে তিন" `3.5`, "দেড়শ" `150`); units and
+  ordinals are left; whole numbers only, bounded (`MAX_NUMBER_WORDS`). The scorers take any `Normalise` (a
+  `Normaliser` as before, or a `Normalisation`); `Normaliser` and its defaults are unchanged. In JavaScript the
+  setting `numbers: "keep" | "digits"`, and `tula --numbers digits`.
 
 ## [1.0.0] - 2026-12-26
 

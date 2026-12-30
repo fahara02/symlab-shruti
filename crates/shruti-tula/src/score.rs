@@ -1,7 +1,7 @@
 //! The word and character error rates.
 
 use crate::align::{self, Counts, DELETION, DIAGONAL, INSERTION};
-use crate::{MAX_ALIGN_CELLS, MAX_CHARS, MAX_WORDS, Normaliser, Ratio, Side, TulaError};
+use crate::{MAX_ALIGN_CELLS, MAX_CHARS, MAX_WORDS, Normalise, Ratio, Side, TulaError};
 use crate::{wide, within};
 
 /// One step of the alignment, first word to last.
@@ -96,7 +96,7 @@ impl CharScore {
 fn both_words(
     reference: &str,
     hypothesis: &str,
-    normaliser: &Normaliser,
+    normaliser: &(impl Normalise + ?Sized),
 ) -> Result<(Vec<String>, Vec<String>), TulaError> {
     let reference = normaliser.words(reference);
     within(Side::Reference, reference.len(), MAX_WORDS)?;
@@ -128,7 +128,7 @@ fn from_counts(words_ref: usize, words_hyp: usize, counts: Counts) -> Score {
 pub fn score(
     reference: &str,
     hypothesis: &str,
-    normaliser: &Normaliser,
+    normaliser: &(impl Normalise + ?Sized),
 ) -> Result<Score, TulaError> {
     let (reference, hypothesis) = both_words(reference, hypothesis, normaliser)?;
     let cells = reference
@@ -188,7 +188,7 @@ fn step(
 pub fn score_counts(
     reference: &str,
     hypothesis: &str,
-    normaliser: &Normaliser,
+    normaliser: &(impl Normalise + ?Sized),
 ) -> Result<Score, TulaError> {
     let (reference, hypothesis) = both_words(reference, hypothesis, normaliser)?;
     let counts = align::counts(&reference, &hypothesis);
@@ -205,7 +205,7 @@ pub fn score_counts(
 pub fn cer(
     reference: &str,
     hypothesis: &str,
-    normaliser: &Normaliser,
+    normaliser: &(impl Normalise + ?Sized),
 ) -> Result<CharScore, TulaError> {
     let reference: Vec<char> = normaliser.normalise(reference).chars().collect();
     within(Side::Reference, reference.len(), MAX_CHARS)?;

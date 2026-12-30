@@ -7,6 +7,11 @@ both are checked against the same vectors. Everything runs on your own machine; 
 - **Normalised the same way, both sides.** Lowercase, punctuation stripped (Latin marks and the Bengali danda `।` and
   double danda `॥`), whitespace folded, Bengali digits `০`–`৯` mapped to ASCII or back when asked. Zero-width
   characters are dropped and the Bengali letters with two canonical spellings are folded to one.
+- **Numbers as digits, when asked.** With `{ numbers: "digits" }` numbers written in digits or in English or Bengali
+  words become canonical ASCII digits on both sides, so "twenty-five", "25", "২৫" and "পঁচিশ" are one word:
+  "two hundred and five" is `205`, "one point five" `1.5`, "a hundred" `100`, "1,500" `1500`, "দুই হাজার পাঁচশ"
+  `2500`, "সাড়ে তিন" `3.5`, "দেড়শ" `150`, "তিন দশমিক পাঁচ" `3.5`. Units stay: "পাঁচশ কিলোমিটার" is
+  `500 কিলোমিটার`. Ordinals are left as words; every rule, word list and ambiguity is in the crate docs.
 - **Word and character error rates** as whole-number ratios, rounded once to thousandths (`werPermille`), with the
   alignment. Ties always break the same way (diagonal, then deletion, then insertion), so the alignment never changes.
 - **Key terms apart**, because rare words matter most: multi-word terms matched as word sequences, with the terms
@@ -29,7 +34,7 @@ empty hypothesis scores 1000.
 ## The command line
 
 ```sh
-npx tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--keep-case] [--keep-punctuation] [--worst N] [--json]
+npx tula <folder | file.jsonl | file.json> [--digits keep|ascii|bengali] [--numbers keep|digits] [--keep-case] [--keep-punctuation] [--worst N] [--json]
 ```
 
 Each utterance is `{ "id", "reference", "hypothesis", "keyterms"?: [...] }`. A folder is read file by file (`*.json`
