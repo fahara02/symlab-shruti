@@ -14,7 +14,7 @@
 // the last event it has. A server that drains before a restart says `goAway { retryAfterMs }` as
 // the session's last message, and refuses new sessions as `draining` meanwhile: the client comes
 // back to the same URL after that pause, planned in the same place as every reconnect, and
-// neither counts as a failure. Not certified, not a medical device.
+// neither counts as a failure. Not certified.
 
 const HEADER_BYTES = 28;
 /** The first pause before connecting again; it doubles with each failed attempt, up to a cap. */

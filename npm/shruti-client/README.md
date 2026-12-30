@@ -5,7 +5,7 @@ newer. No dependencies. One API over three transports: WebSocket, server-sent ev
 HTTP. When the connection drops, it connects again with a growing pause and resumes after the last event it has, so
 your `onMessage` gets every event once and in order.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ```js
 import { connect } from "@fhr-den/symlab-shruti-client";

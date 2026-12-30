@@ -12,7 +12,7 @@ info:
     The JSON shapes of events, answers, the board and the rest are those of docs/javascript.md;
     they are described loosely here (`Message`) so the schemas cannot drift from the code.
 
-    Not certified, not a medical device, no claim of compliance with any standard.
+    Not certified; no claim of compliance with any standard.
   license:
     name: MIT
     identifier: MIT

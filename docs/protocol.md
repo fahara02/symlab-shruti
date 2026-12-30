@@ -6,7 +6,7 @@ plain HTTP use the JSON form on this page. The Rust values are `ClientMessage`, 
 `crates/shruti-server/src/message.rs`; a transport is a thin adapter around a `Session`, and every transport runs the
 contract suite `shruti_server::contract` (feature `contract`), so none behaves differently.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ## Contents
 

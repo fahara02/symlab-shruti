@@ -7,7 +7,7 @@ can run into the caller, and a crash in C++ takes the whole process with it. A R
 with none of this. So the runtimes run in a **worker process** of their own, and the host only ever
 sees a typed answer.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ## The parts
 

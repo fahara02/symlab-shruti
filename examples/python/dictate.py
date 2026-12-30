@@ -8,7 +8,7 @@ Needs Python 3.10 or newer and the `websockets` package (pip install websockets)
     python dictate.py --url ws://host:7700 --token "$TOKEN" --profile notes
 
 It opens a dictation as the speaker, sends the sound as binary messages, cuts it into parts,
-stops, and prints the phrases and what was placed where. Not certified, not a medical device.
+stops, and prints the phrases and what was placed where. Not certified.
 """
 
 import argparse

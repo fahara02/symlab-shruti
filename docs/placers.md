@@ -12,7 +12,7 @@ wishes a placement. Shruti ships two kinds:
 - **By a language model**: `shruti_place_ai::AiPlacer`, below. It asks a model where the words go,
   and turns the answer into a proposal the core checks.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ## Heard text leaves the computer
 

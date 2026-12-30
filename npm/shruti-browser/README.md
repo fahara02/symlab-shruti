@@ -5,7 +5,7 @@ profile. A shared worker holds each dictation's session with the hub. Exactly on
 dictation has the device's microphone at a time. No tab is ever left silently doing nothing: each one is told its state
 and why.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 - **One speaker, one microphone.** A second tab that asks to speak is refused (`speakerElsewhere`, or `micElsewhere`
   when another dictation has the microphone). `takeOver` ("use it here") moves the speaker and the microphone

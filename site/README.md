@@ -5,7 +5,7 @@ The demo page of Symlab Shruti, published with the documents on GitHub Pages. A 
 model hears each part in the browser; the engine, `@fhr-den/symlab-shruti`, commits the phrases in order and checks
 every placement of the words.
 
-Not certified, not a medical device, no claim of compliance with any standard.
+Not certified; no claim of compliance with any standard.
 
 ## What runs where
 

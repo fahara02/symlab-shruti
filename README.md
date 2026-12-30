@@ -159,7 +159,7 @@ Honesty is part of the design, so:
   this box rather than that one.
 - **It does not keep recordings.** Sound is let go once it has been heard. What a cloud recogniser keeps is between you
   and that provider.
-- **It is not certified, and it is not a medical device.** It makes no claim of compliance with any standard. If you
+- **It is not certified.** It makes no claim of compliance with any standard. If you
   build something regulated with it, that product needs its own assessment.
 
 ## The Symlab family
