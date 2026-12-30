@@ -16,6 +16,8 @@
 //! - [`keyterms`]: how many of the key terms of the reference the hypothesis has, the terms
 //!   missed and the ones it has more often than the reference (false alarms).
 //! - [`Corpus`]: the sums over many utterances (a micro-average) and the worst of them.
+//! - `diarization` (cargo feature `kantha`): the diarization error rate beside WER, with
+//!   Kantha's own scoring, and RTTM.
 //!
 //! Rates are [`Ratio`]s of whole numbers; [`Ratio::permille`] rounds them once, half up, and
 //! [`Ratio::as_f64`] is there for display.
@@ -87,6 +89,8 @@
 
 mod align;
 mod corpus;
+#[cfg(feature = "kantha")]
+pub mod diarization;
 mod keyterms;
 mod normalise;
 mod number_words;

@@ -1,0 +1,800 @@
+{
+  "sampleRate": 16000,
+  "rttm": [
+    {
+      "name": "interview, collar 0, overlap counted",
+      "reference": "interview.ref.rttm",
+      "hypothesis": "interview.hyp.rttm",
+      "file": "interview",
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 386000,
+        "missed": 21200,
+        "falseAlarm": 8001,
+        "confusion": 5600,
+        "permille": 90,
+        "mapping": [
+          [
+            "guest",
+            "S2"
+          ],
+          [
+            "interviewer",
+            "S1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "interview, collar 4000, overlap counted",
+      "reference": "interview.ref.rttm",
+      "hypothesis": "interview.hyp.rttm",
+      "file": "interview",
+      "collarSamples": 4000,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 318800,
+        "missed": 400,
+        "falseAlarm": 1,
+        "confusion": 0,
+        "permille": 1,
+        "mapping": [
+          [
+            "guest",
+            "S2"
+          ],
+          [
+            "interviewer",
+            "S1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "interview, collar 4000, overlap skipped",
+      "reference": "interview.ref.rttm",
+      "hypothesis": "interview.hyp.rttm",
+      "file": "interview",
+      "collarSamples": 4000,
+      "skipOverlap": true,
+      "expected": {
+        "scored": 318000,
+        "missed": 0,
+        "falseAlarm": 1,
+        "confusion": 0,
+        "permille": 0,
+        "mapping": [
+          [
+            "guest",
+            "S2"
+          ],
+          [
+            "interviewer",
+            "S1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "interview, collar 0, overlap skipped",
+      "reference": "interview.ref.rttm",
+      "hypothesis": "interview.hyp.rttm",
+      "file": "interview",
+      "collarSamples": 0,
+      "skipOverlap": true,
+      "expected": {
+        "scored": 358000,
+        "missed": 5600,
+        "falseAlarm": 8001,
+        "confusion": 5600,
+        "permille": 54,
+        "mapping": [
+          [
+            "guest",
+            "S2"
+          ],
+          [
+            "interviewer",
+            "S1"
+          ]
+        ]
+      }
+    }
+  ],
+  "segments": [
+    {
+      "name": "perfect hypothesis with other names",
+      "reference": [
+        [
+          0,
+          100,
+          "alice"
+        ],
+        [
+          100,
+          300,
+          "bob"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          100,
+          "S2"
+        ],
+        [
+          100,
+          300,
+          "S1"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 300,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 0,
+        "mapping": [
+          [
+            "alice",
+            "S2"
+          ],
+          [
+            "bob",
+            "S1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "missed, false alarm and confusion apart",
+      "reference": [
+        [
+          0,
+          100,
+          "a"
+        ],
+        [
+          100,
+          200,
+          "b"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          80,
+          "x"
+        ],
+        [
+          80,
+          150,
+          "y"
+        ],
+        [
+          200,
+          230,
+          "y"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 200,
+        "missed": 50,
+        "falseAlarm": 30,
+        "confusion": 20,
+        "permille": 500,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ],
+          [
+            "b",
+            "y"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "best one-to-one mapping, not greedy",
+      "reference": [
+        [
+          0,
+          100,
+          "a"
+        ],
+        [
+          100,
+          150,
+          "b"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          40,
+          "y"
+        ],
+        [
+          40,
+          150,
+          "x"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 150,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 60,
+        "permille": 400,
+        "mapping": [
+          [
+            "a",
+            "y"
+          ],
+          [
+            "b",
+            "x"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "late change without collar",
+      "reference": [
+        [
+          1000,
+          2000,
+          "a"
+        ],
+        [
+          2000,
+          3000,
+          "b"
+        ]
+      ],
+      "hypothesis": [
+        [
+          1000,
+          2100,
+          "x"
+        ],
+        [
+          2100,
+          3000,
+          "y"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 2000,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 100,
+        "permille": 50,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ],
+          [
+            "b",
+            "y"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "late change within a 250 collar",
+      "reference": [
+        [
+          1000,
+          2000,
+          "a"
+        ],
+        [
+          2000,
+          3000,
+          "b"
+        ]
+      ],
+      "hypothesis": [
+        [
+          1000,
+          2100,
+          "x"
+        ],
+        [
+          2100,
+          3000,
+          "y"
+        ]
+      ],
+      "collarSamples": 250,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 1000,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 0,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ],
+          [
+            "b",
+            "y"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "overlapped reference speech counted",
+      "reference": [
+        [
+          0,
+          100,
+          "a"
+        ],
+        [
+          50,
+          150,
+          "b"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          100,
+          "x"
+        ],
+        [
+          100,
+          150,
+          "y"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 200,
+        "missed": 50,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 250,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ],
+          [
+            "b",
+            "y"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "overlapped reference speech skipped",
+      "reference": [
+        [
+          0,
+          100,
+          "a"
+        ],
+        [
+          50,
+          150,
+          "b"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          100,
+          "x"
+        ],
+        [
+          100,
+          150,
+          "y"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": true,
+      "expected": {
+        "scored": 100,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 0,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ],
+          [
+            "b",
+            "y"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "both empty",
+      "reference": [],
+      "hypothesis": [],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 0,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 0,
+        "mapping": []
+      }
+    },
+    {
+      "name": "empty reference, some hypothesis",
+      "reference": [],
+      "hypothesis": [
+        [
+          0,
+          10,
+          "x"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 0,
+        "missed": 0,
+        "falseAlarm": 10,
+        "confusion": 0,
+        "permille": null,
+        "mapping": []
+      }
+    },
+    {
+      "name": "one sample in 2000 rounds up",
+      "reference": [
+        [
+          0,
+          2000,
+          "a"
+        ]
+      ],
+      "hypothesis": [
+        [
+          1,
+          2000,
+          "x"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 2000,
+        "missed": 1,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 1,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "one sample in 2000 against itself",
+      "reference": [
+        [
+          0,
+          2000,
+          "a"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          2000,
+          "a"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 2000,
+        "missed": 0,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 0,
+        "mapping": [
+          [
+            "a",
+            "a"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "the doc example",
+      "reference": [
+        [
+          0,
+          100,
+          "a"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          75,
+          "x"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "scored": 100,
+        "missed": 25,
+        "falseAlarm": 0,
+        "confusion": 0,
+        "permille": 250,
+        "mapping": [
+          [
+            "a",
+            "x"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "an empty reference segment",
+      "reference": [
+        [
+          10,
+          10,
+          "a"
+        ]
+      ],
+      "hypothesis": [],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "error": "badSegment"
+      }
+    },
+    {
+      "name": "a backwards hypothesis segment",
+      "reference": [
+        [
+          0,
+          10,
+          "a"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          5,
+          "x"
+        ],
+        [
+          9,
+          3,
+          "x"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "error": "badSegment"
+      }
+    },
+    {
+      "name": "thirteen speakers a side",
+      "reference": [
+        [
+          0,
+          10,
+          "s0"
+        ],
+        [
+          10,
+          20,
+          "s1"
+        ],
+        [
+          20,
+          30,
+          "s2"
+        ],
+        [
+          30,
+          40,
+          "s3"
+        ],
+        [
+          40,
+          50,
+          "s4"
+        ],
+        [
+          50,
+          60,
+          "s5"
+        ],
+        [
+          60,
+          70,
+          "s6"
+        ],
+        [
+          70,
+          80,
+          "s7"
+        ],
+        [
+          80,
+          90,
+          "s8"
+        ],
+        [
+          90,
+          100,
+          "s9"
+        ],
+        [
+          100,
+          110,
+          "s10"
+        ],
+        [
+          110,
+          120,
+          "s11"
+        ],
+        [
+          120,
+          130,
+          "s12"
+        ]
+      ],
+      "hypothesis": [
+        [
+          0,
+          10,
+          "s0"
+        ],
+        [
+          10,
+          20,
+          "s1"
+        ],
+        [
+          20,
+          30,
+          "s2"
+        ],
+        [
+          30,
+          40,
+          "s3"
+        ],
+        [
+          40,
+          50,
+          "s4"
+        ],
+        [
+          50,
+          60,
+          "s5"
+        ],
+        [
+          60,
+          70,
+          "s6"
+        ],
+        [
+          70,
+          80,
+          "s7"
+        ],
+        [
+          80,
+          90,
+          "s8"
+        ],
+        [
+          90,
+          100,
+          "s9"
+        ],
+        [
+          100,
+          110,
+          "s10"
+        ],
+        [
+          110,
+          120,
+          "s11"
+        ],
+        [
+          120,
+          130,
+          "s12"
+        ]
+      ],
+      "collarSamples": 0,
+      "skipOverlap": false,
+      "expected": {
+        "error": "tooManySpeakers"
+      }
+    }
+  ],
+  "rttmErrors": [
+    {
+      "name": "an exponent is not decimal seconds",
+      "text": "SPEAKER talk 1 1e3 1 <NA> <NA> alice\n",
+      "file": null,
+      "sampleRate": 16000,
+      "error": {
+        "line": 1,
+        "problem": "BadTime"
+      }
+    },
+    {
+      "name": "too few fields on line 2",
+      "text": "\nSPEAKER talk 1 1\n",
+      "file": null,
+      "sampleRate": 16000,
+      "error": {
+        "line": 2,
+        "problem": "TooFewFields"
+      }
+    },
+    {
+      "name": "a duration of zero",
+      "text": "SPEAKER talk 1 1 0 <NA> <NA> alice\n",
+      "file": null,
+      "sampleRate": 16000,
+      "error": {
+        "line": 1,
+        "problem": "Empty"
+      }
+    },
+    {
+      "name": "a speaker that is not a label",
+      "text": ";; note\nSPEAKER talk 1 1 1 <NA> <NA> al/ice\n",
+      "file": null,
+      "sampleRate": 16000,
+      "error": {
+        "line": 2,
+        "problem": "BadSpeaker"
+      }
+    }
+  ],
+  "corpus": {
+    "expected": {
+      "scored": 1380800,
+      "errors": 54404,
+      "permille": 39
+    }
+  }
+}

@@ -1,0 +1,9 @@
+;; A synthetic interview: two speakers, one overlap, and a line of another file. No recording.
+SPEAKER interview 1 0.000 4.250 <NA> <NA> interviewer <NA> <NA>
+SPEAKER interview 1 4.250 6.5 <NA> <NA> guest <NA> <NA>
+SPKR-INFO interview 1 <NA> <NA> <NA> unknown guest <NA> <NA>
+
+SPEAKER interview 1 10.4 3.125 <NA> <NA> interviewer <NA> <NA>
+SPEAKER interview 1 13.0 8.0 <NA> <NA> guest <NA> <NA>
+SPEAKER other 1 0 5 <NA> <NA> someone <NA> <NA>
+SPEAKER interview 1 21.5 2.25 <NA> <NA> interviewer <NA> <NA>
