@@ -16,10 +16,12 @@
 // it comes back with its lease (the held parts it did not send then discarded) or the hold ends
 // (what never came is missing). The hold is journalled, as the real hub's: a kill keeps it (not
 // the speaker that came back, nor the sound) and a restart holds the same parts again until the
-// same moment.
+// same moment. With `speakers` on (a hub with `[kantha]`), each phrase is followed by its part's
+// `speakers` (fake-speakers.js), kept for sessions that attach.
 
 import { createHash } from "node:crypto";
 import { decodeFake } from "./sankshep-codec.js";
+import { speakersOf, timesOf } from "./fake-speakers.js";
 
 const HEADER_BYTES = 28;
 const MISSING_WAIT_MS = 400;
@@ -198,6 +200,19 @@ export class FakeHub {
     }
   }
 
+  /** A part's speakers, a moment after its phrase, to every session; kept for those to come. */
+  speakersLater(r, part, label, words) {
+    const generation = this.generation ?? 0;
+    setTimeout(() => {
+      if ((this.generation ?? 0) !== generation || r.gone) return;
+      const message = speakersOf(r, part, label, words);
+      if (!message) return;
+      r.speakersKept ??= new Map();
+      r.speakersKept.set(part, message);
+      for (const s of r.sessions) s.socket.push(message);
+    }, 5);
+  }
+
   covered(r, part) {
     let end = 0;
     const got = (r.sound.get(part) ?? []).slice().sort((a, b) => a.offset - b.offset);
@@ -242,7 +257,9 @@ export class FakeHub {
           if (cut.rehomedFrom) phrase.rehomedFrom = cut.rehomedFrom;
           if (cut.segment) phrase.segment = cut.segment;
           if (unvoiced) phrase.fromUnvoiced = true;
+          if (this.speakers && result.words) phrase.times = timesOf(cut.partStart, result.words);
           this.emit(r, { kind: "phrase", phrase });
+          if (this.speakers) this.speakersLater(r, part, cut.label, result.words);
         }
         r.sound.delete(part);
         r.lastEnd = cut.partStart + cut.length;
@@ -326,7 +343,7 @@ export class FakeHub {
     const generation = this.generation ?? 0;
     setTimeout(() => {
       if ((this.generation ?? 0) !== generation || r.gone) return;
-      cut.result = { text: answer.fail ? null : answer.text, soundSha256 };
+      cut.result = { text: answer.fail ? null : answer.text, soundSha256, words: answer.words };
       this.commit(r);
     }, answer.latencyMs);
   }
@@ -402,6 +419,7 @@ export class FakeHub {
     const flag = this.sankshep ? { sankshep: true } : {};
     socket.push({ kind: "welcome", dictationId: r.id, role: s.role, latestSeq: r.events.length, ...flag, ...(s.role === "speaker" ? { lease, ...this.nextFree(r) } : {}) });
     this.deliver(s);
+    for (const message of r.speakersKept?.values() ?? []) socket.push(message);
     if (r.rebuilt && s.role === "speaker") {
       let part = r.next;
       while (r.ended.has(part)) part += 1;
@@ -574,6 +592,10 @@ export class FakeHub {
       clearTimeout(r.expiry);
       clearTimeout(r.waitTimer);
       r.sound.clear();
+      // Speakers live in the hub's memory: a restart forgets them and their numbers.
+      r.speakersKept = new Map();
+      r.speakerKeys = new Map();
+      r.people = new Map();
       for (const [part, cut] of r.cuts) if (!r.ended.has(part)) r.cuts.set(part, { ...cut, hearing: false, result: undefined });
       r.sessions.clear();
       r.speaker = null;
