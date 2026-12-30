@@ -613,7 +613,15 @@ export class Dictation {
     for (const cut of cutter.push(pcm)) {
       const boundary = cut.partStart + cut.length;
       this.release(capture, boundary);
-      this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
+      if (this.silentPart(cutter, cut)) {
+        // Under voicedRule "share" a part without speech-like sound is dropped here, so no
+        // recogniser is asked about silence; its samples count as discarded, not sent.
+        this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - cut.length);
+        this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + cut.length;
+        this.discard(capture.part, cut.partStart).catch(() => {});
+      } else {
+        this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
+      }
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
@@ -621,6 +629,11 @@ export class Dictation {
     }
     this.release(capture, chunkStart + pcm.length - capture.lookBack);
     this.nextPart = capture.part;
+  }
+
+  /** A part the cutter judged silent under voicedRule "share": it is discarded, never heard. */
+  silentPart(cutter, cut) {
+    return cutter.policy?.voicedRule === "share" && cut.voiced === false;
   }
 
   /** Sends the queued samples before global sample `upTo` to the open part. */
@@ -702,7 +715,12 @@ export class Dictation {
     this.release(capture, Number.MAX_SAFE_INTEGER);
     let kept = Promise.resolve();
     // A scrap too short to hold words is dropped, except at a pause for room: nothing is dropped then.
-    if (last && last.length < TAIL_SAMPLES_MIN && why !== "quotaFull") {
+    if (last && this.silentPart(capture.cutter, last) && why !== "quotaFull") {
+      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
+      this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + last.length;
+      kept = this.discard(capture.part, last.partStart);
+      capture.part += 1;
+    } else if (last && last.length < TAIL_SAMPLES_MIN && why !== "quotaFull") {
       // A scrap too short to hold words: dropped, so no recogniser is asked about it.
       this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
       kept = this.discard(capture.part, last.partStart);

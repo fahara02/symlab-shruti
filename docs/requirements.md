@@ -411,6 +411,7 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-SANCHAY-009 | Storage that will not outlive the session (persistence refused and a quota under 300 MB) is told once as `ephemeralStorage`; recording still works. |
 | REQ-SANCHAY-010 | Sanchay is importable on its own as the package's `/sanchay` subpath, with its types. |
 | REQ-SANCHAY-011 | The journal's size and age limits (`bytesMax`, `ageMaxMs`) are none unless the host gives them: then no unconfirmed row is ever dropped for room or age, and the quota governs (a full journal pauses speech, never drops). Given, they drop the oldest with a report, as before. | `with no size or age limit given, no unconfirmed row is ever dropped for room or age` |
+| REQ-SANCHAY-012 | Under the cutting rule `voicedRule: "share"`, a part the cutter judges silent is discarded on the device (only the word "discard" is sent, never a hearing), its samples counted as `silentSamples`, not sent; under the default rule `"any"` silence is cut and sent as before. | `under voicedRule share a silent stretch is discarded on the device; under any it is sent` |
 
 # Requirements of shruti-native
 

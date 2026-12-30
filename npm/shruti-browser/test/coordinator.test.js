@@ -518,3 +518,33 @@ test("a moved part's cut says where it was first cut, after a second re-home too
   assert.deepEqual(cuts("v2"), [[0, { dictationId: "v1", part: 0 }], [1, null]]);
   assert.deepEqual(cuts("v3"), [[0, { dictationId: "v1", part: 0 }], [1, { dictationId: "v2", part: 1 }]], "the first origin is kept");
 });
+
+// covers: REQ-SANCHAY-012
+test("under voicedRule share a silent stretch is discarded on the device; under any it is sent", async () => {
+  const silentThenSpeech = (port) => {
+    speakFor(port, 10_000, 3); // near silence: every sample within ±3
+    speakFor(port, 3_000);
+  };
+  const shared = await setup({ cutting: { ...POLICY, minPartMs: 1500, voicedRule: "share" } });
+  await shared.call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port = {};
+  await shared.call("a", { t: "speak", dictationId: "v1", port });
+  silentThenSpeech(port);
+  await shared.call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await tick();
+  const commands = shared.hub.dictations.get("v1").commands;
+  const cuts = commands.filter((c) => c.kind === "cut");
+  const discards = commands.filter((c) => c.kind === "discard");
+  assert.ok(discards.length >= 1, "the silence is discarded");
+  assert.ok(cuts.every((c) => c.voiced !== false), "no silent part is cut for hearing");
+  assert.ok(cuts.length >= 1, "the speech is cut and heard");
+  const any = await setup({ cutting: { ...POLICY, minPartMs: 1500 } });
+  await any.call("a", { t: "attach", dictationId: "v1", role: "speaker" });
+  const port2 = {};
+  await any.call("a", { t: "speak", dictationId: "v1", port: port2 });
+  silentThenSpeech(port2);
+  await any.call("a", { t: "stopSpeaking", dictationId: "v1" });
+  await tick();
+  const anyCuts = any.hub.dictations.get("v1").commands.filter((c) => c.kind === "cut");
+  assert.ok(anyCuts.some((c) => c.voiced === false), "by default silence is still cut and sent");
+});
