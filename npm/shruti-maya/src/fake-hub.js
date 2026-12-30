@@ -14,7 +14,9 @@
 // speaker is told `handingOver` and the new one welcomed once it left, or after HANDOVER_WAIT_MS,
 // when its open part, a few parts after it and the sound it may still have are held for it until
 // it comes back with its lease (the held parts it did not send then discarded) or the hold ends
-// (what never came is missing).
+// (what never came is missing). The hold is journalled, as the real hub's: a kill keeps it (not
+// the speaker that came back, nor the sound) and a restart holds the same parts again until the
+// same moment.
 
 import { createHash } from "node:crypto";
 
@@ -430,14 +432,19 @@ export class FakeHub {
     const last = Math.max(first + Math.min(Math.floor(heldMs / 1_000), HOLD_PARTS_AFTER_MAX), nextPart - 1);
     const end = nextPartStart + Math.floor((heldMs * RATE) / 1_000);
     r.held = { lease: r.lease, first, last, end, open: first, until: Date.now() + this.expiryMs, used: new Set(), member: null };
-    r.held.timer = setTimeout(() => {
-      // The hold ends: what has not come is missing; an open part is cut at what arrived.
-      if (r.held?.first !== first) return;
-      r.held = null;
-      this.commit(r);
-    }, this.expiryMs);
+    this.armHold(r);
     r.highest = Math.max(r.highest, last);
     r.open = null;
+  }
+
+  /** The hold ends at its moment: what has not come is missing; an open part is cut at what arrived. */
+  armHold(r) {
+    const held = r.held;
+    held.timer = setTimeout(() => {
+      if (r.held !== held) return;
+      r.held = null;
+      this.commit(r);
+    }, Math.max(0, held.until - Date.now()));
   }
 
   /** The replaced speaker came back and left: the held parts it did not send are discarded. */
@@ -550,11 +557,12 @@ export class FakeHub {
       for (const [part, cut] of r.cuts) if (!r.ended.has(part)) r.cuts.set(part, { ...cut, hearing: false, result: undefined });
       r.sessions.clear();
       r.speaker = null;
-      // A handover under way and what was held for a replaced speaker are work in hand: gone.
+      // A handover under way is work in hand: gone. What is held for a replaced speaker is
+      // journalled and stays, but not the speaker that came back nor what it sent.
       clearTimeout(r.pending?.timer);
       clearTimeout(r.held?.timer);
       r.pending = null;
-      r.held = null;
+      if (r.held) r.held = { ...r.held, timer: null, used: new Set(), member: null };
       r.open = null;
     }
   }
@@ -590,6 +598,13 @@ export class FakeHub {
       if (r.gone) continue;
       r.rebuilt = true;
       // The journal kept the cuts but not their sound: those parts wait for their sound again.
+      // A hold is held again until its moment; one whose moment passed while the hub was down
+      // ends now.
+      if (r.held && r.held.until > Date.now()) this.armHold(r);
+      else if (r.held) {
+        r.held = null;
+        this.commit(r);
+      }
       this.expireLater(r);
     }
   }

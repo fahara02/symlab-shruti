@@ -186,3 +186,44 @@ test("held parts that never come are missing when the hold ends", async () => {
   await second.close();
   await first.close().catch(() => {});
 });
+
+// covers: REQ-MAYA-011
+test("a hold outlives a kill and a restart: nothing held is missing, and the replaced speaker sends it after", async () => {
+  const rand = seeded(10);
+  const hub = new FakeHub(rand, script(rand, { latency: [1, 5] }), { expiryMs: 10_000 });
+  const got = [];
+  const first = await client(hub, { kind: "open", profile: "p", role: "speaker", handsOver: true }, got);
+  const id = first.dictationId;
+  const lease = got.find((m) => m.kind === "welcome").lease;
+  await first.sound({ part: 0, partStart: 0, offset: 0, pcm: voice(3_000, 1) });
+  const other = [];
+  const second = await client(hub, { kind: "attach", dictationId: id, role: "speaker", receivedSeq: 0, takeOver: true }, other);
+  const at = other.find((m) => m.kind === "welcome");
+  assert.equal(at.nextPart, 3, "part 0 and two after it held");
+  await second.close();
+  // The hub dies during the hold and starts again on its journal; the sound in memory is gone.
+  hub.kill();
+  await wait(50);
+  hub.restart();
+  const again = [];
+  const resumed = await client(hub, { kind: "attach", dictationId: id, role: "speaker", receivedSeq: 0 }, again);
+  assert.notEqual(again.find((m) => m.kind === "welcome").lease, lease, "no later speaker gets the held lease");
+  await resumed.sound({ part: 3, partStart: at.nextPartStart, offset: 0, pcm: voice(2_000, 2) });
+  await resumed.send({ kind: "cut", part: 3, partStart: at.nextPartStart, length: 2_000 });
+  await wait(600);
+  assert.ok(!again.some((m) => m.event?.kind === "missing" || m.note?.kind === "cutByEngine"), "nothing held is missing or cut");
+  // Back with its lease: the hub lost part 0's sound, so it sends all of it, and its cut.
+  const back = [];
+  const late = await client(hub, { kind: "attach", dictationId: id, role: "speaker", receivedSeq: 0, lease }, back);
+  await until(() => back.some((m) => m.kind === "handingOver"));
+  assert.ok(back.some((m) => m.kind === "handingOver"), "the hold was held again");
+  assert.equal((await late.sound({ part: 0, partStart: 0, offset: 0, pcm: voice(4_000, 3) })).kind, "taken");
+  assert.equal((await late.send({ kind: "cut", part: 0, partStart: 0, length: 4_000 })).kind, "taken");
+  await until(() => again.some((m) => m.event?.phrase?.part === 0));
+  await late.close();
+  await until(() => again.filter((m) => m.event?.kind === "phrase").length >= 2);
+  const ended = again.filter((m) => m.kind === "event" && ["phrase", "discarded", "missing"].includes(m.event.kind)).map((m) => `${m.event.kind} ${m.event.phrase?.part ?? m.event.part}`);
+  assert.deepEqual(ended, ["phrase 0", "discarded 1", "discarded 2", "phrase 3"]);
+  await resumed.close();
+  await first.close().catch(() => {});
+});

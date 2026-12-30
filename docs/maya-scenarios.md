@@ -48,7 +48,7 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | A second device for the same person | as above, across devices; the takeover loses nothing (MD: the first device hands over its open part and look-back before the second is welcomed; MD-offline below) |
 | Laptop sleep / phone lock | a typed state; resume or a clear stop; never silent |
 | Microphone unplugged / switched | a discontinuity is marked; capture continues on the new device |
-| Hub restart / deploy | resume ≤ 5 s from the journals (S4h: killed; S16: drained, P13 ≤ 5 s) |
+| Hub restart / deploy | resume ≤ 5 s from the journals (S4h: killed; S16: drained, P13 ≤ 5 s); what the hub holds for a replaced speaker survives it (MD-crash) |
 | Host restart | commits wait in the hub; resume on start; exactly once |
 | Host database down 5 min | commits wait (bounded hold); nothing lost; an alert |
 | A recogniser down / slow | fail over to the next; the live pass may pause; the record never loses a part |
@@ -63,6 +63,7 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 |---|---|---|---|---|
 | MD | A second device for the same person | device 1 speaks; device 2 attaches as speaker | a plain `speak()` on device 2; then an explicit takeover | device 2 shows `speakerElsewhere` and a plain speak is refused; after the takeover device 1 shows `replaced`; zero loss: device 1's open part and look-back reach the hub before device 2 is welcomed (the hub-led handover) |
 | MD-offline | The second device takes over while the first is gone | as MD | at the takeover device 1 drops off the network without a word and its speaking tab dies (its worker lives on); device 1 comes back 30 s later | device 2 is welcomed within the hub's handover wait (1.5 s, ≤ 3.5 s with the ticker); what device 1 kept is heard under its own part numbers and samples, inside what the hub held; zero loss, nothing `missing`; parts in order, none overlapping, the only gap the unused rest of the held sound |
+| MD-crash | The hub dies while it holds the first device's parts | as MD-offline | as MD-offline, and the hub is killed (SIGKILL on the real hub; the fake hub's model of a crash, which keeps its journal and the hold in it and loses the sound) 1 to 3 s after device 2 was welcomed, and started again on its journal 2 to 4 s later; device 1 comes back 30 s after the takeover | device 2 is welcomed within the handover wait and resumes after the restart; nothing is reported `missing` while device 1 is away, across the restart (the hold is journalled and held again until the same moment); then as MD-offline: what device 1 kept is heard under its own numbers inside what the hub held, zero loss, nothing `missing`, no overlap |
 
 ## Seeds and determinism
 

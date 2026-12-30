@@ -150,28 +150,87 @@ const secondDeviceOffline = {
     const keptBefore = one.rows().filter((r) => r.dictationId === id).length;
     one.online();
     await ctx.account(40_000);
-    const l = ctx.ledger();
     ctx.note(`device one kept ${keptBefore} row(s) while away`);
-    // The timeline: parts in order, none overlapping another; the only gap is the unused rest of
-    // the sound the hub held (it ends where the second device began).
-    const spans = [
-      ...[...l.phrases, ...l.notHeard].map((p) => ({ part: p.part, start: p.start, length: p.length, dictationId: p.dictationId })),
-      ...l.discarded.filter((d) => Number.isSafeInteger(d.partStart) && d.length > 0).map((d) => ({ part: d.part, start: d.partStart, length: d.length, dictationId: d.dictationId })),
-      ...[...l.cuts.values()].filter((c) => c.voiced === false).map((c) => ({ part: c.part, start: c.partStart, length: c.length, dictationId: c.dictationId })),
-    ];
-    const byPart = new Map(spans.filter((p) => p.dictationId === id).map((p) => [p.part, p]));
-    const ends = [...byPart.values()].sort((x, y) => x.part - y.part);
-    const problems = [];
-    let gaps = 0;
-    for (let i = 1; i < ends.length; i += 1) {
-      const before = ends[i - 1];
-      const end = before.start + before.length;
-      if (ends[i].start < end) problems.push(`part ${ends[i].part} starts at ${ends[i].start}, inside part ${before.part} (to ${end})`);
-      else if (ends[i].start > end) gaps += 1;
-    }
-    if (gaps > 1) problems.push(`${gaps} gaps in the timeline`);
-    ctx.expect("no collision: parts in order, none overlapping; at most the held rest as a gap", problems.length === 0 && ends.length > 0, `${ends.length} part(s), ${gaps} gap(s)${problems.length ? `; ${problems.slice(0, 3).join("; ")}` : ""}`);
-    ctx.expect("nothing reported missing once the first device is back", l.missing.length === 0, l.missing.map((m) => `${m.part}-${m.last}`).join(", ") || "none");
+    heldTimeline(ctx, id);
+    await ctx.orphans(one, { label: " (device 1)" });
+    await ctx.orphans(two, { label: " (device 2)" });
+  },
+};
+
+/**
+ * The checks after the first device came back to what the hub held: the timeline has parts in
+ * order, none overlapping another, and the only gap is the unused rest of the sound the hub held
+ * (it ends where the second device began); nothing is missing.
+ */
+function heldTimeline(ctx, id) {
+  const l = ctx.ledger();
+  const spans = [
+    ...[...l.phrases, ...l.notHeard].map((p) => ({ part: p.part, start: p.start, length: p.length, dictationId: p.dictationId })),
+    ...l.discarded.filter((d) => Number.isSafeInteger(d.partStart) && d.length > 0).map((d) => ({ part: d.part, start: d.partStart, length: d.length, dictationId: d.dictationId })),
+    ...[...l.cuts.values()].filter((c) => c.voiced === false).map((c) => ({ part: c.part, start: c.partStart, length: c.length, dictationId: c.dictationId })),
+  ];
+  const byPart = new Map(spans.filter((p) => p.dictationId === id).map((p) => [p.part, p]));
+  const ends = [...byPart.values()].sort((x, y) => x.part - y.part);
+  const problems = [];
+  let gaps = 0;
+  for (let i = 1; i < ends.length; i += 1) {
+    const before = ends[i - 1];
+    const end = before.start + before.length;
+    if (ends[i].start < end) problems.push(`part ${ends[i].part} starts at ${ends[i].start}, inside part ${before.part} (to ${end})`);
+    else if (ends[i].start > end) gaps += 1;
+  }
+  if (gaps > 1) problems.push(`${gaps} gaps in the timeline`);
+  ctx.expect("no collision: parts in order, none overlapping; at most the held rest as a gap", problems.length === 0 && ends.length > 0, `${ends.length} part(s), ${gaps} gap(s)${problems.length ? `; ${problems.slice(0, 3).join("; ")}` : ""}`);
+  ctx.expect("nothing reported missing once the first device is back", l.missing.length === 0, l.missing.map((m) => `${m.part}-${m.last}`).join(", ") || "none");
+}
+
+/**
+ * As MD-offline, and the hub dies while it holds the first device's parts: killed 1 to 3 s after
+ * the second device was welcomed, started again on its journal 2 to 4 s later. The second device
+ * resumes and sends again what the hub lost; the hold is held again from the journal until the
+ * same moment, so 30 s after the takeover the first device comes back to it as if the hub had
+ * never stopped: what it kept is heard under its own numbers, zero loss, nothing missing.
+ */
+const secondDeviceCrash = {
+  id: "MD-crash",
+  name: "A second device takes over while the first is offline, and the hub dies during the hold",
+  async run(ctx) {
+    const one = await ctx.browser();
+    const two = await ctx.browser();
+    const a = await one.openTab("A");
+    const logA = await a.open(ctx.profileName, "speaker");
+    const id = logA.handle.dictationId;
+    const sound = ctx.talk(ctx.scale(12_000, 20_000));
+    await a.speak(logA, sound.samples, { speed: 1 });
+    await ctx.sleep(2_000 + ctx.rand.int(0, 1_000));
+    const b = await two.openTab("B");
+    const logB = await b.attach(id, "speaker");
+    await ctx.waitState(logB, "speakerElsewhere", 3_000);
+    const second = ctx.talk(ctx.scale(8_000, 12_000));
+    one.offline();
+    a.crash("killed");
+    const began = Date.now();
+    const capB = await b.speak(logB, second.samples, { speed: 1, takeOver: true });
+    const waited = Date.now() - began;
+    ctx.expect("the takeover waits for the gone speaker at most the hub's handover wait (1.5 s)", waited <= 3_500, `B was welcomed after ${waited} ms`);
+    // The hub dies while it holds the first device's parts, and starts again on its journal.
+    await ctx.sleep(ctx.rand.int(1_000, 3_000));
+    await ctx.hub.kill();
+    const downMs = ctx.rand.int(2_000, 4_000);
+    ctx.note(`hub killed ${Date.now() - began} ms after the takeover, for ${downMs} ms`);
+    await ctx.sleep(downMs);
+    await ctx.hub.restart();
+    const resumed = await ctx.waitOnline(logB, 15_000);
+    ctx.expect("the second device resumes after the restart", resumed !== null, resumed === null ? `B shows ${ctx.stateKind(logB)}` : "resumed");
+    await ctx.finish(b, logB, capB);
+    await ctx.sleep(Math.max(0, 30_000 - (Date.now() - began)));
+    const l = ctx.ledger();
+    ctx.expect("nothing missing while the first device is away, across the restart", l.missing.length === 0, l.missing.map((m) => `${m.part}-${m.last}`).join(", ") || "none");
+    const keptBefore = one.rows().filter((r) => r.dictationId === id).length;
+    one.online();
+    await ctx.account(40_000);
+    ctx.note(`device one kept ${keptBefore} row(s) while away`);
+    heldTimeline(ctx, id);
     await ctx.orphans(one, { label: " (device 1)" });
     await ctx.orphans(two, { label: " (device 2)" });
   },
@@ -232,7 +291,7 @@ const recogniserDown = {
   },
 };
 
-export const MATRIX_TESTS = [networkOff, browserRestart, secondDevice, secondDeviceOffline, sleep, recogniserDown];
+export const MATRIX_TESTS = [networkOff, browserRestart, secondDevice, secondDeviceOffline, secondDeviceCrash, sleep, recogniserDown];
 
 export const MATRIX = [
   { fault: "Network off 10 s / 3 min / 30 min mid-speech", by: "MN (10 s; 3 min in the full profile), S4 (65 s), S5 (130 s)", status: "covered", note: "30 min: not yet (longer than the suite)" },
@@ -242,7 +301,7 @@ export const MATRIX = [
   { fault: "A second device for the same person", by: "MD, MD-offline (the first device gone at the takeover, back after 30 s)", status: "covered" },
   { fault: "Laptop sleep / phone lock", by: "MS", status: "emulated", note: "a real sleep also freezes the page's timers" },
   { fault: "Microphone unplugged / switched", by: "-", status: "not yet", note: "the engine has no discontinuity mark to check; Ison's track end ends the capture" },
-  { fault: "Hub restart / deploy", by: "S4h (killed), S16 (drained: P13 <= 5 s)", status: "covered" },
+  { fault: "Hub restart / deploy", by: "S4h (killed), S16 (drained: P13 <= 5 s), MD-crash (killed while it holds a replaced speaker's parts)", status: "covered" },
   { fault: "Host restart", by: "S9 (unacked commits come again, acked never)", status: "covered" },
   { fault: "Host database down 5 min", by: "-", status: "not yet", note: "needs a host store model with a bounded hold and an alert" },
   { fault: "A recogniser down / slow", by: "MF (real hub)", status: "covered" },
