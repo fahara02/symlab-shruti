@@ -239,6 +239,7 @@ impl Driver {
             budget: left,
             part: Some(wish.part),
             voiced: wish.voiced,
+            compressed: None,
         };
         match recogniser.hear_keyed(&request, wish.request_key) {
             Ok(timed) => heard_answer(timed, clip_ms(wish)),
@@ -265,6 +266,7 @@ impl Driver {
             budget: left,
             part: None,
             voiced: true,
+            compressed: None,
         };
         recogniser
             .hear(&request)

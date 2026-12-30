@@ -278,6 +278,7 @@ fn request_for<'s>(input: &'s ContractInput, sound: &'s [i16], budget: DurationM
         budget,
         part: None,
         voiced: true,
+        compressed: None,
     }
 }
 

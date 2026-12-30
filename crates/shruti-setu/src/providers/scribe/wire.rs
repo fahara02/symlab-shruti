@@ -89,10 +89,21 @@ pub(super) fn keyterms(words: &[String], most: usize) -> Vec<&str> {
         .collect()
 }
 
+/// The clip's file: a WAV of its samples, or a Sankshep part's Ogg file as the client made it.
+pub(super) struct SoundFile<'a> {
+    /// Its file name in the form.
+    pub name: &'static str,
+    /// Its MIME type.
+    pub content_type: &'static str,
+    /// Its bytes.
+    pub bytes: &'a [u8],
+}
+
 /// A form of text fields, in order (a name may come more than once), and the clip as the file
 /// `file`; its boundary occurs in none of its parts. `None` in the rare case that every attempt
 /// occurs in the sound.
-pub(super) fn multipart(texts: &[(&str, &str)], wav: &[u8]) -> Option<Form> {
+pub(super) fn multipart(texts: &[(&str, &str)], file: &SoundFile<'_>) -> Option<Form> {
+    let wav = file.bytes;
     let seed = fnv1a(wav);
     let clean = |boundary: &String| {
         let in_texts = texts.iter().any(|(_, value)| value.contains(boundary));
@@ -110,10 +121,12 @@ pub(super) fn multipart(texts: &[(&str, &str)], wav: &[u8]) -> Option<Form> {
         body.extend_from_slice(b"\r\n");
     }
     body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-    body.extend_from_slice(
-        b"Content-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\n",
+    let disposition = format!(
+        "Content-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\n",
+        file.name
     );
-    body.extend_from_slice(b"Content-Type: audio/wav\r\n\r\n");
+    body.extend_from_slice(disposition.as_bytes());
+    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", file.content_type).as_bytes());
     body.extend_from_slice(wav);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     Some(Form {

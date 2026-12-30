@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use shruti_core::DurationMs;
 use shruti_hear::{
     ANSWER_BYTES_DEFAULT, ANSWER_BYTES_MAX, CONNECT_TIMEOUT_DEFAULT_MS, CONNECT_TIMEOUT_MAX_MS,
-    HttpSetupError, SOUND_BYTES_DEFAULT, SOUND_BYTES_MAX, Secret,
+    HttpSetupError, SOUND_BYTES_DEFAULT, SOUND_BYTES_MAX, Secret, SoundFormat,
 };
 
 /// The service's address.
@@ -30,6 +30,10 @@ pub const SCRIBE_KEYTERMS_DEFAULT: usize = 100;
 /// The most key terms the service takes.
 pub const SCRIBE_KEYTERMS_MAX: usize = 1_000;
 
+/// The sound formats batch speech to text takes, from its documentation: any common audio file,
+/// Ogg and Opus listed (`docs/sankshep-providers.md`).
+pub const SCRIBE_ACCEPTS: [SoundFormat; 2] = [SoundFormat::Pcm16, SoundFormat::OggOpus];
+
 /// The longest model name or provider name.
 const NAME_CHARS_MAX: usize = 128;
 
@@ -48,6 +52,7 @@ pub struct ScribeSettings {
     pub(super) answer_bytes_max: u64,
     pub(super) sound_bytes_max: u64,
     pub(super) keyterms_max: usize,
+    pub(super) accepts: Vec<SoundFormat>,
 }
 
 impl ScribeSettings {
@@ -63,6 +68,7 @@ impl ScribeSettings {
             answer_bytes_max: ANSWER_BYTES_DEFAULT,
             sound_bytes_max: SOUND_BYTES_DEFAULT,
             keyterms_max: SCRIBE_KEYTERMS_DEFAULT,
+            accepts: SCRIBE_ACCEPTS.to_vec(),
         }
     }
 
@@ -164,6 +170,24 @@ impl ScribeSettings {
             keyterms_max: terms,
             ..self
         })
+    }
+
+    /// The same settings taking only these sound formats (PCM is always sent when a clip has
+    /// no accepted compressed sound).
+    #[must_use]
+    pub fn with_accepts(self, accepts: &[SoundFormat]) -> ScribeSettings {
+        ScribeSettings {
+            accepts: accepts.to_vec(),
+            ..self
+        }
+    }
+
+    /// The sound formats this endpoint takes, as its documentation says: PCM (sent as WAV) and
+    /// Opus in Ogg (`docs/sankshep-providers.md`). The Ogg file of a Sankshep part goes as it
+    /// is when its format is listed here; any other clip goes as WAV.
+    #[must_use]
+    pub fn accepts(&self) -> &[SoundFormat] {
+        &self.accepts
     }
 
     /// The whole address requests go to.

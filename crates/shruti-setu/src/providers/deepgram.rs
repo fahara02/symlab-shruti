@@ -13,10 +13,10 @@ mod wire;
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
+use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty};
 
 pub use settings::{
-    DEEPGRAM_ADDRESS, DEEPGRAM_ANSWER_BYTES_DEFAULT, DEEPGRAM_ANSWER_BYTES_MAX,
+    DEEPGRAM_ACCEPTS, DEEPGRAM_ADDRESS, DEEPGRAM_ANSWER_BYTES_DEFAULT, DEEPGRAM_ANSWER_BYTES_MAX,
     DEEPGRAM_CONNECT_DEFAULT_MS, DEEPGRAM_CONNECT_MAX_MS, DEEPGRAM_KEYTERM_CHARS_MAX,
     DEEPGRAM_KEYTERMS_MAX, DEEPGRAM_MODEL, DEEPGRAM_NAME, DeepgramSettings,
 };
@@ -67,12 +67,19 @@ impl DeepgramProvider {
         if !is_language(request.language) {
             return Err(HearFailure::Refused);
         }
-        let wav = wav(request.sound, request.sample_rate).ok_or(HearFailure::Refused)?;
+        let wav_bytes;
+        let body = if let Some(ogg) = request.compressed_in(&self.settings.accepts) {
+            // A Sankshep part's Ogg file, as the client's packets made it.
+            (ogg, "audio/ogg")
+        } else {
+            wav_bytes = wav(request.sound, request.sample_rate).ok_or(HearFailure::Refused)?;
+            (wav_bytes.as_slice(), "audio/wav")
+        };
         let left = deadline
             .checked_duration_since(Instant::now())
             .filter(|left| !left.is_zero())
             .ok_or(HearFailure::TimedOut)?;
-        let mut response = self.post(request, &wav, left)?;
+        let mut response = self.post(request, body, left)?;
         let status = response.status().as_u16();
         if !(200..=299).contains(&status) {
             return Err(failure_of_status(status));
@@ -86,12 +93,12 @@ impl DeepgramProvider {
         heard_of(&body)
     }
 
-    /// Sends the clip as `wav`, in the request's language with its key terms, with `left` to do
-    /// it in; Deepgram's response, unread.
+    /// Sends the clip's file (its bytes and MIME type), in the request's language with its key
+    /// terms, with `left` to do it in; Deepgram's response, unread.
     fn post(
         &self,
         request: &Request<'_>,
-        wav: &[u8],
+        (file, content_type): (&[u8], &str),
         left: Duration,
     ) -> Result<ureq::http::Response<ureq::Body>, HearFailure> {
         let count = self.settings.keyterms_sent();
@@ -120,9 +127,9 @@ impl DeepgramProvider {
                 "Authorization",
                 format!("Token {}", self.settings.key.reveal()),
             )
-            .header("Content-Type", "audio/wav")
+            .header("Content-Type", content_type)
             .header("Accept", "application/json")
-            .send(wav)
+            .send(file)
             .map_err(|error| failure_of_error(&error))
     }
 }
@@ -149,6 +156,10 @@ impl Provider for DeepgramProvider {
 
     fn keyterms_max(&self) -> usize {
         self.settings.keyterms_sent()
+    }
+
+    fn accepts(&self) -> &[SoundFormat] {
+        &self.settings.accepts
     }
 }
 

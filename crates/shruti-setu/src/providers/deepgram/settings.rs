@@ -4,7 +4,7 @@
 
 use std::net::IpAddr;
 
-use shruti_hear::{HttpSetupError, Secret};
+use shruti_hear::{HttpSetupError, Secret, SoundFormat};
 
 /// Deepgram's pre-recorded transcription address.
 pub const DEEPGRAM_ADDRESS: &str = "https://api.deepgram.com/v1/listen";
@@ -34,6 +34,10 @@ pub const DEEPGRAM_ANSWER_BYTES_DEFAULT: u64 = 1_048_576;
 /// The most bytes of an answer that can be set to be read: 64 MiB.
 pub const DEEPGRAM_ANSWER_BYTES_MAX: u64 = 67_108_864;
 
+/// The sound formats pre-recorded transcription takes, from its documentation: WAV and Ogg
+/// with Opus among them (`docs/sankshep-providers.md`).
+pub const DEEPGRAM_ACCEPTS: [SoundFormat; 2] = [SoundFormat::Pcm16, SoundFormat::OggOpus];
+
 /// The longest address.
 const ADDRESS_CHARS_MAX: usize = 2_048;
 
@@ -55,6 +59,7 @@ pub struct DeepgramSettings {
     pub(super) answer_bytes_max: u64,
     pub(super) keyterms_max: usize,
     pub(super) smart_format: bool,
+    pub(super) accepts: Vec<SoundFormat>,
 }
 
 impl DeepgramSettings {
@@ -71,6 +76,7 @@ impl DeepgramSettings {
             answer_bytes_max: DEEPGRAM_ANSWER_BYTES_DEFAULT,
             keyterms_max: DEEPGRAM_KEYTERMS_MAX,
             smart_format: true,
+            accepts: DEEPGRAM_ACCEPTS.to_vec(),
         }
     }
 
@@ -152,6 +158,22 @@ impl DeepgramSettings {
     pub fn with_keyterms_max(mut self, count: usize) -> DeepgramSettings {
         self.keyterms_max = count.min(DEEPGRAM_KEYTERMS_MAX);
         self
+    }
+
+    /// The same settings taking only these sound formats (PCM is always sent when a clip has
+    /// no accepted compressed sound).
+    #[must_use]
+    pub fn with_accepts(mut self, accepts: &[SoundFormat]) -> DeepgramSettings {
+        self.accepts = accepts.to_vec();
+        self
+    }
+
+    /// The sound formats this endpoint takes, as its documentation says: PCM (sent as WAV) and
+    /// Opus in Ogg (`docs/sankshep-providers.md`). The Ogg file of a Sankshep part goes as it
+    /// is when its format is listed here; any other clip goes as WAV.
+    #[must_use]
+    pub fn accepts(&self) -> &[SoundFormat] {
+        &self.accepts
     }
 
     /// The same settings with smart formatting (punctuation, numbers, dates) on or off.

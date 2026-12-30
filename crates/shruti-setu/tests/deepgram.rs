@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use shruti_core::{DurationMs, Permille, SampleRate, WordTime};
 use shruti_hear::contract::DEADLINE_SLACK_MS;
-use shruti_hear::{HearFailure, HttpSetupError, Recognise, Request, Secret};
+use shruti_hear::{
+    Compressed, HearFailure, HttpSetupError, Recognise, Request, Secret, SoundFormat,
+};
 use shruti_setu::Provider;
 use shruti_setu::providers::{DeepgramProvider, DeepgramSettings};
 
@@ -192,6 +194,29 @@ fn the_first_alternative_becomes_text_confidence_and_word_times() {
         .unwrap();
     assert_eq!(timed.heard.text.as_str(), "");
     assert_eq!(timed.heard.confidence, None);
+}
+
+// covers: REQ-SANKSHEP-008
+#[test]
+fn a_sankshep_part_goes_to_deepgram_as_its_ogg_file_only_where_accepted() {
+    let ogg = b"OggS-file".to_vec();
+    let compressed = request("en", &[], 5_000).with_compressed(Compressed::ogg_opus(&ogg));
+    let server = Server::start(|_| reply(200, ANSWER));
+    let mut provider = provider(&server);
+    assert_eq!(
+        provider.accepts(),
+        &[SoundFormat::Pcm16, SoundFormat::OggOpus]
+    );
+    provider.hear_keyed(&compressed, 1).unwrap();
+    let seen = &server.seen()[0];
+    assert_eq!(seen.header("content-type"), Some("audio/ogg"));
+    assert_eq!(seen.body, ogg);
+    let server = Server::start(|_| reply(200, ANSWER));
+    let pcm_only = settings(&server.address).with_accepts(&[SoundFormat::Pcm16]);
+    DeepgramProvider::new(pcm_only)
+        .hear_keyed(&compressed, 1)
+        .unwrap();
+    assert_eq!(server.seen()[0].header("content-type"), Some("audio/wav"));
 }
 
 // covers: REQ-SETU-021

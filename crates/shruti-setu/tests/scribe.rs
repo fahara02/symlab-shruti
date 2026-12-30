@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use shruti_core::{DurationMs, SampleRate, WordTime};
 use shruti_hear::contract::{ContractInput, DEADLINE_SLACK_MS, check};
-use shruti_hear::{HearFailure, Recognise, Request, Secret, SystemClock};
+use shruti_hear::{Compressed, HearFailure, Recognise, Request, Secret, SoundFormat, SystemClock};
 use shruti_setu::Provider;
 use shruti_setu::providers::{ScribeProvider, ScribeSettings};
 
@@ -197,6 +197,35 @@ fn the_form_forces_the_language_cuts_the_key_terms_and_carries_the_key() {
     }
     let body = String::from_utf8_lossy(&seen.body);
     assert!(body.contains("name=\"file\"; filename=\"clip.wav\"\r\nContent-Type: audio/wav"));
+}
+
+// covers: REQ-SANKSHEP-008
+#[test]
+fn a_sankshep_part_goes_as_its_ogg_file_only_where_ogg_opus_is_accepted() {
+    let ogg = b"OggS-not-really".to_vec();
+    let sound = vec![300_i16; 16_000];
+    let request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(5_000))
+        .with_compressed(Compressed::ogg_opus(&ogg));
+    let (server, mut provider) = answering(200, TIMED);
+    assert_eq!(
+        provider.accepts(),
+        &[SoundFormat::Pcm16, SoundFormat::OggOpus]
+    );
+    provider.hear_keyed(&request, 7).unwrap();
+    let body = String::from_utf8_lossy(&server.seen()[0].body).into_owned();
+    assert!(
+        body.contains("filename=\"clip.ogg\"\r\nContent-Type: audio/ogg\r\n\r\nOggS-not-really")
+    );
+    let server = Server::start(200, TIMED, Duration::ZERO);
+    let settings = ScribeSettings::new(Secret::new(KEY.to_owned()).unwrap())
+        .with_address(&server.address)
+        .unwrap()
+        .with_accepts(&[SoundFormat::Pcm16]);
+    ScribeProvider::new(settings)
+        .hear_keyed(&request, 7)
+        .unwrap();
+    let body = String::from_utf8_lossy(&server.seen()[0].body).into_owned();
+    assert!(body.contains("filename=\"clip.wav\"\r\nContent-Type: audio/wav"));
 }
 
 // covers: REQ-SETU-012

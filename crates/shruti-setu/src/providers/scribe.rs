@@ -15,15 +15,16 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
+use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty};
 
 use crate::provider::Provider;
 pub use settings::{
-    SCRIBE_ADDRESS, SCRIBE_KEYTERMS_DEFAULT, SCRIBE_KEYTERMS_MAX, SCRIBE_MODEL_DEFAULT,
-    SCRIBE_NAME_DEFAULT, SCRIBE_PATH, ScribeSettings,
+    SCRIBE_ACCEPTS, SCRIBE_ADDRESS, SCRIBE_KEYTERMS_DEFAULT, SCRIBE_KEYTERMS_MAX,
+    SCRIBE_MODEL_DEFAULT, SCRIBE_NAME_DEFAULT, SCRIBE_PATH, ScribeSettings,
 };
 use wire::{
-    failure_of_error, failure_of_status, heard_of, keyterms, language_code, multipart, wav,
+    SoundFile, failure_of_error, failure_of_status, heard_of, keyterms, language_code, multipart,
+    wav,
 };
 
 /// Bytes of one sample in the WAV file sent.
@@ -79,7 +80,22 @@ impl ScribeProvider {
         if sound_bytes > self.settings.sound_bytes_max {
             return Err(HearFailure::Refused);
         }
-        let wav = wav(request.sound, request.sample_rate).ok_or(HearFailure::Refused)?;
+        let wav_bytes;
+        let file = if let Some(ogg) = request.compressed_in(&self.settings.accepts) {
+            // A Sankshep part's Ogg file, as the client's packets made it.
+            SoundFile {
+                name: "clip.ogg",
+                content_type: "audio/ogg",
+                bytes: ogg,
+            }
+        } else {
+            wav_bytes = wav(request.sound, request.sample_rate).ok_or(HearFailure::Refused)?;
+            SoundFile {
+                name: "clip.wav",
+                content_type: "audio/wav",
+                bytes: &wav_bytes,
+            }
+        };
         let mut texts = vec![
             ("model_id", self.settings.model.as_str()),
             ("language_code", language.as_str()),
@@ -89,7 +105,7 @@ impl ScribeProvider {
         for term in keyterms(request.words, self.settings.keyterms_max) {
             texts.push(("keyterms", term));
         }
-        let form = multipart(&texts, &wav).ok_or(HearFailure::Error)?;
+        let form = multipart(&texts, &file).ok_or(HearFailure::Error)?;
         self.send(&form, deadline)
     }
 
@@ -148,6 +164,10 @@ impl Provider for ScribeProvider {
 
     fn keyterms_max(&self) -> usize {
         self.settings.keyterms_max
+    }
+
+    fn accepts(&self) -> &[SoundFormat] {
+        &self.settings.accepts
     }
 }
 

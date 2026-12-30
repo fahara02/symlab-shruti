@@ -29,6 +29,68 @@ pub struct Request<'a> {
     /// `voiced: false`). An unvoiced request comes with no word list, and a wrapper must not add
     /// one (a list on silence is how a recogniser comes to "hear" its terms there).
     pub voiced: bool,
+    /// The same sound as the client compressed it (a Sankshep part, its Ogg file), when the
+    /// hub has it: a recogniser that accepts the format may send it instead of `sound`, which
+    /// always holds the decoded samples. `None` for every other clip.
+    pub compressed: Option<Compressed<'a>>,
+}
+
+/// A sound format a recogniser may accept: the ids of a recogniser's `accepts` list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum SoundFormat {
+    /// 16-bit little-endian PCM (`"pcm16"`), what every recogniser takes.
+    Pcm16,
+    /// Opus packets in an Ogg file (`"ogg-opus"`, `audio/ogg; codecs=opus`).
+    OggOpus,
+}
+
+impl SoundFormat {
+    /// The format's id in a config's `accepts` list.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            SoundFormat::Pcm16 => "pcm16",
+            SoundFormat::OggOpus => "ogg-opus",
+        }
+    }
+
+    /// The format of an id, if it is one.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<SoundFormat> {
+        match id {
+            "pcm16" => Some(SoundFormat::Pcm16),
+            "ogg-opus" => Some(SoundFormat::OggOpus),
+            _ => None,
+        }
+    }
+}
+
+/// Sound as the client compressed it, in a container a recogniser may take as it is.
+#[derive(Clone, Copy)]
+#[non_exhaustive]
+pub struct Compressed<'a> {
+    /// The container and codec.
+    pub format: SoundFormat,
+    /// The file's bytes.
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Compressed<'a> {
+    /// Opus packets in an Ogg file.
+    #[must_use]
+    pub const fn ogg_opus(bytes: &'a [u8]) -> Compressed<'a> {
+        Compressed {
+            format: SoundFormat::OggOpus,
+            bytes,
+        }
+    }
+
+    /// The bytes when the format is one of `accepts`.
+    #[must_use]
+    pub fn accepted(&self, accepts: &[SoundFormat]) -> Option<&'a [u8]> {
+        accepts.contains(&self.format).then_some(self.bytes)
+    }
 }
 
 /// Whether a part the client heard no voice in is sent to a recogniser (a profile's
@@ -63,7 +125,22 @@ impl<'a> Request<'a> {
             budget,
             part: None,
             voiced: true,
+            compressed: None,
         }
+    }
+
+    /// The same request with the client's compressed sound beside its samples.
+    #[must_use]
+    pub const fn with_compressed(mut self, compressed: Compressed<'a>) -> Request<'a> {
+        self.compressed = Some(compressed);
+        self
+    }
+
+    /// The compressed sound, when there is some in a format of `accepts`.
+    #[must_use]
+    pub fn compressed_in(&self, accepts: &[SoundFormat]) -> Option<&'a [u8]> {
+        self.compressed
+            .and_then(|compressed| compressed.accepted(accepts))
     }
 }
 
@@ -76,6 +153,10 @@ impl fmt::Debug for Request<'_> {
             .field("language", &self.language)
             .field("words", &self.words.len())
             .field("budget", &self.budget)
+            .field(
+                "compressed",
+                &self.compressed.map(|compressed| compressed.bytes.len()),
+            )
             .finish()
     }
 }
@@ -239,10 +320,29 @@ mod tests {
             budget: DurationMs(10),
             part: None,
             voiced: true,
+            compressed: None,
         };
         let shown = format!("{request:?}");
         assert!(!shown.contains("engine"));
         assert!(shown.contains("samples: 3"));
+    }
+
+    // covers: REQ-SANKSHEP-007
+    #[test]
+    fn compressed_sound_is_offered_only_in_an_accepted_format() {
+        let ogg = *b"OggS";
+        let request = Request::new(&[1, 2], SampleRate(16_000), "en", DurationMs(10))
+            .with_compressed(Compressed::ogg_opus(&ogg));
+        assert_eq!(request.compressed_in(&[SoundFormat::Pcm16]), None);
+        let both = [SoundFormat::Pcm16, SoundFormat::OggOpus];
+        assert_eq!(request.compressed_in(&both), Some(&ogg[..]));
+        assert!(format!("{request:?}").contains("compressed: Some(4)"));
+        assert_eq!(SoundFormat::from_id("ogg-opus"), Some(SoundFormat::OggOpus));
+        assert_eq!(
+            SoundFormat::from_id(SoundFormat::Pcm16.id()),
+            Some(SoundFormat::Pcm16)
+        );
+        assert_eq!(SoundFormat::from_id("opus"), None);
     }
 
     #[test]
