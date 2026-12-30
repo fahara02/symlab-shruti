@@ -518,3 +518,15 @@ test("a refused speak still answers its capture port's end at once: the page's s
   }
   speaking.port1.close();
 });
+
+// covers: REQ-SANCHAY-011
+test("with no size or age limit given, no unconfirmed row is ever dropped for room or age", async () => {
+  let now = 1_000;
+  const dropped = [];
+  const j = new Journal(new MemoryStore(), { owner: "ann" }, { now: () => now, onDropped: (d) => dropped.push(d), chunkSamples: 1_600 });
+  await j.sound("d1", 0, 0, 0, new Int16Array(16_000));
+  now += 400 * 86_400_000; // 400 days later
+  await j.expire();
+  assert.equal(dropped.length, 0);
+  assert.ok((await j.kept()).length > 0, "the rows are still there");
+});

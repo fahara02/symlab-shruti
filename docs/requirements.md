@@ -410,6 +410,7 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-SANCHAY-008 | Sanchay keeps a marker apart from its rows (a database of its own) naming the dictations with rows on the device, named only after their first row is kept and let go before their last row goes; at the next start a dictation the marker names with no row left (or a database that is new while the marker names some) is told once as `evicted { whole, dictations }`. Rows sent and deleted never look evicted. |
 | REQ-SANCHAY-009 | Storage that will not outlive the session (persistence refused and a quota under 300 MB) is told once as `ephemeralStorage`; recording still works. |
 | REQ-SANCHAY-010 | Sanchay is importable on its own as the package's `/sanchay` subpath, with its types. |
+| REQ-SANCHAY-011 | The journal's size and age limits (`bytesMax`, `ageMaxMs`) are none unless the host gives them: then no unconfirmed row is ever dropped for room or age, and the quota governs (a full journal pauses speech, never drops). Given, they drop the oldest with a report, as before. | `with no size or age limit given, no unconfirmed row is ever dropped for room or age` |
 
 # Requirements of shruti-native
 

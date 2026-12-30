@@ -121,7 +121,7 @@ export class JournalError extends Error {
 
 /**
  * The journal of one signed-in owner. `limits`: { owner, key?: () => Promise<CryptoKey>,
- * bytesMax, ageMaxMs }; `key` is the host's key of the first row format, only to read rows an
+ * bytesMax?, ageMaxMs? } (each none when left out: nothing unconfirmed is ever dropped); `key` is the host's key of the first row format, only to read rows an
  * older version wrote. `onDropped(dropped)` hears of every row dropped; `onKeyLost(report)` of
  * every recording whose rows can no longer be opened, once; `onEvicted(report)` of rows the
  * browser removed, once (needs `marker`, a store apart from the journal's own).
@@ -144,14 +144,16 @@ export class Journal {
   ) {
     if (typeof limits?.owner !== "string" || limits.owner === "") throw new JournalError("INVALID_OPTIONS", "journal.owner must be a non-empty string");
     if (limits.key !== undefined && limits.key !== null && typeof limits.key !== "function") throw new JournalError("INVALID_OPTIONS", "journal.key must be a function returning a CryptoKey");
-    if (!(Number.isSafeInteger(limits.bytesMax) && limits.bytesMax >= 1_000_000)) throw new JournalError("INVALID_OPTIONS", "journal.bytesMax must be at least 1000000");
-    if (!(Number.isSafeInteger(limits.ageMaxMs) && limits.ageMaxMs >= 60_000)) throw new JournalError("INVALID_OPTIONS", "journal.ageMaxMs must be at least 60000");
+    // Left out (or null), a limit is none: the quota governs, and no unconfirmed row is ever
+    // dropped for room or age. Given, it drops the oldest with a report, as before.
+    if (limits.bytesMax != null && !(Number.isSafeInteger(limits.bytesMax) && limits.bytesMax >= 1_000_000)) throw new JournalError("INVALID_OPTIONS", "journal.bytesMax must be at least 1000000");
+    if (limits.ageMaxMs != null && !(Number.isSafeInteger(limits.ageMaxMs) && limits.ageMaxMs >= 60_000)) throw new JournalError("INVALID_OPTIONS", "journal.ageMaxMs must be at least 60000");
     this.store = store;
     this.owner = limits.owner;
     this.legacyKeyOf = limits.key ?? null;
     this.legacyKey = undefined;
-    this.bytesMax = limits.bytesMax;
-    this.ageMaxMs = limits.ageMaxMs;
+    this.bytesMax = limits.bytesMax ?? Infinity;
+    this.ageMaxMs = limits.ageMaxMs ?? Infinity;
     this.onDropped = onDropped;
     this.onWriteFailed = onWriteFailed;
     this.onKeyLost = onKeyLost;

@@ -73,8 +73,10 @@ export interface SanchayLimits {
   owner: string;
   /** The host key of the first row format: only to read rows an older version sealed. */
   key?: () => Promise<CryptoKey>;
-  bytesMax: number;
-  ageMaxMs: number;
+  /** Default none (see the journal options). */
+  bytesMax?: number | null;
+  /** Default none (see the journal options). */
+  ageMaxMs?: number | null;
 }
 
 export interface SanchayOptions {

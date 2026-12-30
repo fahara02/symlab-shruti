@@ -43,7 +43,7 @@ export async function openShrutiBrowser(options) {
   // Persistence is asked here, at first use: the worker cannot ask it.
   const persisted = options.journal ? await reportStorage(options.onStorage) : null;
   const journal = options.journal
-    ? { owner: options.journal.owner, bytesMax: options.journal.bytesMax ?? 200_000_000, ageMaxMs: options.journal.ageMaxMs ?? 7 * 86_400_000, name: options.journal.name, reportLost: options.journal.reportLost !== false }
+    ? { owner: options.journal.owner, bytesMax: options.journal.bytesMax ?? null, ageMaxMs: options.journal.ageMaxMs ?? null, name: options.journal.name, reportLost: options.journal.reportLost !== false }
     : false;
   const key = options.journal?.key ? await options.journal.key() : null;
   // One shared worker per profile; where there is none (Chrome on Android), a dedicated worker per

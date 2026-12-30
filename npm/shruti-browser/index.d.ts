@@ -87,10 +87,13 @@ export interface JournalLimits {
   key?: () => Promise<CryptoKey>;
   /** Tell the hub of parts lost on the device (`lostOnDevice`); default true. Needs a hub that knows it. */
   reportLost?: boolean;
-  /** Bytes of kept sound over all dictations; past it, the oldest dictation's rows go first. */
-  bytesMax: number;
-  /** Rows older than this are dropped, with a report. */
-  ageMaxMs: number;
+  /**
+   * Bytes of kept sound over all dictations; past it, the oldest dictation's rows go first, with
+   * a report. Default none: the quota governs and no unconfirmed row is dropped.
+   */
+  bytesMax?: number | null;
+  /** Rows older than this are dropped, with a report. Default none: nothing unconfirmed ages out. */
+  ageMaxMs?: number | null;
   /** The IndexedDB database name; one per app. */
   name?: string;
 }
