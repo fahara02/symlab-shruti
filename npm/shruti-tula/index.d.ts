@@ -10,6 +10,12 @@ export interface Settings {
   foldWhitespace?: boolean;
   /** Bengali digits to ASCII ("ascii"), ASCII to Bengali ("bengali"), or as written ("keep"). */
   digits?: "keep" | "ascii" | "bengali";
+  /**
+   * Numbers in digits or in English or Bengali words rewritten as canonical ASCII digits on
+   * both sides ("digits": "twenty-five", "২৫" and "পঁচিশ" are all "25"; implies Bengali digits
+   * as ASCII), or left as written ("keep", the default). See the crate's Numbers docs.
+   */
+  numbers?: "keep" | "digits";
 }
 
 /** A rate as whole numbers: part errors over whole reference units. */
@@ -64,6 +70,8 @@ export interface KeytermScore {
 export const MAX_WORDS: number;
 export const MAX_CHARS: number;
 export const MAX_ALIGN_CELLS: number;
+/** The most words one number expression may take with numbers: "digits". */
+export const MAX_NUMBER_WORDS: number;
 export const DEFAULT_SETTINGS: Readonly<Required<Settings>>;
 export const EXACT_SETTINGS: Readonly<Required<Settings>>;
 

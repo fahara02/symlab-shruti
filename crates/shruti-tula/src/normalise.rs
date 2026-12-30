@@ -1,5 +1,7 @@
 //! One form for the reference and the hypothesis before they are compared.
 
+use crate::numbers::{canonical_literal, rewrite};
+
 /// What becomes of digits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Digits {
@@ -10,6 +12,17 @@ pub enum Digits {
     Ascii,
     /// ASCII digits `0`–`9` become Bengali `০`–`৯`.
     Bengali,
+}
+
+/// What becomes of numbers (see [`Normalisation`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Numbers {
+    /// Left as written.
+    #[default]
+    Keep,
+    /// Every number, in digits or in English or Bengali words, becomes its canonical ASCII
+    /// digits: "twenty-five", "25", "২৫" and "পঁচিশ" are all `25`.
+    Digits,
 }
 
 /// How texts are normalised before scoring.
@@ -70,25 +83,57 @@ impl Normaliser {
     pub fn normalise(&self, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         for character in text.chars() {
-            if is_zero_width(character) {
-                continue;
-            }
-            if self.strip_punctuation && is_apostrophe(character) {
-                continue;
-            }
-            let character = if self.strip_punctuation && is_mark(character) {
-                ' '
-            } else {
-                self.digit(character)
-            };
-            if self.lowercase {
-                character
-                    .to_lowercase()
-                    .for_each(|lower| push_canonical(&mut out, lower));
-            } else {
-                push_canonical(&mut out, character);
-            }
+            self.push(&mut out, character, self.digits);
         }
+        self.folded(out)
+    }
+
+    /// The text as it is scored, with every digit literal made canonical: Bengali digits as
+    /// ASCII, group commas dropped, no leading zeros, no trailing zeros after the point.
+    fn normalise_literals(&self, text: &str) -> String {
+        let characters: Vec<char> = text.chars().map(ascii_digit).collect();
+        let mut out = String::with_capacity(text.len());
+        let mut at = 0;
+        while let Some(&character) = characters.get(at) {
+            let run = literal_run(&characters, at);
+            if run == at {
+                self.push(&mut out, character, Digits::Keep);
+                at = at.saturating_add(1);
+                continue;
+            }
+            let digits = characters.get(at..run).unwrap_or(&[]);
+            match canonical_literal(&digits.iter().collect::<String>()) {
+                Some(canonical) => out.push_str(&canonical),
+                None => digits
+                    .iter()
+                    .for_each(|&each| self.push(&mut out, each, Digits::Keep)),
+            }
+            at = run;
+        }
+        self.folded(out)
+    }
+
+    /// Pushes one character as the settings say, with `digits` for the digits.
+    fn push(&self, out: &mut String, character: char, digits: Digits) {
+        if is_zero_width(character) || (self.strip_punctuation && is_apostrophe(character)) {
+            return;
+        }
+        let character = if self.strip_punctuation && is_mark(character) {
+            ' '
+        } else {
+            digit(character, digits)
+        };
+        if self.lowercase {
+            character
+                .to_lowercase()
+                .for_each(|lower| push_canonical(out, lower));
+        } else {
+            push_canonical(out, character);
+        }
+    }
+
+    /// The whitespace folded, when the settings say so.
+    fn folded(&self, out: String) -> String {
         if self.fold_whitespace {
             return out.split_whitespace().collect::<Vec<&str>>().join(" ");
         }
@@ -104,17 +149,119 @@ impl Normaliser {
             .collect()
     }
 
-    /// A digit mapped as the settings say.
-    fn digit(&self, character: char) -> char {
-        let code = u32::from(character);
-        let mapped = match self.digits {
-            Digits::Keep => None,
-            Digits::Ascii if (0x09E6..=0x09EF).contains(&code) => code.checked_sub(0x09B6),
-            Digits::Bengali if character.is_ascii_digit() => code.checked_add(0x09B6),
-            Digits::Ascii | Digits::Bengali => None,
-        };
-        mapped.and_then(char::from_u32).unwrap_or(character)
+    /// The settings with the number option.
+    #[must_use]
+    pub const fn numbers(self, numbers: Numbers) -> Normalisation {
+        Normalisation {
+            normaliser: self,
+            numbers,
+        }
     }
+}
+
+/// Texts normalised by a [`Normaliser`], then with their numbers rewritten when asked:
+/// `Normaliser::new().numbers(Numbers::Digits)`.
+///
+/// With [`Numbers::Keep`] it is the [`Normaliser`] alone. With [`Numbers::Digits`], before
+/// anything else every Bengali digit becomes ASCII (whatever [`Normaliser::digits`] says) and
+/// every digit literal is made canonical (group commas dropped, `1,500` and `15,00,000` alike;
+/// no leading zeros but `0.5`; no trailing zeros after the point; a run that is not one number,
+/// such as `1.2.3` or `1,2`, is left to the other steps); then the normaliser's steps; then
+/// every number expression of the words, English or Bengali, becomes its canonical digits,
+/// and the text between expressions is kept as it was. Words are matched whole (English ones
+/// in any case), so a unit stays: `500km` stays, `পাঁচশ কিলোমিটার` is `500 কিলোমিটার`.
+///
+/// The rules, the words and the ambiguities are in the crate docs (Numbers).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Normalisation {
+    /// The normaliser's steps.
+    pub normaliser: Normaliser,
+    /// What becomes of numbers.
+    pub numbers: Numbers,
+}
+
+impl Normalisation {
+    /// The text as it is scored.
+    #[must_use]
+    pub fn normalise(&self, text: &str) -> String {
+        match self.numbers {
+            Numbers::Keep => self.normaliser.normalise(text),
+            Numbers::Digits => rewrite(&self.normaliser.normalise_literals(text)),
+        }
+    }
+
+    /// The words of the text as it is scored.
+    #[must_use]
+    pub fn words(&self, text: &str) -> Vec<String> {
+        self.normalise(text)
+            .split_whitespace()
+            .map(String::from)
+            .collect()
+    }
+}
+
+impl From<Normaliser> for Normalisation {
+    fn from(normaliser: Normaliser) -> Normalisation {
+        normaliser.numbers(Numbers::Keep)
+    }
+}
+
+/// What the scorers normalise texts with: a [`Normaliser`] or a [`Normalisation`].
+pub trait Normalise {
+    /// The text as it is scored.
+    fn normalise(&self, text: &str) -> String;
+
+    /// The words of the text as it is scored.
+    fn words(&self, text: &str) -> Vec<String> {
+        self.normalise(text)
+            .split_whitespace()
+            .map(String::from)
+            .collect()
+    }
+}
+
+impl Normalise for Normaliser {
+    fn normalise(&self, text: &str) -> String {
+        Normaliser::normalise(self, text)
+    }
+}
+
+impl Normalise for Normalisation {
+    fn normalise(&self, text: &str) -> String {
+        Normalisation::normalise(self, text)
+    }
+}
+
+/// A digit mapped as `digits` says.
+fn digit(character: char, digits: Digits) -> char {
+    let code = u32::from(character);
+    let mapped = match digits {
+        Digits::Keep => None,
+        Digits::Ascii if (0x09E6..=0x09EF).contains(&code) => code.checked_sub(0x09B6),
+        Digits::Bengali if character.is_ascii_digit() => code.checked_add(0x09B6),
+        Digits::Ascii | Digits::Bengali => None,
+    };
+    mapped.and_then(char::from_u32).unwrap_or(character)
+}
+
+/// A Bengali digit as ASCII; any other character as it is.
+fn ascii_digit(character: char) -> char {
+    digit(character, Digits::Ascii)
+}
+
+/// The end of the digit literal starting at `at`: ASCII digits, with `,` or `.` between two
+/// of them. `at` itself when no digit starts there.
+fn literal_run(characters: &[char], at: usize) -> usize {
+    let is_digit = |index: usize| characters.get(index).is_some_and(char::is_ascii_digit);
+    let mut end = at;
+    while is_digit(end)
+        || (end > at
+            && matches!(characters.get(end), Some(',' | '.'))
+            && is_digit(end.saturating_add(1)))
+    {
+        end = end.saturating_add(1);
+    }
+    end
 }
 
 /// Pushes a character, folding the Bengali letters with two canonical spellings to NFC's.
