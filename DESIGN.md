@@ -146,5 +146,5 @@ number of its own. That second number decides which recogniser comes first in a 
 
 ## Done means
 Each guarantee has its attack file; the simulation passes a million seeded dictations; sound from Ison in a real browser reaches the
-right fields for three layouts (report, prescription, note) on a page that holds nothing but the engine; the numbers above are measured
+right fields for three layouts (report, form, note) on a page that holds nothing but the engine; the numbers above are measured
 and written in the README.
