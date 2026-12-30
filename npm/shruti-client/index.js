@@ -8,13 +8,23 @@
 // The client keeps the number of the last event it has. When the connection drops it connects
 // again with a growing pause and attaches after that event, so you get every event once, in
 // order, without doing anything. A connection counts as up only once the server has answered
-// (the stream's first response, or a welcome); the pause grows until a welcome arrives. When the
+// (the stream's first response, or a welcome); the pause grows until a welcome or an answer
+// arrives, and is capped (`reconnectPauseMs`). When the
 // server no longer knows an HTTP session (404), the client opens a fresh one that attaches after
 // the last event it has. Not certified, not a medical device.
 
 const HEADER_BYTES = 28;
-const BACKOFF_FIRST_MS = 250;
-const BACKOFF_MAX_MS = 10_000;
+/** The first pause before connecting again; it doubles with each failed attempt, up to a cap. */
+const BACKOFF_FIRST_MS = 100;
+/** The cap while the application has something waiting to go (`urgent()`, a capture speaking). */
+const BACKOFF_URGENT_MAX_MS = 1_000;
+/** The cap otherwise. */
+const BACKOFF_MAX_MS = 5_000;
+/**
+ * How long a WebSocket that fired `error` may take to fire `close` before it counts as closed
+ * (Node.js 22's fires only `error` when a connection drops during the handshake).
+ */
+const ERROR_CLOSE_WAIT_MS = 250;
 const POLL_WAIT_S = 25;
 /** Refusals worth trying again after a pause: the hub may say yes a moment later. */
 const PASSING_REFUSALS = new Set(["speakerPresent", "overLimit", "noId", "journalFailed"]);
@@ -24,6 +34,19 @@ export async function connect(options) {
   const session = new Session(options);
   await session.start();
   return session;
+}
+
+/**
+ * The pause before reconnect attempt `attempt` (0 for the first after a drop), in ms:
+ * 100 · 2^attempt, capped at 1 s when `urgent` (sound is waiting) and at 5 s otherwise, then
+ * jittered down to between half and all of it, so many clients that lost one hub do not come
+ * back in step. Urgent: 50–100, 100–200, 200–400, 400–800, then 500–1000 ms per attempt; else
+ * the same up to 400–800, then 800–1600, 1600–3200, then 2500–5000 ms.
+ */
+export function reconnectPauseMs(attempt, urgent = false, random = Math.random) {
+  const cap = urgent ? BACKOFF_URGENT_MAX_MS : BACKOFF_MAX_MS;
+  const pause = Math.min(cap, BACKOFF_FIRST_MS * 2 ** Math.min(attempt, 30));
+  return Math.round(pause * (0.5 + random() / 2));
 }
 
 /** Sound samples as `pcm16le` base64, the form JSON carries. */
@@ -59,6 +82,7 @@ class Session {
     this.onMessage = options.onMessage ?? (() => {});
     this.onState = options.onState ?? (() => {});
     this.reconnect = options.reconnect ?? true;
+    this.urgent = typeof options.urgent === "function" ? options.urgent : () => false;
     this.dictationId = null;
     this.role = this.hello.role;
     this.latestSeq = 0;
@@ -137,7 +161,12 @@ class Session {
     return hello;
   }
 
-  /** The connection dropped: connect again after a pause that grows until a welcome arrives. */
+  /**
+   * The connection dropped: connect again. The one place a reconnect is planned: after
+   * `reconnectPauseMs(attempt, urgent())`, or at once when the browser says it is `online` again
+   * (the attempts then start again from the first). A refusal that may pass is tried again the
+   * same way; any other ends the session.
+   */
   dropped() {
     if (this.waiting) return;
     this.fail(new Error("disconnected; a resend is safe: it counts once"));
@@ -147,9 +176,19 @@ class Session {
     }
     this.waiting = true;
     this.onState("reconnecting");
-    const pause = Math.min(BACKOFF_MAX_MS, BACKOFF_FIRST_MS * 2 ** this.attempt);
+    const pause = reconnectPauseMs(this.attempt, Boolean(this.urgent()));
     this.attempt += 1;
-    setTimeout(() => {
+    const events = typeof globalThis.addEventListener === "function" ? globalThis : null;
+    let timer = null;
+    const again = () => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      events?.removeEventListener?.("online", online);
+      if (this.closing) {
+        this.waiting = false;
+        return;
+      }
       this.open(this.resumeHello()).then(() => { this.waiting = false; }, (problem) => {
         this.waiting = false;
         const refusal = problem && problem.refusal;
@@ -161,7 +200,13 @@ class Session {
         }
         this.dropped();
       });
-    }, pause * (0.5 + Math.random() / 2));
+    };
+    const online = () => {
+      this.attempt = 0;
+      again();
+    };
+    timer = setTimeout(again, pause);
+    events?.addEventListener("online", online);
   }
 
   /** The server no longer knows this HTTP session: drop it, and the next connection opens a fresh one. */
@@ -198,6 +243,8 @@ class Session {
         break;
       case "answer":
       case "notAllowed": {
+        // The server answers: the next drop starts again from the first, short pause.
+        this.attempt = 0;
         const waiting = this.pending.get(value.ask);
         if (waiting) { this.pending.delete(value.ask); waiting.resolve(answerOf(value)); }
         break;
@@ -230,9 +277,24 @@ class Session {
         if (!welcomed && value.kind === "welcome") { welcomed = true; resolve(); }
         this.deliver(value);
       };
-      socket.onclose = () => {
+      // Closed once, whichever comes: `close`, or an `error` with no `close` after it (Node.js 22
+      // fires only `error` when a connection drops during the handshake).
+      let closed = false;
+      const gone = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          if (socket.readyState < 2) socket.close();
+        } catch {
+          // a socket still connecting may refuse close(): it is let go either way
+        }
         if (!welcomed) reject(new Error("the connection closed before a welcome"));
-        else this.dropped();
+        else if (this.link?.socket === socket) this.dropped();
+      };
+      socket.onclose = gone;
+      socket.onerror = () => {
+        if (socket.readyState === 3) gone();
+        else setTimeout(gone, ERROR_CLOSE_WAIT_MS);
       };
       this.link = { socket };
     });
