@@ -1,0 +1,31 @@
+[package]
+name = "shruti-sankshep-sidecar"
+description = "Sankshep, Shruti's optional compressed sound path: the hub's supervised decoder sidecar (a separate process with a pinned libopus, so no C runs in the hub), the Ogg container it keeps parts in, and their digests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = false
+
+[features]
+default = []
+# The real decoder: libopus through the `opus` crate, built from the source vendored in
+# `opusic-sys` (libopus 1.6.1; CMake and a C compiler needed). Only the sidecar binary uses it:
+# the library the hub links never does. Without it the sidecar binary refuses to start.
+libopus = ["dep:opus", "dep:opusic-sys"]
+
+[dependencies]
+# SHA-256 of the packets (`compressedSha256`); already in the hub's build. Apache-2.0 AND ISC.
+ring = "=0.17.14"
+# Safe bindings to libopus. MIT OR Apache-2.0.
+opus = { version = "=0.4.0", optional = true }
+# Pins the libopus source the decoder is built from (1.6.1, bundled). BSD-3-Clause.
+opusic-sys = { version = "=0.7.3", optional = true }
+
+[lints]
+workspace = true

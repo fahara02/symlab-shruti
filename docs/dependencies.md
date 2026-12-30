@@ -21,6 +21,9 @@ is at the edges, and most of it only behind a cargo feature you turn on.
 | | `libloading =0.9.1` | ISC | Loading the LiteRT (TensorFlow Lite) library at run time. | `tflite` |
 | | `serde_json =1.0.157` | MIT OR Apache-2.0 | Reading a model's `tokenizer.json`. | `tflite` |
 | | `rustix =1.1.7` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Process groups and signals for the supervised worker, without `unsafe`. | Unix |
+| `shruti-sankshep-sidecar` | `ring =0.17.14` | Apache-2.0 AND ISC | SHA-256 of a Sankshep part's packets (`compressedSha256`); already in the hub's build. | |
+| | `opus =0.4.0` | MIT OR Apache-2.0 | Safe bindings to libopus, for the decoder sidecar binary only (a process apart from the hub). | `libopus` |
+| | `opusic-sys =0.7.3` | BSD-3-Clause | Pins the libopus source the sidecar is built from (1.6.1, vendored, built with CMake). | `libopus` |
 | `shruti-json` | `serde_json =1.0.157` | MIT OR Apache-2.0 | The JSON forms, written by hand per type. | |
 | `shruti-engine-json` | `serde_json =1.0.157` | MIT OR Apache-2.0 | JSON in and out: the engine both JavaScript packages wrap. | |
 | `shruti-wasm` | `wasm-bindgen =0.2.130` | MIT OR Apache-2.0 | The bridge to JavaScript. | |
