@@ -66,12 +66,12 @@ pub fn kantha(root: &Path) -> bool {
         "-p",
         "shruti-serve",
         "--features",
-        KANTHA_FEATURES,
+        "kantha",
         "--lib",
         "--test",
         "speakers",
     ];
-    let tula = ["test", "-p", "shruti-tula", "--features", KANTHA_FEATURES];
+    let tula = ["test", "-p", "shruti-tula", "--features", "kantha"];
     run(root, "kantha clippy", &clippy)
         && run(root, "kantha serve tests", &serve)
         && run(root, "kantha tula tests", &tula)
