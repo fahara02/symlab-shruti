@@ -13,6 +13,7 @@ import path from "node:path";
 import { LockManager } from "./locks.js";
 import { FakeIndexedDB } from "./fake-idb.js";
 import { FRAME, RATE } from "./sound.js";
+import { encodeFake } from "./sankshep-codec.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const npm = path.resolve(here, "../..");
@@ -328,6 +329,8 @@ export class Browser {
       speakerSilentMs: options.speakerSilentMs,
       journal: options.journal === false ? false : { owner: options.owner ?? "person-a" },
       quota: options.quota,
+      // Sankshep (the scenario's choice; off by default as in the package).
+      ...(options.sankshep ?? run.sankshep ? { sankshep: options.sankshep ?? run.sankshep } : {}),
       onJournal: (event) => tab.note({ kind: "journal", event }),
       getToken: async () => ({ token: run.hub.token }),
       onGone: async (dictationId) => {
@@ -450,7 +453,8 @@ export class Tab {
    * once the worker took the capture (or rejects with its refusal).
    */
   async speak(log, samples, { speed = 1, takeOver = false, from = 0, to = samples.length, endWhenDone = true, marks = null } = {}) {
-    const capture = new Capture(this, samples, { speed, from, to, endWhenDone, marks });
+    const sankshep = Boolean(this.browser.run.sankshep);
+    const capture = new Capture(this, samples, { speed, from, to, endWhenDone, marks, sankshep });
     const { port1, port2 } = new MessageChannel();
     capture.attach(port1);
     this.captures.push(capture);
@@ -514,7 +518,10 @@ export class Tab {
  * over, never sent (a gap); `pauseMs` of wall time pass with no frame (a microphone lost).
  */
 export class Capture {
-  constructor(tab, samples, { speed, from, to, endWhenDone, marks = null }) {
+  constructor(tab, samples, { speed, from, to, endWhenDone, marks = null, sankshep = false }) {
+    /** Ison 1.5 with `sankshep`: it says it can encode, and answers encode requests (fake codec). */
+    this.sankshep = sankshep;
+    this.encoded = 0;
     this.tab = tab;
     this.samples = samples;
     this.speed = speed;
@@ -542,12 +549,29 @@ export class Capture {
     this.port = port;
     port.onmessage = ({ data }) => {
       if (data?.type === "drained") this.drained = true;
+      else if (data?.type === "encode") this.encode(data);
     };
+  }
+
+  /** An encode request of the worker: the part's fake packets, as Ison's worker answers. */
+  encode(request) {
+    if (request.codec !== "opus" || !(request.pcm instanceof ArrayBuffer)) return;
+    const pcm = new Int16Array(request.pcm);
+    const event = this.sankshep
+      ? { type: "encoded", id: request.id, atSample: request.atSample, codec: "opus", samples: pcm.length, preSkip: 0, packets: encodeFake(pcm) }
+      : { type: "encoded", id: request.id, atSample: request.atSample, codec: "pcm", samples: pcm.length, preSkip: 0, packets: [], why: "off" };
+    if (this.sankshep) this.encoded += 1;
+    try {
+      this.port.postMessage(event, event.packets);
+    } catch {
+      // the worker closed the port
+    }
   }
 
   start() {
     this.live = true;
     this.startedAt = Date.now();
+    if (this.sankshep) this.port.postMessage({ type: "sankshep", atSample: 0, codec: "opus", why: "available" });
     this.tick();
   }
 

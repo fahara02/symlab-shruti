@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import net from "node:net";
 import http from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { connect } from "../../shruti-client/index.js";
 import { FaultProxy } from "./proxy.js";
 import { serveScript } from "./recogniser.js";
@@ -169,6 +170,17 @@ url = "${served.url}"
 allow_plain_http = true
 word_list = { sent = "query", name = "keyterms" }
 answer = { text = "text" }
+
+`;
+  }
+  if (o.sankshep) {
+    // Sankshep on, decoded by Maya's fake decoder (the fake codec) through the hub's sidecar.
+    const decoder = fileURLToPath(new URL("./sankshep-fake-decoder.js", import.meta.url));
+    config += `[sankshep]
+enabled = true
+decoder = ${toml(process.execPath)}
+arguments = [${toml(decoder)}]
+timeout_ms = 5000
 
 `;
   }

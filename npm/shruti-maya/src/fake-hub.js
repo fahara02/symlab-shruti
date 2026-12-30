@@ -19,6 +19,7 @@
 // same moment.
 
 import { createHash } from "node:crypto";
+import { decodeFake } from "./sankshep-codec.js";
 
 const HEADER_BYTES = 28;
 const MISSING_WAIT_MS = 400;
@@ -398,7 +399,8 @@ export class FakeHub {
     clearTimeout(r.expiry);
     r.expiry = null;
     if (s.role === "speaker" && !s.late) r.speaker = s;
-    socket.push({ kind: "welcome", dictationId: r.id, role: s.role, latestSeq: r.events.length, ...(s.role === "speaker" ? { lease, ...this.nextFree(r) } : {}) });
+    const flag = this.sankshep ? { sankshep: true } : {};
+    socket.push({ kind: "welcome", dictationId: r.id, role: s.role, latestSeq: r.events.length, ...flag, ...(s.role === "speaker" ? { lease, ...this.nextFree(r) } : {}) });
     this.deliver(s);
     if (r.rebuilt && s.role === "speaker") {
       let part = r.next;
@@ -502,6 +504,15 @@ export class FakeHub {
     const r = this.dictations.get(s.dictationId);
     const answer = (value) => socket.push({ kind: "answer", ask, answer: value });
     if (r.gone) return socket.end({ kind: "closed", reason: "expired" });
+    // Sankshep: a whole part as packets (the fake codec), taken only when the hub says it in its
+    // welcome; decoded, it goes on as the part's PCM, as the real hub's sidecar does.
+    if (command.kind === "sound" && command.codec !== undefined) {
+      if (!this.sankshep) return socket.end({ kind: "problem", path: "message.command.codec", problem: "Sankshep is not enabled on this hub" });
+      const pcm = decodeFake(command);
+      if (!pcm) return answer({ kind: "refused", why: { kind: "conflict", rule: "sankshep not decoded" } });
+      this.sankshepParts = (this.sankshepParts ?? 0) + 1;
+      command = { kind: "sound", part: command.part, partStart: command.partStart, offset: command.offset, pcm };
+    }
     // A replaced speaker back to send what is held for it sends only that.
     if (s.late && !this.heldTakes(r, command)) return socket.push({ kind: "notAllowed", ask });
     // Only the speaker's session may send sound and cut, discard or pause (as the hub's roles).

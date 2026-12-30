@@ -101,6 +101,8 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
   const runCtx = {
     observe: (event) => observed.push({ at: Date.now(), ...event }),
     cutting: ctx.cutting,
+    // Sankshep, when the scenario turns it on: the browser's option, and Ison says it can encode.
+    sankshep: scenario.sankshep?.(ctx) ?? null,
     profile: ctx.profileName,
     key: ctx.key,
   };
@@ -108,6 +110,7 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
     if (hubKind === "fake") {
       ctx.hub = new FakeHub(rand.fork("hub"), ctx.hearing, { expiryMs: (hubOptions.expirySeconds ?? 120) * 1000 });
       ctx.hub.wordList = hubOptions.words ?? [];
+      ctx.hub.sankshep = hubOptions.sankshep === true;
       // The fake hub hands its word list to the script like the real hub's http-json word_list.
       const make = ctx.hub.make.bind(ctx.hub);
       ctx.hub.make = (p) => Object.assign(make(p), { wordList: hubOptions.words ?? [], hearUnvoiced: hubOptions.hearUnvoiced ?? "ask" });
