@@ -251,8 +251,17 @@ What that means depends on what the host heard. Its speech detector says so in t
 
 | The cut said | Empty answer | Too short for every recogniser |
 |---|---|---|
-| no voice (`voiced: false`) | silence: a phrase with empty text that places nothing | silence: the part is discarded |
+| no voice (`voiced: false`) | silence: not heard, reason `Unvoiced` | silence: not heard, reason `Unvoiced` |
 | a voice (`voiced: true`) | not heard, reason `EmptyAnswer` | not heard, reason `TooShort` |
+
+Silence is no phrase. Its `NotHeard` event (reason `Unvoiced`) carries the part's first sample and length, so every
+sample of the dictation is still accounted for, but it is not in `readiness().not_heard` and keeps nothing from being
+ready: nothing was said there. A part without a voice is still sent to its recogniser (soft speech can fall under a
+speech detector's threshold), but always with no word list (`HearWish::words` is empty and `HearWish::voiced` is
+false): a word list on silence is how a recogniser comes to "hear" its terms there. A host may answer such a wish with
+empty text without asking anyone (shruti-hear's `World::hear_unvoiced`, the hub's `hearUnvoiced = "skip"`). When a
+recogniser does write words for a part without a voice, they are a phrase as any other, marked
+`Phrase::from_unvoiced` (`fromUnvoiced: true` in JSON), so a host can show them as doubtful.
 
 A spoken "no" lasts about a fifth of a second and can decide what a sentence means, so a part with a voice in it never
 vanishes unseen: a `NotHeard` event with its first sample and length says "something was said here that nobody

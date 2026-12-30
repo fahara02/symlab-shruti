@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use shruti_core::{FieldDraft, Settings, SettingsDraft};
+use shruti_hear::HearUnvoiced;
 use shruti_place::{Description, DescriptionDraft, FieldDescription};
 use shruti_server::Profile;
 
@@ -111,6 +112,10 @@ pub struct ProfilePlan {
     pub placer: Option<PlacerPlan>,
     /// Where its parts' sound goes, when the host asked for it.
     pub forward: Option<crate::forward::ForwardPlan>,
+    /// Whether a part the client heard no voice in is sent to a recogniser (with no word list)
+    /// or ends as silence unheard: its settings' `hearUnvoiced`, `"ask"` (the default) or
+    /// `"skip"`.
+    pub hear_unvoiced: HearUnvoiced,
 }
 
 /// Checks every profile; the hub's profiles and the plans of their placers.
@@ -143,7 +148,7 @@ fn profile(
     section: &ProfileSection,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Profile, ProfilePlan), Vec<String>> {
-    let draft = settings_draft(&section.settings)?;
+    let (draft, hear_unvoiced) = settings_draft(&section.settings)?;
     let checked = Profile::from_draft(&draft).map_err(|found| {
         let json = shruti_json::problems_json(&found);
         let messages = json.as_array().into_iter().flatten();
@@ -161,20 +166,29 @@ fn profile(
         .map_err(|found| vec![format!("fields: {found:?}")])?;
     let placer = placer(section.placer.as_ref(), settings.placement(), environment)
         .map_err(|problem| vec![format!("placer: {problem}")])?;
-    let forward = section
-        .forward_sound
-        .as_ref()
-        .map(|forward| forward_plan(forward, environment))
-        .transpose()
-        .map_err(|problem| vec![format!("forward_sound: {problem}")])?;
+    let forward = forward_of(section, environment)?;
     let plan = ProfilePlan {
         name: name.to_owned(),
         settings,
         description,
         placer,
         forward,
+        hear_unvoiced,
     };
     Ok((checked, plan))
+}
+
+/// Where a profile's sound goes, if it says.
+fn forward_of(
+    section: &ProfileSection,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<crate::forward::ForwardPlan>, Vec<String>> {
+    section
+        .forward_sound
+        .as_ref()
+        .map(|forward| forward_plan(forward, environment))
+        .transpose()
+        .map_err(|problem| vec![format!("forward_sound: {problem}")])
 }
 
 /// Where a profile's sound goes.
@@ -202,11 +216,25 @@ fn forward_plan(
     })
 }
 
-/// The settings table, read as the JSON settings.
-fn settings_draft(table: &toml::Table) -> Result<SettingsDraft, Vec<String>> {
-    let value = serde_json::to_value(table)
+/// The settings table, read as the JSON settings, and its `hearUnvoiced`: the hub's, taken off
+/// before the core's settings are read.
+fn settings_draft(table: &toml::Table) -> Result<(SettingsDraft, HearUnvoiced), Vec<String>> {
+    let mut table = table.clone();
+    let hear_unvoiced = match table.remove("hearUnvoiced") {
+        None => HearUnvoiced::Ask,
+        Some(toml::Value::String(name)) if name == "ask" => HearUnvoiced::Ask,
+        Some(toml::Value::String(name)) if name == "skip" => HearUnvoiced::Skip,
+        Some(_) => {
+            return Err(vec![
+                "settings.hearUnvoiced: expected \"ask\" or \"skip\"".to_owned(),
+            ]);
+        }
+    };
+    let value = serde_json::to_value(&table)
         .map_err(|_odd| vec!["settings: not plain values".to_owned()])?;
-    shruti_json::read_settings(&value, "settings").map_err(|problem| vec![problem.to_string()])
+    let draft = shruti_json::read_settings(&value, "settings")
+        .map_err(|problem| vec![problem.to_string()])?;
+    Ok((draft, hear_unvoiced))
 }
 
 /// Fields as the config describes them.

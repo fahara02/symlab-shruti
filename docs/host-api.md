@@ -74,7 +74,9 @@ POST vocabulary_url
 200 { "words": ["turbine-7", "Motijheel"] }      # at most 200, each 1 to 64 characters
 ```
 
-A failure or any other status gives no extra words; hearing never waits beyond `timeout_ms`.
+A failure or any other status gives no extra words; hearing never waits beyond `timeout_ms`. A part the client heard
+no voice in (a cut with `voiced: false`) is heard with no word list at all, neither the profile's nor these key terms
+(see [Silence](#silence-parts-without-a-voice)).
 
 ## Admin (the host calls the hub)
 
@@ -187,6 +189,9 @@ POST /v1/admin/commits/ack
   `soundSha256`, each when known (see [A phrase's sound identity](#a-phrases-sound-identity)).
 - A `discarded` event in a pull carries the part's range and why as in a session: `partStart`, `length` and `why`,
   when the client said them (see [Every sample accounted for](#every-sample-accounted-for)).
+- Silence is a `notHeard` event with the reason `unvoiced` and the part's `start` and `length`, never a phrase; a
+  phrase written for a part the client heard no voice in carries `fromUnvoiced: true` (see
+  [Silence](#silence-parts-without-a-voice)). Both are the same in a session and in a pull.
 
 ## Sound to the host (opt-in per profile)
 
@@ -304,6 +309,38 @@ timeline right: the offset of every later part is still the time since the dicta
 phrases up with the sound (or with `saidAtMs`) needs no correction for what was dropped. shruti-browser sends the range
 and why on every discard it makes, keeps them in the discard's journal row, and sends them the same when it sends the
 discard again after a reconnect or a reload.
+
+## Silence: parts without a voice
+
+A client's cut says whether its speech detector heard a voice in the part (`voiced`, true when left out). For a part
+cut with `voiced: false`:
+
+- **Heard with no word list.** The part is sent to its recogniser with an empty word list (the profile's words and the
+  host's key terms both left off): a word list on near-silence is how a recogniser comes to "hear" its terms there.
+  Quiet speech the client did hear a voice in still gets the list.
+- **`hearUnvoiced`.** A profile's settings may say `hearUnvoiced = "ask"` (the default) or `"skip"`. With `"ask"` the
+  part is heard as above: soft or whispered speech can fall under a client's voice rule, and skipping it would lose
+  the words. With `"skip"` no recogniser is asked: nothing is paid for, and the part ends as silence at once. Any other
+  value is a problem of the config (`profiles.<name>.settings.hearUnvoiced`).
+- **Silence ends with no phrase.** When no words come (an empty answer, a skipped part, or a part too short for every
+  recogniser), the part ends as `notHeard` with the reason `unvoiced` and its range:
+
+  ```
+  { "seq": 21, "at": 1798…, "kind": "notHeard",
+    "notHeard": { "part": 6, "start": 96000, "length": 32000, "reason": "unvoiced", "gaps": [] } }
+  ```
+
+  It is not "something said that nobody understood": it is not in `readiness.notHeard`, keeps nothing from being
+  ready, and needs no look. It is the part's one ending, so the sample accounting above stays exact, and the client
+  lets the part's rows go on it as on every `notHeard`.
+- **Words anyway.** When a recogniser writes words for such a part (the client's detector missed a voice, or the
+  recogniser made them up), they are kept as a phrase, marked `fromUnvoiced: true` (left out otherwise), so a host can
+  show them as doubtful. gRPC: `Phrase.from_unvoiced` and `NOT_HEARD_REASON_UNVOICED`.
+
+Before this, an empty answer for a part without a voice was committed as a phrase with empty text, and its word list
+was sent with it. A host that read empty phrases as silence now sees `notHeard` with the reason `unvoiced` instead.
+Journals written before still read; a reader older than this one refuses a journal holding the new ending or the
+marked phrase by its tag rather than misread it.
 
 ## Parts lost on a device
 

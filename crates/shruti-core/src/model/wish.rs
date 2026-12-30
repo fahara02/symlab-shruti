@@ -18,7 +18,8 @@ pub struct HearWish {
     pub recogniser: RecogniserNo,
     /// The language's code.
     pub language: String,
-    /// The language's word list, and only that language's.
+    /// The language's word list, and only that language's; empty for a part the client heard
+    /// no voice in (`voiced` false).
     pub words: Arc<[String]>,
     /// The sound.
     pub sound: Clip,
@@ -33,6 +34,10 @@ pub struct HearWish {
     /// Another recogniser's answer for this part is already in hand or awaited: this is the
     /// second hearing, made to check the first.
     pub second: bool,
+    /// The client heard a voice in the part, or did not say (its cut's `voiced`). When false
+    /// the part is heard with no word list, and a host may answer it with empty text without
+    /// asking anyone (it then ends as silence, `NotHeardReason::Unvoiced`).
+    pub voiced: bool,
 }
 
 /// Read the live words of an open part.

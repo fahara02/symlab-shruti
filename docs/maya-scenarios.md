@@ -32,9 +32,9 @@ Neutral wording, so this can go into a public repository. **Host** = the applica
 | S10 | Sound forwarding | a profile with sound forwarding to a host sink | the sink answers 500 three times, then 204; then a sink answering 410 | every part arrives once, digest matching, with tenant and person headers; the spool is empty after; 410 releases the sound |
 | S11 | Part labels and spoken time | 1 tab | `label("x")` mid-part; `label(null)` later | the open part is cut at the call; later parts carry the label until cleared; `saidAtMs` on every phrase, strictly increasing, within 50 ms of the audio clock |
 | S12 | Second `speak()` in one tab | 1 tab speaking | `speak()` again with a new capture | the old capture stops and releases its microphone; the new one keeps speaking |
-| S13 | Silence | 1 tab | 1 s of silence mid-speech; a 10 s fully silent recording | zero rows left; no phrase invented from silence |
+| S13 | Silence | 1 tab, profile `hearUnvoiced = "skip"` | 1 s of silence mid-speech; a 10 s fully silent recording | zero rows left; no phrase invented from silence: silence reaches no recogniser and ends as `notHeard` `unvoiced` |
 | S14 | Look-back cut | as S1 | lookBackMs 0 vs 300 | with 300: 0 hard cuts landing at hardMax, 0 mid-word hard cuts, no measurable added live-word delay; every part whole |
-| S15 | Key terms and quiet speech | a profile word list (10 terms) | speech at −20 dB with gain control off; pure silence | quiet speech gets the list; silence gets none and no invented words |
+| S15 | Key terms and quiet speech | a profile word list (10 terms), `hearUnvoiced` default (`ask`) | speech at −20 dB with gain control off; pure silence | quiet speech gets the list; silence gets none and no invented words, and ends as `notHeard` `unvoiced`, no phrase |
 | S16 | Drain and restart | 1 tab speaking; the real hub with its admin listener | the hub drains (admin `POST /v1/admin/drain` or SIGTERM, by the seed; the fake hub's model of a drain), ends with 0, starts again on its journal | P13 (drain → ready → the first resumed frame the restarted hub takes) ≤ 5 s; the drained hub ends with 0 (never counted as a crash); the capture survives; no `micFailed`; zero loss, no duplicates |
 
 ## Fault matrix (engine standard §5, neutral)

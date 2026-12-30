@@ -77,6 +77,14 @@ export class Dictation {
       session = await this.connectAs(opening, role);
     } catch (problem) {
       const refusal = problem?.refusal?.kind;
+      if (refusal === "gone" && role === "speaker" && !this.keptSent && !this.rehoming && (await this.keptHere())) {
+        // The dictation ended while this device still keeps its sound (a browser restarted after
+        // its resume time): the kept sound moves to the dictation the host makes in its place.
+        this.keptSent = true;
+        await this.tailOfJournal({ closeOpen: true });
+        await this.rehome();
+        if (!this.ended) return;
+      }
       if (refusal !== "speakerPresent" || role !== "speaker") {
         throw coded(refusal ?? "connectFailed", refusal ? `the hub refused: ${refusal}` : String(problem?.message ?? problem));
       }
@@ -88,7 +96,63 @@ export class Dictation {
     }
     this.session = session;
     if (this.id === null) this.id = session.dictationId;
-    if (this.sessionRole === "speaker") this.reportLost().catch(() => {});
+    if (this.sessionRole === "speaker") {
+      this.reportLost().catch(() => {});
+      if (!this.keptSent) {
+        this.keptSent = true;
+        this.sendKept({ closeOpen: !takeOver }).catch(() => {});
+      }
+    }
+  }
+
+  /** True when the device journal keeps rows of this dictation. */
+  async keptHere() {
+    const journal = this.env.journal;
+    if (!journal?.kept || this.id === null) return false;
+    return (await journal.kept()).some((k) => k.dictationId === this.id && k.parts > 0);
+  }
+
+  /**
+   * The first speaker session of this dictation in this worker: what the device journal kept of
+   * it (from before a browser restart, a crashed worker) is sent, every unconfirmed row once, and
+   * the next part is numbered after it. A part with kept sound but no cut (its capture ended with
+   * the worker) is cut where its kept sound ends, unless a capture may still own it (a takeover,
+   * another worker holding the speaker).
+   */
+  async sendKept({ closeOpen = true } = {}) {
+    const journal = this.env.journal;
+    if (!journal?.tail || this.id === null) return;
+    await this.resync(async () => {
+      const id = this.id;
+      const tail = await this.tailOfJournal({ closeOpen });
+      if (!tail || id !== this.id) return;
+      await this.replayAll();
+      this.changed();
+    });
+  }
+
+  /**
+   * Reads where this dictation stands in the device journal: its kept parts count as pending,
+   * the next part is numbered after them, and (`closeOpen`) a part with kept sound and no cut is
+   * cut where its kept sound ends, if no capture may still own it. Null when nothing is kept.
+   */
+  async tailOfJournal({ closeOpen }) {
+    const journal = this.env.journal;
+    const id = this.id;
+    if (!journal?.tail || id === null) return null;
+    const tail = await journal.tail(id);
+    if (id !== this.id || (tail.parts.length === 0 && tail.open.length === 0 && tail.next.part === 0)) return null;
+    if (closeOpen && tail.open.length > 0 && !this.capture && !(await this.env.speakerHeld?.(id))) {
+      for (const open of tail.open) {
+        if (id !== this.id || this.capture) break;
+        await journal.cut(id, open.part, open.partStart, open.length, true, {});
+        tail.parts.push(open.part);
+      }
+    }
+    if (id !== this.id) return null;
+    for (const part of tail.parts) this.pending.add(part);
+    this.learnNext(tail.next.part, tail.next.start);
+    return tail;
   }
 
   /**
@@ -160,6 +224,8 @@ export class Dictation {
       token: () => env.token(this.id ?? undefined),
       onMessage: (message) => gen === this.linkGen && this.fromHub(message),
       onState: (state) => gen === this.linkGen && this.linkState(state),
+      // While sound waits to go (a capture speaking, parts kept), reconnect attempts stay ≤ 1 s apart.
+      urgent: () => this.capture !== null || this.pending.size > 0 || this.held.length > 0,
     });
   }
 
@@ -201,6 +267,7 @@ export class Dictation {
     const done = finishedParts(event);
     if (done.length > 0) {
       for (const part of done) this.pending.delete(part);
+      this.keptChanged();
       this.env.journal?.finished(this.id, done).catch(() => {});
       const ends = { phrase: event.phrase, notHeard: event.notHeard }[event.kind];
       const last = Math.max(...done);
@@ -424,6 +491,7 @@ export class Dictation {
       return;
     }
     this.pending.add(part);
+    this.keptChanged();
     const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced, mark);
     this.env.stats.partsSent += 1;
     this.sendCut(part, partStart, length, voiced, mark, kept);
@@ -441,7 +509,7 @@ export class Dictation {
       session.send(cutCommand(part, partStart, length, voiced, mark)).then((answer) => {
         const took = answer?.kind === "taken" || answer?.kind === "alreadyHad";
         if (voiced === false && took) {
-          if (id === this.id) this.pending.delete(part);
+          if (id === this.id && this.pending.delete(part)) this.keptChanged();
           Promise.resolve(kept).then(() => this.env.journal?.finished(id, [part])).catch(() => {});
         }
         return answer;
@@ -610,7 +678,9 @@ export class Dictation {
     const capture = this.capture;
     const cutter = capture.cutter;
     const chunkStart = cutter.partStart + cutter.openLength;
-    capture.queue.push({ start: chunkStart, pcm });
+    // `at`: the wall time these samples reached the worker, so a part's spoken time is when its
+    // first sample came, not when the look-back let it go.
+    capture.queue.push({ start: chunkStart, pcm, at: capture.live ? Date.now() : null });
     for (const cut of cutter.push(pcm)) {
       const boundary = cut.partStart + cut.length;
       this.release(capture, boundary);
@@ -642,17 +712,18 @@ export class Dictation {
     while (capture.queue.length > 0 && capture.queue[0].start < upTo) {
       const head = capture.queue[0];
       const take = Math.min(head.pcm.length, upTo - head.start);
-      this.partSound(capture, capture.partStart, head.pcm.subarray(0, take));
+      this.partSound(capture, capture.partStart, head.pcm.subarray(0, take), head.at);
       if (take === head.pcm.length) capture.queue.shift();
-      else capture.queue[0] = { start: head.start + take, pcm: head.pcm.subarray(take) };
+      else capture.queue[0] = { start: head.start + take, pcm: head.pcm.subarray(take), at: head.at };
     }
   }
 
-  partSound(capture, partStart, pcm) {
+  partSound(capture, partStart, pcm, arrivedAt = null) {
     if (pcm.length === 0) return;
     capture.sent ??= 0;
-    // When the part's first sample was said: the wall time its first frame reached the worker.
-    if (capture.sent === 0 && capture.saidAtMs == null && capture.live) capture.saidAtMs = Date.now();
+    // When the part's first sample was said: the wall time its first frame reached the worker
+    // (kept with the samples while they waited for the look-back).
+    if (capture.sent === 0 && capture.saidAtMs == null && capture.live) capture.saidAtMs = arrivedAt ?? Date.now();
     this.sound(capture.part, partStart, capture.sent, pcm.slice());
     capture.sent += pcm.length;
   }
@@ -826,6 +897,11 @@ export class Dictation {
       return { kind: "editing" };
     }
     return { kind: tab.role === "editor" ? "editing" : "viewing" };
+  }
+
+  /** The count of kept parts changed: shown while offline, so the tabs hear it then. */
+  keptChanged() {
+    if (this.link === "offline") this.changed();
   }
 
   changed() {

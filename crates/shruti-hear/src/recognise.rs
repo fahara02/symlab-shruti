@@ -25,6 +25,24 @@ pub struct Request<'a> {
     /// The dictation's part the clip is, when a dictation's driver asks (`None` for live words
     /// and for a clip heard on its own). A recogniser may ignore it.
     pub part: Option<PartNo>,
+    /// The client heard a voice in the part, or did not say (true unless its cut said
+    /// `voiced: false`). An unvoiced request comes with no word list, and a wrapper must not add
+    /// one (a list on silence is how a recogniser comes to "hear" its terms there).
+    pub voiced: bool,
+}
+
+/// Whether a part the client heard no voice in is sent to a recogniser (a profile's
+/// `hearUnvoiced`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HearUnvoiced {
+    /// Ask, with no word list (the default): soft speech can fall under the client's voice
+    /// rule, and an empty answer still ends the part as silence.
+    #[default]
+    Ask,
+    /// Ask no recogniser: the part is answered with empty text at once and ends as silence.
+    /// Nothing is paid for, and a quiet word the client's voice rule missed is lost.
+    Skip,
 }
 
 impl<'a> Request<'a> {
@@ -44,6 +62,7 @@ impl<'a> Request<'a> {
             words: &[],
             budget,
             part: None,
+            voiced: true,
         }
     }
 }
@@ -219,6 +238,7 @@ mod tests {
             words: &words,
             budget: DurationMs(10),
             part: None,
+            voiced: true,
         };
         let shown = format!("{request:?}");
         assert!(!shown.contains("engine"));

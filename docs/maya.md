@@ -89,7 +89,7 @@ Every scenario gets these, unless it says otherwise:
 
 - **Zero loss.** Captured C = samples the captures handed to the worker; taken K = samples the worker took into parts
   (its own counter, scraps of discarded tails taken back out); heard H = samples of the parts that ended at the hub
-  (phrases, `notHeard`, and parts without a voice whose cut the hub took and that it ended quietly, with no event). Red unless H = K, no
+  (phrases, `notHeard`, silence included as reason `unvoiced`, and parts without a voice whose cut the hub took and that ended with no event of their own). Red unless H = K, no
   `missing` event, and C − K (discarded tails, frames in flight when the worker stopped a capture) at most a tail per
   capture. Every phrase is as long as the cut sent for it.
 - **Zero duplicates.** One end per part, followed through re-homes by `rehomedFrom`; the same `soundSha256` never twice.

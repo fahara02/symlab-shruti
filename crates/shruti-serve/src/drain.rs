@@ -162,7 +162,7 @@ pub fn exit_with_journal_held(hub: &Hub) {
 mod tests {
     use super::*;
 
-    // covers: REQ-SERVE-057
+    // covers: REQ-SERVE-058
     #[tokio::test]
     async fn the_bell_keeps_a_ring_until_it_is_heard_with_its_grace() {
         let bell = Bell::default();

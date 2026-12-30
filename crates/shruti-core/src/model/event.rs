@@ -255,6 +255,9 @@ impl Decode for EventKind {
 /// The tag of `EventKind::Paused`, where the kinds are split in two to be read.
 const PAUSED_TAG: u8 = 9;
 
+/// The tag of a phrase of a part the client heard no voice in ([`Phrase::from_unvoiced`]).
+const UNVOICED_PHRASE_TAG: u8 = 23;
+
 /// Reads a kind with a tag below `PAUSED_TAG`.
 fn earlier_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, DecodeError> {
     Ok(match tag {
@@ -327,6 +330,11 @@ fn last_kind(tag: u8, at: u64, input: &mut Decoder<'_>) -> Result<EventKind, Dec
         },
         21 => EventKind::PlaceAsked,
         22 => EventKind::FieldAdded(Box::new(FieldDraft::decode(input)?)),
+        UNVOICED_PHRASE_TAG => {
+            let mut phrase = Phrase::decode(input)?;
+            phrase.from_unvoiced = true;
+            EventKind::Phrase(Box::new(phrase))
+        }
         _ => return Err(DecodeError::BadTag { at }),
     })
 }
@@ -360,12 +368,16 @@ pub fn decode_events(bytes: &[u8]) -> Result<Vec<Event>, DecodeError> {
 }
 
 impl EventKind {
-    /// The tag of this kind in the encoding. Tags never change meaning.
+    /// The tag of this kind in the encoding. Tags never change meaning. A phrase of a part the
+    /// client heard no voice in ([`Phrase::from_unvoiced`]) has a tag of its own, 23, with the
+    /// same body: a reader older than it refuses the journal by its tag rather than read the
+    /// phrase without the mark.
     #[must_use]
-    pub const fn tag(&self) -> u8 {
+    pub fn tag(&self) -> u8 {
         match self {
             EventKind::Started(_) => 1,
             EventKind::Rebuilt { .. } => 2,
+            EventKind::Phrase(phrase) if phrase.from_unvoiced => UNVOICED_PHRASE_TAG,
             EventKind::Phrase(_) => 3,
             EventKind::NotHeard(_) => 4,
             EventKind::Discarded { .. } => 5,

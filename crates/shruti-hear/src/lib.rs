@@ -45,4 +45,6 @@ pub use http::{
 };
 pub use listen::{Listen, LiveSound};
 pub use place::{Place, RulePlace};
-pub use recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
+pub use recognise::{
+    HearFailure, HearUnvoiced, Heard, HeardTimed, Recognise, Request, refuse_empty,
+};

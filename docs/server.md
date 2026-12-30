@@ -335,6 +335,8 @@ languages = [{ code = "en", scripts = ["latin"] }]
 recognisers = [{ name = "local" }, { name = "remote", fallback = true }]
 layout = { fields = [{ id = "valves" }, { id = "readings" }, { id = "notes" }] }
 placement = true
+# hearUnvoiced = "skip"          # the hub's: a part the client heard no voice in asks no recogniser
+                                 # ("ask", the default, hears it with no word list); see docs/host-api.md
 
 [[profiles.inspection.fields]]   # how fields are said, for the placer (optional)
 id = "valves"

@@ -12,13 +12,13 @@ use std::collections::{BTreeMap, VecDeque};
 
 use shruti_core::{
     Command, Dictation, DurationMs, Event, HearWish, InternalFault, LiveWish, PlaceWish, Samples,
-    Settings, Step, TimeMs, Wish, WishAnswer, WishFailed, WishId, WordTime,
+    Settings, Spoken, Step, TimeMs, Wish, WishAnswer, WishFailed, WishId, WordTime,
 };
 
 use crate::clock::Clock;
 use crate::listen::{self, Listen};
 use crate::place::Place;
-use crate::recognise::{HearFailure, HeardTimed, Recognise, Request};
+use crate::recognise::{HearFailure, HearUnvoiced, HeardTimed, Recognise, Request};
 
 /// The most wishes one call does. A step can bring new wishes (the next recogniser, a placement),
 /// so the work of one call is bounded here; what is left waits for the next call.
@@ -38,6 +38,9 @@ pub struct World {
     pub place: Option<Box<dyn Place + Send>>,
     /// The clock.
     pub clock: Box<dyn Clock + Send>,
+    /// Whether a part the client heard no voice in is sent to a recogniser (always with no
+    /// word list), or answered with empty text at once: it then ends as silence.
+    pub hear_unvoiced: HearUnvoiced,
 }
 
 impl World {
@@ -54,6 +57,7 @@ impl World {
             listen: None,
             place: None,
             clock,
+            hear_unvoiced: HearUnvoiced::Ask,
         }
     }
 }
@@ -207,8 +211,16 @@ impl Driver {
         }
     }
 
-    /// Hears a part with the recogniser the wish names.
+    /// Hears a part with the recogniser the wish names; a part without a voice is answered
+    /// with empty text, asking nobody, when the world skips such parts.
     fn hear(&mut self, wish: &HearWish, left: DurationMs) -> WishAnswer {
+        if !wish.voiced && self.world.hear_unvoiced == HearUnvoiced::Skip {
+            return WishAnswer::Heard {
+                text: Spoken::new(String::new()),
+                confidence: None,
+                provisional: false,
+            };
+        }
         let settings = self.dictation.settings();
         let Some(name) = settings
             .recogniser(wish.recogniser)
@@ -226,6 +238,7 @@ impl Driver {
             words: &wish.words,
             budget: left,
             part: Some(wish.part),
+            voiced: wish.voiced,
         };
         match recogniser.hear_keyed(&request, wish.request_key) {
             Ok(timed) => heard_answer(timed, clip_ms(wish)),
@@ -251,6 +264,7 @@ impl Driver {
             words: &[],
             budget: left,
             part: None,
+            voiced: true,
         };
         recogniser
             .hear(&request)

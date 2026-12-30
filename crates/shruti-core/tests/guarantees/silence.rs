@@ -2,8 +2,11 @@
 //! at once, and nobody else is asked; a part too short for every recogniser is not sent to
 //! any. Whether that is silence or something not understood depends on what the host heard:
 //! a spoken "no" lasts a fifth of a second and can decide a meaning, so a part with a voice in
-//! it never vanishes unseen. A recogniser may also call its own answer provisional, and its
-//! words are then shown to be checked, through to the placed items.
+//! it never vanishes unseen. Silence is no phrase: it ends as not heard for the reason
+//! `Unvoiced`, with its range, and keeps nothing from being ready; a part without a voice is
+//! heard with no word list, and words written for it anyway are marked `from_unvoiced`. A
+//! recogniser may also call its own answer provisional, and its words are then shown to be
+//! checked, through to the placed items.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -118,15 +121,21 @@ fn an_empty_answer_without_a_voice_is_silence_and_nobody_else_is_asked() {
             hear_wishes(&[step]).is_empty(),
             "the next recogniser is not asked"
         );
-        let written = phrases(&dictation);
-        assert_eq!(written.len(), 1, "the part ends at once");
-        assert!(written[0].text.as_str().is_empty(), "as silence");
-        assert!(not_heard(&dictation).is_empty());
+        assert!(phrases(&dictation).is_empty(), "no phrase from silence");
+        let ended = not_heard(&dictation);
+        assert_eq!(ended.len(), 1, "the part ends at once");
+        assert_eq!(ended[0].reason, NotHeardReason::Unvoiced, "as silence");
+        assert_eq!(
+            (ended[0].start, ended[0].length),
+            (SampleOffset(0), Samples(8 * TENTH as u64)),
+            "with its range, so every sample is accounted for"
+        );
         let readiness = dictation.readiness();
         assert!(
-            readiness.ready,
+            readiness.ready && readiness.not_heard.is_empty(),
             "silence keeps nothing from being ready: {readiness:?}"
         );
+        assert!(history_names(&dictation, NotHeardReason::Unvoiced));
     }
 }
 
@@ -144,20 +153,75 @@ fn an_empty_answer_ends_a_second_hearing_too() {
         "the second hearing is forgotten"
     );
     assert!(hear_wishes(&[step]).is_empty());
-    let written = phrases(&dictation);
-    assert_eq!(written.len(), 1);
-    assert!(written[0].text.as_str().is_empty());
-    assert!(
-        !written[0].doubt.unchecked,
-        "silence needs no second hearing"
-    );
+    assert!(phrases(&dictation).is_empty());
+    assert_eq!(not_heard(&dictation)[0].reason, NotHeardReason::Unvoiced);
     let late = answer(&mut dictation, asked[1].id, "left side", false);
     assert_eq!(late.answer, Answer::Ignored(Ignored::LateAnswer));
-    assert_eq!(
-        phrases(&dictation).len(),
-        1,
+    assert!(
+        phrases(&dictation).is_empty(),
         "a late answer changes nothing"
     );
+    assert_eq!(not_heard(&dictation).len(), 1);
+}
+
+// covers: REQ-QUIET-007
+#[test]
+fn a_part_without_a_voice_is_heard_with_no_word_list() {
+    let mut dictation = begin(|_| {});
+    let quiet = hear_wishes(&say(&mut dictation, (0, 0), 8 * TENTH, true));
+    assert_eq!(
+        quiet[0].words.as_ref(),
+        ["listed".to_owned()],
+        "quiet speech"
+    );
+    assert!(quiet[0].voiced);
+    answer(&mut dictation, quiet[0].id, "listed", false);
+    let silent = hear_wishes(&say(&mut dictation, (1, 12_800), 8 * TENTH, false));
+    assert_eq!(
+        silent.len(),
+        1,
+        "a part without a voice is still asked about"
+    );
+    assert!(silent[0].words.is_empty(), "with no word list");
+    assert!(!silent[0].voiced);
+}
+
+/// Whether each phrase of these events came from a part without a voice.
+fn unvoiced_marks(events: &[Event]) -> Vec<bool> {
+    let phrases = events.iter().filter_map(|event| match &event.kind {
+        EventKind::Phrase(phrase) => Some(phrase.from_unvoiced),
+        _ => None,
+    });
+    phrases.collect()
+}
+
+// covers: REQ-QUIET-008
+#[test]
+fn words_written_for_a_part_without_a_voice_are_marked_and_journaled() {
+    let mut dictation = begin(|_| {});
+    let asked = hear_wishes(&say(&mut dictation, (0, 0), 8 * TENTH, false));
+    answer(&mut dictation, asked[0].id, "left side", false);
+    let written = phrases(&dictation);
+    assert_eq!(written[0].text.as_str(), "left side", "the words stay");
+    assert!(written[0].from_unvoiced, "marked");
+    let voiced = hear_wishes(&say(&mut dictation, (1, 12_800), 8 * TENTH, true));
+    answer(&mut dictation, voiced[0].id, "right side", false);
+    let silent = hear_wishes(&say(&mut dictation, (2, 25_600), 8 * TENTH, false));
+    answer(&mut dictation, silent[0].id, "", false);
+    assert_eq!(unvoiced_marks(dictation.events()), vec![true, false]);
+    let tags = dictation
+        .events()
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::Phrase(_) => Some(event.kind.tag()),
+            _ => None,
+        });
+    assert_eq!(tags.collect::<Vec<u8>>(), vec![23, 3], "a tag of its own");
+    let read = decode_events(dictation.encoded().bytes()).unwrap();
+    assert_eq!(read, dictation.events(), "read back unchanged");
+    assert_eq!(unvoiced_marks(&read), vec![true, false]);
+    assert!(read.iter().any(|event| matches!(&event.kind,
+        EventKind::NotHeard(ended) if ended.reason == NotHeardReason::Unvoiced)));
 }
 
 // covers: REQ-QUIET-002
@@ -228,9 +292,14 @@ fn a_part_too_short_for_everyone_without_a_voice_is_silence() {
     let mut dictation = begin(all_want_half_a_second);
     let steps = say(&mut dictation, (0, 0), TENTH, false);
     assert!(hear_wishes(&steps).is_empty(), "nobody is sent it");
-    let ended = kinds(&steps);
-    assert!(ended.contains(&EventKind::Discarded { part: PartNo(0) }));
-    assert!(not_heard(&dictation).is_empty());
+    let ended = not_heard(&dictation);
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].reason, NotHeardReason::Unvoiced);
+    assert_eq!(
+        (ended[0].start, ended[0].length),
+        (SampleOffset(0), Samples(TENTH as u64))
+    );
+    assert!(phrases(&dictation).is_empty());
     assert!(dictation.readiness().ready);
 }
 

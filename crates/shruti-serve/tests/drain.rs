@@ -329,7 +329,7 @@ async fn refuses_while_draining(server: &Server) {
     assert!(numbers.contains("\nshruti_ready_seconds "), "{numbers}");
 }
 
-// covers: REQ-SERVE-057, REQ-SERVE-058
+// covers: REQ-SERVE-058, REQ-SERVE-059
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_drain_says_go_away_to_every_session_and_the_next_start_resumes_exactly() {
     let heard = recogniser().await;
@@ -426,7 +426,7 @@ async fn a_drain_says_go_away_to_every_session_and_the_next_start_resumes_exactl
     let _left = std::fs::remove_dir_all(&folder);
 }
 
-// covers: REQ-SERVE-058
+// covers: REQ-SERVE-059
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn twenty_dictations_are_rebuilt_and_ready_within_five_seconds() {
     let heard = recogniser().await;
@@ -481,7 +481,7 @@ fn config_file(name: &str, text: &str) -> PathBuf {
 #[cfg(unix)]
 const KEYS: [(&str, &str); 2] = [("DESK_TOKEN", DESK), ("ADMIN_TOKEN", ADMIN)];
 
-// covers: REQ-SERVE-057, REQ-SERVE-058
+// covers: REQ-SERVE-058, REQ-SERVE-059
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sigterm_drains_the_binary_which_ends_with_0_and_resumes_from_its_journal() {
@@ -523,7 +523,7 @@ async fn sigterm_drains_the_binary_which_ends_with_0_and_resumes_from_its_journa
     let _left = std::fs::remove_dir_all(&folder);
 }
 
-// covers: REQ-SERVE-059
+// covers: REQ-SERVE-060
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_sigterm_ends_the_binary_at_once_with_its_journal_whole() {

@@ -53,7 +53,7 @@ recognisers = [${recognisers}]
 keepsSound = true
 liveWords = false
 placement = false
-`;
+${o.hearUnvoiced ? `hearUnvoiced = ${toml(o.hearUnvoiced)}\n` : ""}`;
   if (o.forwardSound) text += `\n[profiles.${name}.forward_sound]\nurl = ${toml(o.forwardSound)}\ntimeout_ms = 2000\n`;
   return text;
 }

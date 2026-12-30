@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use shruti_core::{RecogniserNo, Settings, fnv1a};
 use shruti_hear::fakes::{Scripted, ScriptedRecogniser};
 use shruti_hear::{
-    HearFailure, Heard, HeardTimed, HttpJsonRecogniser, HttpJsonSettings, HttpRecogniser,
-    HttpSettings, Listen, Recognise, Request, SystemClock, World,
+    HearFailure, HearUnvoiced, Heard, HeardTimed, HttpJsonRecogniser, HttpJsonSettings,
+    HttpRecogniser, HttpSettings, Listen, Recognise, Request, SystemClock, World,
 };
 use shruti_native::{NativeRecogniser, Supervision, WorkerCommand};
 use shruti_server::{DictationId, Worlds};
@@ -319,6 +319,7 @@ impl ConfigWorlds {
             self.live_into(&mut world, who);
         }
         world.place = profile.and_then(placers::place);
+        world.hear_unvoiced = profile.map_or(HearUnvoiced::Ask, |profile| profile.hear_unvoiced);
         world
     }
 
@@ -486,9 +487,10 @@ impl Recognise for Metered {
         } else {
             let merged = self.with_terms(request);
             let mut with_terms = *request;
-            if quiet(request.sound) {
+            if !request.voiced || quiet(request.sound) {
                 // A word list on a near-silent clip is how a recogniser comes to "hear" its
-                // terms in the silence: a quiet part is heard with none.
+                // terms in the silence: a part the client heard no voice in, or a quiet part,
+                // is heard with none, neither the profile's nor the host's key terms.
                 with_terms.words = &[];
             } else if !merged.is_empty() {
                 with_terms.words = &merged;
@@ -559,6 +561,45 @@ mod tests {
             calls.load(std::sync::atomic::Ordering::SeqCst),
             1,
             "speech is heard"
+        );
+    }
+
+    /// A recogniser that keeps the size of each request's word list.
+    struct Lists(Arc<Mutex<Vec<usize>>>);
+
+    impl Recognise for Lists {
+        fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+            self.0.lock().unwrap().push(request.words.len());
+            Ok(silent_answer().heard)
+        }
+    }
+
+    // covers: REQ-SERVE-057
+    #[test]
+    fn a_part_without_a_voice_is_heard_with_no_word_list_however_loud() {
+        let lists = Arc::new(Mutex::new(Vec::new()));
+        let mut metered = Metered {
+            name: "accurate".to_owned(),
+            inner: Box::new(Lists(Arc::clone(&lists))),
+            metrics: Arc::new(Metrics::new()),
+            tee: None,
+            vocabulary: None,
+            sound: None,
+            skip_silent: false,
+        };
+        let words = vec!["turbine".to_owned(), "flange".to_owned()];
+        let quiet_speech: Vec<i16> = (0..32_000)
+            .map(|n| if n % 2 == 0 { 260 } else { -260 })
+            .collect();
+        let mut request = Request::new(&quiet_speech, SampleRate(16_000), "en", DurationMs(2_000));
+        request.words = &words;
+        assert!(metered.hear_keyed(&request, 1).is_ok());
+        request.voiced = false;
+        assert!(metered.hear_keyed(&request, 2).is_ok());
+        assert_eq!(
+            *lists.lock().unwrap(),
+            vec![2, 0],
+            "quiet speech gets the list"
         );
     }
 
