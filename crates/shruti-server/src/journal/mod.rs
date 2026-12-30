@@ -4,10 +4,12 @@
 //! (feature `file-journal`) keeps them on the server's own disk and must be chosen by the host.
 //!
 //! The hub writes one record per call that changed the dictation: the moment it was written and
-//! the canonical encoding of the new events ([`Record`]). A journal stores records as bytes.
+//! the canonical encoding of the new events ([`Record`]). Beside them it writes records of its
+//! own, the holds for a replaced speaker (`hold`). A journal stores records as bytes.
 
 #[cfg(feature = "file-journal")]
 pub mod file;
+pub(crate) mod hold;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use shruti_core::{DecodeError, Encoder, Event, TimeMs, decode_events};
 
 use crate::id::DictationId;
+use hold::{HUB_MARK, HubRecord};
 
 /// Where records are kept.
 ///
@@ -182,7 +185,8 @@ impl Journal for MemoryJournal {
     }
 }
 
-/// Reads every record of a dictation into its events and the moment of its last write.
+/// Reads every record of a dictation into its events and the moment of its last write. The
+/// hub's own records are passed over.
 ///
 /// # Errors
 ///
@@ -191,15 +195,42 @@ pub fn read_back(
     journal: &mut dyn Journal,
     dictation: &DictationId,
 ) -> Result<(Vec<Event>, TimeMs), JournalError> {
+    read_all(journal, dictation).map(|read| (read.events, read.last))
+}
+
+/// A dictation's journal as read back.
+pub(crate) struct ReadBack {
+    /// Its events.
+    pub(crate) events: Vec<Event>,
+    /// The hub's own records, in order.
+    pub(crate) hub: Vec<HubRecord>,
+    /// The moment of its last write.
+    pub(crate) last: TimeMs,
+}
+
+/// Reads every record of a dictation: its events, the hub's own records and the moment of its
+/// last write.
+pub(crate) fn read_all(
+    journal: &mut dyn Journal,
+    dictation: &DictationId,
+) -> Result<ReadBack, JournalError> {
     let mut events = Vec::new();
+    let mut hub = Vec::new();
     let mut last = None;
     for bytes in journal.records(dictation)? {
-        let record = Record::decode(&bytes).map_err(|_damaged| JournalError::Damaged)?;
-        events.extend(record.events);
-        last = Some(record.written_at);
+        let damaged = |_error: DecodeError| JournalError::Damaged;
+        let (moment, rest) = bytes
+            .split_first_chunk::<MOMENT_BYTES>()
+            .ok_or(JournalError::Damaged)?;
+        if rest.first() == Some(&HUB_MARK) {
+            hub.push(HubRecord::decode(rest).map_err(damaged)?);
+        } else {
+            events.extend(Record::decode(&bytes).map_err(damaged)?.events);
+        }
+        last = Some(TimeMs(u64::from_le_bytes(*moment)));
     }
     let last = last.ok_or(JournalError::Damaged)?;
-    Ok((events, last))
+    Ok(ReadBack { events, hub, last })
 }
 
 #[cfg(test)]

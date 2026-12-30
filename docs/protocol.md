@@ -78,16 +78,16 @@ Two things differ from the JavaScript package, because the hub sends its own wis
 A speaker's hello may also say `takeOver: true` (take the speaker from a speaker who is there, when the hub's `takeover`
 allows it), `lease` (the lease its welcome gave it: it resumes that speaker) and `handsOver: true` (when another speaker
 takes over, this one hands over first; see [Handing over](#handing-over)). The client sends `handsOver` again with every
-hello of that speaker. A hub older than this release refuses `handsOver` as an unknown key. WebSocket and HTTP; not
-gRPC yet.
+hello of that speaker. A hub older than this release refuses `handsOver` as an unknown key. gRPC: `Hello.hands_over`
+(optional, off unless set), and `ServerEnvelope.handing_over` tells the speaker to hand over.
 
 A service that opens sessions for people adds `onBehalfOf: "<person>"` to either hello (gRPC: `Hello.on_behalf_of`).
 Only a caller allowed to delegate may send it; the hub checks that right again for every message, and a revoke by
 either name ends the session.
 
 Either hello may carry the dictation's W3C trace context, `traceparent: "00-<trace id>-<parent id>-<flags>"` (over
-HTTP also the `traceparent` header of `POST /v1/sessions`). One that does not fit the W3C form is ignored, never
-refused. See [nadi.md](nadi.md).
+HTTP also the `traceparent` header of `POST /v1/sessions`; gRPC `Hello.traceparent`). One that does not fit the W3C
+form is ignored, never refused. See [nadi.md](nadi.md).
 
 ### Commands
 
@@ -170,8 +170,12 @@ them (`readiness.awaited` shows it). Then:
 - It never comes back: when the hold ends, the open part is cut at what arrived (`cutByEngine`) and the held parts that
   never came are `missing` (in `readiness.missing` too), with the samples where they would have been.
 
-The hold is work in hand, not journalled: after a crash of the hub its parts are treated as any part that did not
-come. A speaker that did not say `handsOver` (an older client) is replaced at once, as before. The hub's own command
+The hold is journalled, as a record of the hub's own beside the events (old journals read as before; a hub older than
+this release refuses a journal holding one). A new hub after a crash or a restart holds the same parts again, from the
+first part not committed, until the same moment on its clock, and the replaced speaker comes back to it with its lease
+as if the hub had never stopped. The new hub has none of the sound that came before the crash (no journal holds
+sound): the replaced speaker sends it again with the rest, and if it never comes back, a held part whose sound came
+only before the crash is missing with the others when the hold ends. A speaker that did not say `handsOver` (an older client) is replaced at once, as before. The hub's own command
 for the hold is `Command::Reserve` in shruti-core (written as `{ kind: "reserve", first, last, end, waitMs }` in logs;
 a client never sends it).
 

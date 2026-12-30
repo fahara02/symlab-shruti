@@ -134,7 +134,8 @@ pub enum Command {
     /// replaced before it sent them, for `wait_ms`: until then those parts are neither missing
     /// nor cut at what arrived, and a speaker that comes in goes on after them. The parts that
     /// have not come when the hold ends are missing, as any part that never arrived. Not kept
-    /// over a rebuild.
+    /// over a rebuild: a host that must keep it journals it and sends it again after the rebuild
+    /// with the time left, as the hub does.
     Reserve {
         /// The first part held.
         first: PartNo,

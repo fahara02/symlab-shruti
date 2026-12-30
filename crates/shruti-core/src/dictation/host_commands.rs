@@ -1,7 +1,8 @@
 //! Commands of the host that change what placement works with: a new placement asked for when
 //! nothing new was heard, and a field added to the layout without a new start. Both are events,
 //! so a rebuild gives the same layout; a placement under way is answered first. And parts held
-//! for a speaker that was replaced before it sent them: work in hand, not kept over a rebuild.
+//! for a speaker that was replaced before it sent them: work in hand, not kept over a rebuild (a
+//! host that must keep a hold over a crash journals it and holds it again, as the hub does).
 
 use std::sync::Arc;
 

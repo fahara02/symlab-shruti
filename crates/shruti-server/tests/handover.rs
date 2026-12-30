@@ -327,3 +327,139 @@ fn held_parts_that_never_come_are_missing() {
         vec![(PartNo(2), PartNo(3))]
     );
 }
+
+/// A new hub on the journal and clock of the one before, as after a crash or a restart.
+fn restart(before: &Fixture) -> Fixture {
+    let settings = HubSettings {
+        takeover: Takeover::Explicit,
+        ..hub_settings()
+    };
+    let after = Fixture::on(settings, before.journal.clone(), before.clock.clone()).unwrap();
+    after.access.allow("speaker", Role::Speaker);
+    after
+}
+
+fn lease_of(messages: &[ServerMessage]) -> String {
+    match messages.first() {
+        Some(ServerMessage::Welcome {
+            lease: Some(lease), ..
+        }) => lease.clone(),
+        other => panic!("a welcome with a lease, not {other:?}"),
+    }
+}
+
+/// The hub crashes while it holds parts 1 to 3 for the replaced speaker, after the new speaker
+/// sent part 4; a new hub starts on the journal 5 s later, and the new speaker comes back with
+/// its lease and sends part 4 again, then part 5. The new hub, its old lease and the new
+/// speaker's session on it.
+fn crashed_while_holding() -> (Fixture, Fixture, String, Session) {
+    let before = fixture();
+    let (first, lease, taker, welcome) = taken_over_while_silent(&before);
+    let taker_lease = lease_of(&welcome);
+    say(&taker, 4).unwrap();
+    let id = taker.dictation().clone();
+    std::mem::forget(first);
+    std::mem::forget(taker);
+    before.clock.advance(DurationMs(5_000));
+    let after = restart(&before);
+    assert_eq!(after.recovery.rebuilt, vec![id.clone()]);
+    let hello = Hello::Attach {
+        dictation: id,
+        role: Role::Speaker,
+        received: Seq(0),
+    };
+    let options = handing_over(JoinOptions::resuming(taker_lease));
+    let again = after.hub.connect_with(&caller(), &hello, &options).unwrap();
+    let messages = again.pull_all();
+    let fresh = lease_of(&messages);
+    assert_ne!(fresh, lease, "no later speaker gets the held lease");
+    assert_eq!(
+        last_readiness(&messages).awaited,
+        Some((PartNo(1), PartNo(3))),
+        "held again"
+    );
+    assert_eq!(
+        welcome_next(&messages),
+        Some((PartNo(4), SampleOffset(64_000)))
+    );
+    assert_eq!(say(&again, 4), Ok((Answer::Taken, Answer::Taken)));
+    say(&again, 5).unwrap();
+    (before, after, lease, again)
+}
+
+// covers: REQ-SERVER-038
+#[test]
+fn a_hold_outlives_a_crash_and_the_replaced_speaker_sends_what_was_held_after_it() {
+    let (before, after, lease, again) = crashed_while_holding();
+    // Within the hold nothing is missing and the held part is not cut, however long it waits.
+    after.clock.advance(DurationMs(20_000));
+    after.hub.tick();
+    let messages = again.pull_all();
+    assert!(endings(&messages).is_empty(), "{:?}", endings(&messages));
+    // The replaced speaker comes back 30 s after the takeover, with its lease.
+    let back = after
+        .hub
+        .connect_with(&caller(), &attach(&again), &JoinOptions::resuming(lease))
+        .unwrap();
+    assert!(is_handing_over(&back.pull_all()));
+    // The new hub never had the sound that came before the crash: all of part 1 is taken now.
+    assert_eq!(send(&back, 1, sound(1, 0, 8_000)).unwrap(), Answer::Taken);
+    assert_eq!(
+        send(&back, 2, sound(1, 8_000, 8_000)).unwrap(),
+        Answer::Taken
+    );
+    assert_eq!(send(&back, 3, cut(1)).unwrap(), Answer::Taken);
+    assert!(matches!(
+        send(&back, 4, frame(4)),
+        Err(SendError::NotAllowed { .. })
+    ));
+    drop(back);
+    after.hub.tick();
+    let messages = again.pull_all();
+    let expected: Vec<(u32, String)> = vec![
+        (1, "phrase 16000".to_owned()),
+        (2, "discarded".to_owned()),
+        (3, "discarded".to_owned()),
+        (4, "phrase 16000".to_owned()),
+        (5, "phrase 16000".to_owned()),
+    ];
+    assert_eq!(endings(&messages), expected, "zero loss, nothing missing");
+    assert!(last_readiness(&messages).missing.is_empty());
+    drop(before);
+}
+
+// covers: REQ-SERVER-039
+#[test]
+fn held_parts_that_never_come_after_a_crash_end_when_the_hold_would_have() {
+    let (before, after, _lease, again) = crashed_while_holding();
+    // The hold was made at the end of the handover wait; it ends the resume time after it, on
+    // the clock of the hub before the crash.
+    let held_at = 1_000 + HANDOVER_WAIT_MS;
+    let until = held_at + RESUME_SECONDS * 1_000;
+    let now = after.now().0;
+    after.clock.advance(DurationMs(until - now - 1));
+    after.hub.tick();
+    let messages = again.pull_all();
+    assert!(endings(&messages).is_empty(), "{:?}", endings(&messages));
+    after.clock.advance(DurationMs(1));
+    after.hub.tick();
+    after.clock.advance(DurationMs(2_000));
+    after.hub.tick();
+    after.clock.advance(DurationMs(2_000));
+    after.hub.tick();
+    let messages = again.pull_all();
+    // As without a crash (`held_parts_that_never_come_are_missing`), but the sound of part 1 that
+    // came before the crash went with the hub, as all sound in hand does: part 1 is missing with
+    // the parts that never came.
+    let expected: Vec<(u32, String)> = vec![
+        (1, "missing to 3".to_owned()),
+        (4, "phrase 16000".to_owned()),
+        (5, "phrase 16000".to_owned()),
+    ];
+    assert_eq!(endings(&messages), expected);
+    assert_eq!(
+        last_readiness(&messages).missing,
+        vec![(PartNo(1), PartNo(3))]
+    );
+    drop(before);
+}

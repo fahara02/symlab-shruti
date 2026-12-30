@@ -7,15 +7,19 @@
 //! (`Command::Reserve`) for the hub's resume time, welcomes the new speaker after them, and ends
 //! the old session as replaced. The replaced speaker that comes back with its lease may send
 //! what the hub holds for it, and nothing else; once it leaves, the held parts it did not send
-//! are discarded. Held parts that never come are missing, as any part that never arrived.
+//! are discarded. Held parts that never come are missing, as any part that never arrived. The
+//! hold and its end are journalled (`journal::hold`), so a new hub after a crash or a restart
+//! holds the same parts again until the same moment, for the same lease.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::PoisonError;
 
 use shruti_core::{
     Answer, Command, DurationMs, InternalFault, PartNo, SampleOffset, Samples, Seq, TimeMs,
 };
 
 use super::{Attached, Context, Joining, Member, Room, STEP_PER_COMMAND};
+use crate::journal::hold::{Hold, HubRecord};
 use crate::message::{ClientCommand, CloseReason, ServerMessage};
 use crate::outbox::{self, Outbox, SharedOutbox};
 use crate::role::{Caller, Role};
@@ -215,12 +219,16 @@ impl Room {
             return;
         };
         let timed_out = self.members.contains_key(&pending.old);
+        let held = timed_out && self.hold_for_replaced(context);
         if timed_out {
-            self.hold_for_replaced(context);
             self.close_member(pending.old, CloseReason::Replaced);
         }
         self.observe.handed_over(timed_out);
         let lease = self.fresh_lease();
+        if held && !self.journal_held(context) {
+            close_queue(&pending.outbox, CloseReason::JournalFailed);
+            return;
+        }
         let most = pending.resume_events_max;
         let messages = self.catch_up((Role::Speaker, Some(lease)), pending.received, most);
         push_all(&pending.outbox, messages);
@@ -238,10 +246,10 @@ impl Room {
 
     /// Holds the old speaker's open part, a few parts after it and the sound it may still have
     /// (the time since its last sound came, and a margin), for the hub's resume time. Nothing is
-    /// held for a speaker with no open part: it was not taking sound.
-    fn hold_for_replaced(&mut self, context: &Context<'_>) {
+    /// held for a speaker with no open part: it was not taking sound. Whether it held.
+    fn hold_for_replaced(&mut self, context: &Context<'_>) -> bool {
         let (Some(first), sound_at) = self.open else {
-            return;
+            return false;
         };
         let dictation = self.driver.dictation();
         let (next, start) = dictation.next_free();
@@ -264,7 +272,8 @@ impl Room {
             end,
             wait_ms,
         };
-        if self.run(&command, context) == Answer::Taken {
+        let taken = self.run(&command, context) == Answer::Taken;
+        if taken {
             self.held = Some(Held {
                 lease: self.lease.clone(),
                 first,
@@ -277,6 +286,7 @@ impl Room {
             });
         }
         self.open.0 = None;
+        taken
     }
 
     /// The replaced speaker came back and left: the held parts it did not send are discarded,
@@ -298,6 +308,92 @@ impl Room {
             wait_ms: 0,
         };
         let _answer = self.run(&ends, context);
+        let released = HubRecord::Released { first: held.first };
+        let _written = self.journal_own(&released, context);
+    }
+
+    /// Journals the hold just made, with the leases given so far; false when the journal failed,
+    /// which ends the dictation.
+    fn journal_held(&mut self, context: &Context<'_>) -> bool {
+        let Some(held) = self.held.as_ref() else {
+            return true;
+        };
+        let record = HubRecord::Held(Hold {
+            lease: held.lease.clone(),
+            first: held.first,
+            last: held.last,
+            end: held.end,
+            until: held.until,
+            leases: self.leases,
+        });
+        self.journal_own(&record, context)
+    }
+
+    /// Writes one record of the hub's own; false when the journal failed, which ends the
+    /// dictation as a failed record of events does.
+    fn journal_own(&mut self, record: &HubRecord, context: &Context<'_>) -> bool {
+        let bytes = record.encode(context.now);
+        let written = context
+            .journal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .append(&self.id, &bytes)
+            .is_ok();
+        if !written {
+            self.end(CloseReason::JournalFailed);
+        }
+        written
+    }
+
+    /// After a rebuild: holds again what the journal says was held, neither ended nor released,
+    /// until the moment it was held until, so the replaced speaker comes back with its lease as
+    /// before. The parts committed since are not held again. Leases go on after those given.
+    pub(crate) fn hold_again(&mut self, records: Vec<HubRecord>, context: &Context<'_>) {
+        let mut holds = BTreeMap::new();
+        let mut latest = None;
+        for record in records {
+            match record {
+                HubRecord::Held(hold) => {
+                    self.leases = self.leases.max(hold.leases);
+                    latest = Some(hold.first);
+                    let _earlier = holds.insert(hold.first, hold);
+                }
+                HubRecord::Released { first } => {
+                    let _ended = holds.remove(&first);
+                }
+            }
+        }
+        for hold in holds.into_values() {
+            let is_latest = latest == Some(hold.first);
+            self.hold_one_again(hold, is_latest, context);
+        }
+    }
+
+    /// Holds one journalled hold again, if it has not ended; the latest is the room's own, which
+    /// the replaced speaker may come back to.
+    fn hold_one_again(&mut self, hold: Hold, latest: bool, context: &Context<'_>) {
+        let first = hold.first.max(self.driver.dictation().next_commit());
+        if hold.until.has_come(context.now) || first > hold.last {
+            return;
+        }
+        let command = Command::Reserve {
+            first,
+            last: hold.last,
+            end: hold.end,
+            wait_ms: hold.until.0.saturating_sub(context.now.0),
+        };
+        if self.run(&command, context) == Answer::Taken && latest {
+            self.held = Some(Held {
+                lease: hold.lease,
+                first,
+                last: hold.last,
+                end: hold.end,
+                open: (first == hold.first).then_some(first),
+                until: hold.until,
+                used: BTreeSet::new(),
+                member: None,
+            });
+        }
     }
 
     /// Runs one command of the hub's own and publishes its steps; its answer.
@@ -319,14 +415,7 @@ impl Room {
             .is_some_and(|pending| whose(&pending.caller))
         {
             if let Some(pending) = self.pending.take() {
-                let notify = {
-                    let mut queue = outbox::lock(&pending.outbox);
-                    queue.close(reason);
-                    queue.notify()
-                };
-                if let Some(notify) = notify {
-                    notify();
-                }
+                close_queue(&pending.outbox, reason);
             }
         }
     }
@@ -372,6 +461,18 @@ impl Held {
             let _new = self.used.insert(part);
         }
         held
+    }
+}
+
+/// Closes the queue of a session not in the room, with a reason, and wakes its transport.
+fn close_queue(outbox: &SharedOutbox, reason: CloseReason) {
+    let notify = {
+        let mut queue = outbox::lock(outbox);
+        queue.close(reason);
+        queue.notify()
+    };
+    if let Some(notify) = notify {
+        notify();
     }
 }
 
