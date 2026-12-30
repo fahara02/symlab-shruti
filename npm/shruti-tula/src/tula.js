@@ -2,6 +2,10 @@
 // (crates/shruti-tula/tests/vectors.json). Whole numbers only; the same texts give the same
 // counts and the same alignment as in Rust.
 
+import { canonicalLiteral, rewrite } from "./numbers.js";
+
+export { MAX_NUMBER_WORDS } from "./numbers.js";
+
 /** The most words a text may have for score, scoreCounts and keyterms. */
 export const MAX_WORDS = 20_000;
 /** The most characters (after normalisation) a text may have for cer. */
@@ -15,6 +19,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   stripPunctuation: true,
   foldWhitespace: true,
   digits: "keep",
+  numbers: "keep",
 });
 
 /** Nothing but the fixed steps: the text compared as written. */
@@ -23,6 +28,7 @@ export const EXACT_SETTINGS = Object.freeze({
   stripPunctuation: false,
   foldWhitespace: false,
   digits: "keep",
+  numbers: "keep",
 });
 
 /** Why texts were not scored: code "TOO_LONG" (with side, units, max) or "TOO_LONG_TO_ALIGN". */
@@ -88,26 +94,70 @@ function settingsOf(settings) {
   if (!["keep", "ascii", "bengali"].includes(merged.digits)) {
     throw new TypeError(`digits must be "keep", "ascii" or "bengali", not ${merged.digits}`);
   }
+  if (!["keep", "digits"].includes(merged.numbers)) {
+    throw new TypeError(`numbers must be "keep" or "digits", not ${merged.numbers}`);
+  }
   return merged;
 }
 
-/** The text as it is scored (see the crate's Normaliser for every step). */
+// One character as the settings say, with `digits` for the digits.
+function pushOne(out, original, s, digits) {
+  const code = original.codePointAt(0);
+  if (isZeroWidth(code)) return out;
+  if (s.stripPunctuation && isApostrophe(code)) return out;
+  const character = s.stripPunctuation && isMark(code) ? " " : digit(original, code, digits);
+  if (!s.lowercase) return pushCanonical(out, character);
+  // One character at a time, with no context, as Rust's char::to_lowercase.
+  for (const lower of character.toLowerCase()) out = pushCanonical(out, lower);
+  return out;
+}
+
+const isAsciiDigit = (character) => character !== undefined && character >= "0" && character <= "9";
+
+// The end of the digit literal starting at `at` (ASCII digits, "," or "." between two of them).
+function literalRun(characters, at) {
+  let end = at;
+  while (
+    isAsciiDigit(characters[end]) ||
+    (end > at && (characters[end] === "," || characters[end] === ".") && isAsciiDigit(characters[end + 1]))
+  ) {
+    end += 1;
+  }
+  return end;
+}
+
+// The normaliser's steps with every digit literal made canonical first (numbers: "digits").
+function normaliseLiterals(text, s) {
+  const characters = Array.from(String(text), (c) => digit(c, c.codePointAt(0), "ascii"));
+  let out = "";
+  let at = 0;
+  while (at < characters.length) {
+    const run = literalRun(characters, at);
+    if (run === at) {
+      out = pushOne(out, characters[at], s, "keep");
+      at += 1;
+      continue;
+    }
+    const literal = characters.slice(at, run);
+    const canonical = canonicalLiteral(literal.join(""));
+    if (canonical !== null) out += canonical;
+    else for (const each of literal) out = pushOne(out, each, s, "keep");
+    at = run;
+  }
+  return out;
+}
+
+/** The text as it is scored (see the crate's Normaliser and Normalisation for every step). */
 export function normalise(text, settings) {
   const s = settingsOf(settings);
   let out = "";
-  for (const original of String(text)) {
-    const code = original.codePointAt(0);
-    if (isZeroWidth(code)) continue;
-    if (s.stripPunctuation && isApostrophe(code)) continue;
-    const character = s.stripPunctuation && isMark(code) ? " " : digit(original, code, s.digits);
-    if (s.lowercase) {
-      // One character at a time, with no context, as Rust's char::to_lowercase.
-      for (const lower of character.toLowerCase()) out = pushCanonical(out, lower);
-    } else {
-      out = pushCanonical(out, character);
-    }
+  if (s.numbers === "digits") {
+    out = normaliseLiterals(text, s);
+  } else {
+    for (const original of String(text)) out = pushOne(out, original, s, s.digits);
   }
-  return s.foldWhitespace ? splitWords(out).join(" ") : out;
+  if (s.foldWhitespace) out = splitWords(out).join(" ");
+  return s.numbers === "digits" ? rewrite(out) : out;
 }
 
 function splitWords(text) {

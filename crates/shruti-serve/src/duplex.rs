@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use futures_util::{Stream, StreamExt as _};
-use shruti_server::ClientMessage;
+use shruti_server::{ClientMessage, ServerMessage};
 use tokio::sync::mpsc;
 
 use crate::link::Link;
@@ -21,6 +21,8 @@ pub enum Read {
     Command(ClientMessage),
     /// A sync.
     Sync(u64),
+    /// A message the transport answers itself, after everything queued (`lostOnDevice`).
+    Reply(ServerMessage),
     /// Something that does not fit; the session ends after saying so.
     Problem(String),
     /// The client left or its connection ended.
@@ -34,6 +36,7 @@ impl Read {
     fn control(self) -> Option<Control> {
         match self {
             Read::Sync(ask) => Some(Control::Sync(ask)),
+            Read::Reply(message) => Some(Control::Reply(message)),
             Read::Problem(problem) => Some(Control::Problem(problem)),
             Read::Leave => Some(Control::Leave),
             Read::Command(_) | Read::Nothing => None,
@@ -104,7 +107,7 @@ async fn read_all<Reads>(
         let Some(request) = read.control() else {
             continue;
         };
-        let last = !matches!(request, Control::Sync(_));
+        let last = !matches!(request, Control::Sync(_) | Control::Reply(_));
         let _pump_gone = control.send(request).await;
         if last {
             return;

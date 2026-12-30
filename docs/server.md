@@ -298,6 +298,7 @@ live = true                  # required: a streamer reads live words and hears n
 keyterms_max = 100           # the most key terms each stream is sent (the language's words)
 daily_seconds = 36000        # optional: seconds of sound a day it may be sent
 tenant_daily_seconds = 7200  # optional: seconds a day for one tenant
+skip_silent = true          # a part with no speech-like sound is answered empty, no member asked (off unless set)
 
 [profiles.inspection.settings]   # the settings of docs/javascript.md, in TOML
 language = "en"

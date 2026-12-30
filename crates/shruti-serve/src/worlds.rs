@@ -22,6 +22,10 @@ use crate::metrics::Metrics;
 use crate::placers;
 use crate::profiles::ProfilePlan;
 
+mod gates;
+
+use gates::{LiveGate, quiet, silent_answer};
+
 /// How a native worker is started: program, arguments, environment, start budget.
 pub type NativeParts = (
     PathBuf,
@@ -288,6 +292,7 @@ impl ConfigWorlds {
             tee,
             vocabulary,
             sound,
+            skip_silent: matches!(maker, Maker::Setu(router) if router.skip_silent),
         }))
     }
 
@@ -378,29 +383,6 @@ impl Worlds for ConfigWorlds {
     }
 }
 
-/// The live recogniser behind the kill switch: while the live pass is stopped it answers at
-/// once that its budget is spent, sending nothing; the record path never passes here.
-struct LiveGate {
-    inner: Box<dyn Recognise + Send>,
-    metrics: Arc<Metrics>,
-}
-
-impl Recognise for LiveGate {
-    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        if self.metrics.live_stopped() {
-            return Err(HearFailure::BudgetSpent);
-        }
-        self.inner.hear(request)
-    }
-
-    fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
-        if self.metrics.live_stopped() {
-            return Err(HearFailure::BudgetSpent);
-        }
-        self.inner.hear_keyed(request, key)
-    }
-}
-
 /// A shared worker as one dictation's recogniser: one clip at a time for all of them.
 struct SharedNative(Arc<Mutex<NativeRecogniser>>);
 
@@ -436,30 +418,8 @@ struct Metered {
     vocabulary: Option<(Arc<crate::hooks::HttpHooks>, DictationId)>,
     /// The marks and the dictation that keep each heard part's digest (`soundSha256`).
     sound: Option<(Arc<crate::marks::Marks>, DictationId)>,
-}
-
-/// A 20 ms frame at 16 kHz.
-const FRAME_SAMPLES: usize = 320;
-/// The mean sample size from which a frame counts as speech-like (quiet speech with the
-/// browser's gain off is still well above it in its voiced frames).
-const FRAME_VOICE_LEVEL: u64 = 200;
-
-/// Whether a clip is near-silent: fewer than one frame in twenty speech-like. Judged by frames,
-/// not by the clip's mean, so quiet real speech is not taken for silence.
-fn quiet(sound: &[i16]) -> bool {
-    let mut frames = 0_usize;
-    let mut voiced = 0_usize;
-    for frame in sound.chunks(FRAME_SAMPLES) {
-        frames = frames.saturating_add(1);
-        let sum = frame.iter().fold(0_u64, |sum, sample| {
-            sum.saturating_add(u64::from(sample.unsigned_abs()))
-        });
-        let count = u64::try_from(frame.len()).unwrap_or(u64::MAX).max(1);
-        if sum.checked_div(count).unwrap_or(0) >= FRAME_VOICE_LEVEL {
-            voiced = voiced.saturating_add(1);
-        }
-    }
-    voiced.saturating_mul(20) < frames
+    /// Whether a part without speech-like sound is answered empty without a call.
+    skip_silent: bool,
 }
 
 impl Metered {
@@ -516,17 +476,27 @@ impl Recognise for Metered {
             let digest = crate::marks::sound_sha256(request.sound);
             marks.heard(dictation.as_str(), part.0, digest);
         }
-        let merged = self.with_terms(request);
-        let mut with_terms = *request;
-        if quiet(request.sound) {
-            // A word list on a near-silent clip is how a recogniser comes to "hear" its terms in
-            // the silence: a quiet part is heard with none.
-            with_terms.words = &[];
-        } else if !merged.is_empty() {
-            with_terms.words = &merged;
-        }
-        let heard = self.inner.hear_keyed(&with_terms, key);
-        self.count(&heard, began);
+        let heard = if self.skip_silent && quiet(request.sound) {
+            // A part without speech-like sound is not sent to the recogniser at all: it costs a
+            // paid call and can only come back empty or invented. It is answered empty here, so
+            // the core ends it as silence, or as not understood when the client heard a voice.
+            self.metrics
+                .heard(&self.name, "silentSkipped", began.elapsed());
+            Ok(silent_answer())
+        } else {
+            let merged = self.with_terms(request);
+            let mut with_terms = *request;
+            if quiet(request.sound) {
+                // A word list on a near-silent clip is how a recogniser comes to "hear" its
+                // terms in the silence: a quiet part is heard with none.
+                with_terms.words = &[];
+            } else if !merged.is_empty() {
+                with_terms.words = &merged;
+            }
+            let heard = self.inner.hear_keyed(&with_terms, key);
+            self.count(&heard, began);
+            heard
+        };
         if let (Some((spool, dictation, plan)), Some(part)) = (&self.tee, request.part) {
             spool.keep(
                 (dictation, part.0),
@@ -552,6 +522,45 @@ impl Recognise for Unavailable {
 mod tests {
     use super::*;
     use shruti_core::{DurationMs, PartNo, SampleRate};
+
+    // covers: REQ-SERVE-054
+    #[test]
+    fn a_part_without_speech_like_sound_is_never_sent_to_the_recogniser() {
+        let inner =
+            ScriptedRecogniser::new(vec![Scripted::text("invented"), Scripted::text("said")]);
+        let calls = inner.calls();
+        let mut metered = Metered {
+            name: "accurate".to_owned(),
+            inner: Box::new(inner),
+            metrics: Arc::new(Metrics::new()),
+            tee: None,
+            vocabulary: None,
+            sound: None,
+            skip_silent: true,
+        };
+        // Room noise: a few frames over the level, far fewer than one in twenty.
+        let mut room = vec![20_i16; 32_000];
+        room.iter_mut().take(640).for_each(|sample| *sample = 900);
+        let request = Request::new(&room, SampleRate(16_000), "en", DurationMs(2_000));
+        let silent = metered.hear_keyed(&request, 1).unwrap();
+        assert_eq!(silent.heard.text.as_str(), "");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "no call for silence"
+        );
+        // Quiet speech: most frames just over the level.
+        let quiet_speech: Vec<i16> = (0..32_000)
+            .map(|n| if n % 2 == 0 { 260 } else { -260 })
+            .collect();
+        let request = Request::new(&quiet_speech, SampleRate(16_000), "en", DurationMs(2_000));
+        assert!(metered.hear_keyed(&request, 2).is_ok());
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "speech is heard"
+        );
+    }
 
     // covers: REQ-SERVE-050
     #[test]

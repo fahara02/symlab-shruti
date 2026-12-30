@@ -9,6 +9,7 @@
 //! keyterms_max = { scribe = 100, deepgram = 100 }
 //! daily_seconds = { scribe = 36000 }   # metered members; others (on-box) are never held back
 //! tenant_daily_seconds = 7200          # per tenant, on metered members
+//! skip_silent = true                   # no member is asked about a part with no speech-like sound
 //! ```
 //!
 //! Hedging is off unless `hedge_ms` is set, and a hedge starts only after the first member has
@@ -48,6 +49,10 @@ pub struct SetuSection {
     /// Whether it reads live words.
     #[serde(default)]
     pub live: bool,
+    /// Whether a part without speech-like sound is answered empty without asking any member
+    /// (no paid call for silence). Off unless set.
+    #[serde(default)]
+    pub skip_silent: bool,
 }
 
 /// The router and its members, not started.
@@ -59,6 +64,8 @@ pub struct SetuPlan {
     pub settings: RouterSettings,
     /// What it may spend.
     pub limits: SpendLimits,
+    /// Whether silence is answered without asking any member.
+    pub skip_silent: bool,
 }
 
 /// The router and its members, started, with the spend book its routers share.
@@ -69,6 +76,8 @@ pub struct SetuMaker {
     pub settings: RouterSettings,
     /// What is spent, shared by every dictation's router.
     pub book: SpendBook,
+    /// Whether silence is answered without asking any member.
+    pub skip_silent: bool,
 }
 
 /// Starts a plan: its members are started and its spend book is opened.
@@ -83,6 +92,7 @@ pub fn start(plan: &SetuPlan) -> SetuMaker {
         members,
         settings: plan.settings.clone(),
         book: SpendBook::new(plan.limits.clone()),
+        skip_silent: plan.skip_silent,
     }
 }
 
@@ -124,6 +134,7 @@ pub fn plan(
         members,
         settings,
         limits,
+        skip_silent: section.skip_silent,
     })
 }
 

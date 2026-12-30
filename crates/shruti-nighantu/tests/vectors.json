@@ -1,0 +1,450 @@
+{
+  "lexicons": {
+    "main": {
+    "units": [],
+    "terms": [
+      { "id": "city-dhaka", "text": "Dhaka", "aliases": [], "prior": 0 },
+      { "id": "city-chattogram", "text": "Chattogram", "aliases": ["Chittagong"], "prior": 0 },
+      { "id": "city-sylhet", "text": "Sylhet", "aliases": [], "prior": 0 },
+      { "id": "city-new-york", "text": "New York", "aliases": [], "prior": 0 },
+      { "id": "city-york", "text": "York", "aliases": [], "prior": 0 },
+      { "id": "part-turbine-7", "text": "Turbine-7", "aliases": [], "prior": 0 },
+      { "id": "part-gearbox", "text": "Gearbox", "aliases": [], "prior": 0 },
+      { "id": "part-flywheel", "text": "Flywheel", "aliases": [], "prior": 0 },
+      { "id": "person-rahim", "text": "Rahim Uddin", "aliases": ["রহিম উদ্দিন"], "prior": 0 },
+      { "id": "person-karim", "text": "Karim", "aliases": [], "prior": 0 },
+      { "id": "person-kareem", "text": "Kareem", "aliases": [], "prior": 0 },
+      { "id": "product-brightline", "text": "Brightline Pro", "aliases": [], "prior": 0 },
+      { "id": "product-axo", "text": "Axo", "aliases": [], "prior": 0 }
+    ] },
+    "quantities": {
+    "units": ["rev", "Nm"],
+    "terms": [
+      { "id": "part-turbine-7", "text": "Turbine-7", "aliases": [], "prior": 0 },
+      { "id": "part-gearbox", "text": "Gearbox", "aliases": [], "prior": 0 },
+      { "id": "part-valve-25", "text": "Valve 25", "aliases": [], "prior": 0 },
+      { "id": "person-karim", "text": "Karim", "aliases": [], "prior": 5 },
+      { "id": "person-kareem", "text": "Kareem", "aliases": [], "prior": 0 },
+      { "id": "city-a", "text": "Sylhet", "aliases": [], "prior": 0 },
+      { "id": "city-b", "text": "Sylhet", "aliases": [], "prior": 3 },
+      { "id": "city-dhaka", "text": "Dhaka", "aliases": [], "prior": 0 }
+    ] },
+    "bengali": {
+    "units": [],
+    "terms": [
+      { "id": "city-ctg", "text": "চট্টগ্রাম", "aliases": [], "prior": 0 },
+      { "id": "city-kolkata", "text": "কলকাতা", "aliases": ["Kolkata"], "prior": 0 },
+      { "id": "place-bari", "text": "বাড়ি", "aliases": [], "prior": 0 },
+      { "id": "thing-bank", "text": "ব্যাংক", "aliases": [], "prior": 0 },
+      { "id": "person-hasan", "text": "হাসান", "aliases": ["Hasan"], "prior": 0 }
+    ] }
+  },
+  "keys": [
+    ["Dhaka", "Dhaka", "DK"],
+    ["Dakha", "Dakha", "DK"],
+    ["ঢাকা", "dhaka", "DK"],
+    ["turbine-7", "turbine-7", "TRBN7"],
+    ["Sylhet", "Sylhet", "SLT"],
+    ["সিলেট", "silet", "SLT"],
+    ["Philip", "Philip", "FLP"],
+    ["Vikram", "Vikram", "BKRM"],
+    ["Bikram", "Bikram", "BKRM"],
+    ["Hasan", "Hasan", "HSN"],
+    ["হাসান", "hasan", "HSN"],
+    ["Aziz", "Aziz", "AJ"],
+    ["Gearbox", "Gearbox", "GRBKS"],
+    ["Cecil", "Cecil", "SL"],
+    ["কলম", "klm", "KLM"],
+    ["ব্যাংক", "byangk", "BNK"],
+    ["bank", "bank", "BNK"],
+    ["চট্টগ্রাম", "chttgram", "CTGRM"],
+    ["বাড়ি", "bari", "BR"],
+    ["Wright", "Wright", "RGT"],
+    ["Hhh", "Hhh", ""],
+    ["x", "x", "KS"],
+    ["", "", ""]
+  ],
+  "cases": [
+    {
+      "name": "exact", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Check Turbine-7 today",
+      "proposals": [
+        { "span": [6, 15], "heard": "Turbine-7", "termId": "part-turbine-7", "termText": "Turbine-7", "matched": "Turbine-7", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "folded", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "we flew to DHAKA and newyork",
+      "proposals": [
+        { "span": [11, 16], "heard": "DHAKA", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] },
+        { "span": [21, 28], "heard": "newyork", "termId": "city-new-york", "termText": "New York", "matched": "New York", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "diacritics", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Dhākä (Gearbox), then",
+      "proposals": [
+        { "span": [0, 5], "heard": "Dhākä", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] },
+        { "span": [7, 14], "heard": "Gearbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "digits", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "turbine ৭",
+      "proposals": [
+        { "span": [0, 9], "heard": "turbine ৭", "termId": "part-turbine-7", "termText": "Turbine-7", "matched": "Turbine-7", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "edits", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "the gearbx, the gaerbox and the flywhel",
+      "proposals": [
+        { "span": [4, 10], "heard": "gearbx", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 758, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] },
+        { "span": [16, 23], "heard": "gaerbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 758, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] },
+        { "span": [32, 39], "heard": "flywhel", "termId": "part-flywheel", "termText": "Flywheel", "matched": "Flywheel", "scorePermille": 775, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "short", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": false, "folded": false, "edit": true, "phonetic": false, "transliterated": false }, "priorBandPermille": 0 },
+      "text": "Axe Yolk Silet Sylhte",
+      "proposals": [
+        { "span": [4, 8], "heard": "Yolk", "termId": "city-york", "termText": "York", "matched": "York", "scorePermille": 650, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] },
+        { "span": [15, 21], "heard": "Sylhte", "termId": "city-sylhet", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 734, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "two edits", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Chotogram",
+      "proposals": [
+        { "span": [0, 9], "heard": "Chotogram", "termId": "city-chattogram", "termText": "Chattogram", "matched": "Chattogram", "scorePermille": 700, "kind": "edit", "distance": 2,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "phonetic", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Silet and Raheem Udin",
+      "proposals": [
+        { "span": [0, 5], "heard": "Silet", "termId": "city-sylhet", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 600, "kind": "phonetic",
+          "others": [],
+          "attached": [] },
+        { "span": [10, 21], "heard": "Raheem Udin", "termId": "person-rahim", "termText": "Rahim Uddin", "matched": "Rahim Uddin", "scorePermille": 650, "kind": "phonetic",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "transliterated", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "আমি ঢাকা যাব, সিলেট থেকে",
+      "proposals": [
+        { "span": [4, 8], "heard": "ঢাকা", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 900, "kind": "transliterated",
+          "others": [],
+          "attached": [] },
+        { "span": [14, 19], "heard": "সিলেট", "termId": "city-sylhet", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 600, "kind": "transliterated",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "bengali alias", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "রহিম উদ্দিন",
+      "proposals": [
+        { "span": [0, 11], "heard": "রহিম উদ্দিন", "termId": "person-rahim", "termText": "Rahim Uddin", "matched": "রহিম উদ্দিন", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "multi-word", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "try the bright line pro, new yrok",
+      "proposals": [
+        { "span": [8, 23], "heard": "bright line pro", "termId": "product-brightline", "termText": "Brightline Pro", "matched": "Brightline Pro", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] },
+        { "span": [25, 33], "heard": "new yrok", "termId": "city-new-york", "termText": "New York", "matched": "New York", "scorePermille": 758, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "joined and split", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Brightlinepro and gear box",
+      "proposals": [
+        { "span": [0, 13], "heard": "Brightlinepro", "termId": "product-brightline", "termText": "Brightline Pro", "matched": "Brightline Pro", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] },
+        { "span": [18, 26], "heard": "gear box", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "overlap", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "new york, New York, new York",
+      "proposals": [
+        { "span": [0, 8], "heard": "new york", "termId": "city-new-york", "termText": "New York", "matched": "New York", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] },
+        { "span": [10, 18], "heard": "New York", "termId": "city-new-york", "termText": "New York", "matched": "New York", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] },
+        { "span": [24, 28], "heard": "York", "termId": "city-york", "termText": "York", "matched": "York", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "others", "lexicon": "main",
+      "settings": { "minScorePermille": 500, "maxProposals": 32, "maxOthers": 5, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Karem",
+      "proposals": [
+        { "span": [0, 5], "heard": "Karem", "termId": "person-kareem", "termText": "Kareem", "matched": "Kareem", "scorePermille": 734, "kind": "edit", "distance": 1,
+          "others": [{ "termId": "person-karim", "termText": "Karim", "matched": "Karim", "scorePermille": 700, "kind": "edit", "distance": 1 }],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "at most two", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 2, "maxOthers": 0, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Dhaka Sylhet Gearbox Karem",
+      "proposals": [
+        { "span": [6, 12], "heard": "Sylhet", "termId": "city-sylhet", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] },
+        { "span": [13, 20], "heard": "Gearbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "strict", "lexicon": "main",
+      "settings": { "minScorePermille": 601, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Silet Dhaks",
+      "proposals": [
+        { "span": [6, 11], "heard": "Dhaks", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 700, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "no exact", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": false, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Dhaka",
+      "proposals": [
+        { "span": [0, 5], "heard": "Dhaka", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "nothing", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "",
+      "proposals": []
+    },
+    {
+      "name": "calm", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "the weather is calm",
+      "proposals": []
+    },
+    {
+      "name": "zero width", "lexicon": "main",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Gear\u200cbox Dha'ka",
+      "proposals": [
+        { "span": [0, 8], "heard": "Gear\u200cbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] },
+        { "span": [9, 15], "heard": "Dha'ka", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "latin to bengali", "lexicon": "bengali",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "chottogram, Kolkatta and bari",
+      "proposals": [
+        { "span": [0, 10], "heard": "chottogram", "termId": "city-ctg", "termText": "চট্টগ্রাম", "matched": "চট্টগ্রাম", "scorePermille": 650, "kind": "transliterated",
+          "others": [],
+          "attached": [] },
+        { "span": [12, 20], "heard": "Kolkatta", "termId": "city-kolkata", "termText": "কলকাতা", "matched": "Kolkata", "scorePermille": 758, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "bengali forms", "lexicon": "bengali",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "বাড়ি বা\u200cড়ি কলখতা",
+      "proposals": [
+        { "span": [0, 5], "heard": "বাড়ি", "termId": "place-bari", "termText": "বাড়ি", "matched": "বাড়ি", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] },
+        { "span": [6, 11], "heard": "বা\u200cড়ি", "termId": "place-bari", "termText": "বাড়ি", "matched": "বাড়ি", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] },
+        { "span": [12, 17], "heard": "কলখতা", "termId": "city-kolkata", "termText": "কলকাতা", "matched": "কলকাতা", "scorePermille": 650, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "bank", "lexicon": "bengali",
+      "settings": { "minScorePermille": 500, "maxProposals": 32, "maxOthers": 5, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "bank, banking, Hashan",
+      "proposals": [
+        { "span": [0, 4], "heard": "bank", "termId": "thing-bank", "termText": "ব্যাংক", "matched": "ব্যাংক", "scorePermille": 600, "kind": "transliterated",
+          "others": [],
+          "attached": [] },
+        { "span": [15, 21], "heard": "Hashan", "termId": "person-hasan", "termText": "হাসান", "matched": "Hasan", "scorePermille": 700, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "amounts", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "turbine-7 500 mg, Gearbox ৫০০ মি.গ্রা.",
+      "proposals": [
+        { "span": [0, 9], "heard": "turbine-7", "termId": "part-turbine-7", "termText": "Turbine-7", "matched": "Turbine-7", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [{ "span": [10, 13], "text": "500", "kind": "number" }, { "span": [14, 16], "text": "mg", "kind": "unit" }] },
+        { "span": [18, 25], "heard": "Gearbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [{ "span": [26, 29], "text": "৫০০", "kind": "number" }, { "span": [30, 38], "text": "মি.গ্রা.", "kind": "unit" }] }
+      ]
+    },
+    {
+      "name": "before", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "2.5 ml Turbine-7 then 3 rev gearbx 1+0+1",
+      "proposals": [
+        { "span": [7, 16], "heard": "Turbine-7", "termId": "part-turbine-7", "termText": "Turbine-7", "matched": "Turbine-7", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [{ "span": [0, 3], "text": "2.5", "kind": "number" }, { "span": [4, 6], "text": "ml", "kind": "unit" }] },
+        { "span": [28, 34], "heard": "gearbx", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 758, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [{ "span": [35, 40], "text": "1+0+1", "kind": "pattern" }] }
+      ]
+    },
+    {
+      "name": "glued", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Gearbox 500mg, Dhaka ৩টা and 12 NM, 4Nm",
+      "proposals": [
+        { "span": [0, 7], "heard": "Gearbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [{ "span": [8, 11], "text": "500", "kind": "number" }, { "span": [11, 13], "text": "mg", "kind": "unit" }] },
+        { "span": [15, 20], "heard": "Dhaka", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [{ "span": [21, 22], "text": "৩", "kind": "number" }, { "span": [22, 24], "text": "টা", "kind": "unit" }] }
+      ]
+    },
+    {
+      "name": "plain digits", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "mg Gearbox 7th, Dhaka 5 kg Sylhet",
+      "proposals": [
+        { "span": [3, 10], "heard": "Gearbox", "termId": "part-gearbox", "termText": "Gearbox", "matched": "Gearbox", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [] },
+        { "span": [16, 21], "heard": "Dhaka", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [{ "span": [22, 23], "text": "5", "kind": "number" }, { "span": [24, 26], "text": "kg", "kind": "unit" }] },
+        { "span": [27, 33], "heard": "Sylhet", "termId": "city-b", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 1000, "kind": "exact",
+          "others": [{ "termId": "city-a", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 1000, "kind": "exact" }],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "no loose numbers", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "turbine 8, valve 2 5, valve 25, turbin-7",
+      "proposals": [
+        { "span": [22, 30], "heard": "valve 25", "termId": "part-valve-25", "termText": "Valve 25", "matched": "Valve 25", "scorePermille": 950, "kind": "folded",
+          "others": [],
+          "attached": [{ "span": [17, 18], "text": "2", "kind": "number" }, { "span": [19, 20], "text": "5", "kind": "number" }] },
+        { "span": [32, 40], "heard": "turbin-7", "termId": "part-turbine-7", "termText": "Turbine-7", "matched": "Turbine-7", "scorePermille": 758, "kind": "edit", "distance": 1,
+          "others": [],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "equal priors", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Sylhet",
+      "proposals": [
+        { "span": [0, 6], "heard": "Sylhet", "termId": "city-b", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 1000, "kind": "exact",
+          "others": [{ "termId": "city-a", "termText": "Sylhet", "matched": "Sylhet", "scorePermille": 1000, "kind": "exact" }],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "band", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 50 },
+      "text": "Karem",
+      "proposals": [
+        { "span": [0, 5], "heard": "Karem", "termId": "person-karim", "termText": "Karim", "matched": "Karim", "scorePermille": 700, "kind": "edit", "distance": 1,
+          "others": [{ "termId": "person-kareem", "termText": "Kareem", "matched": "Kareem", "scorePermille": 734, "kind": "edit", "distance": 1 }],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "no band", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Karem",
+      "proposals": [
+        { "span": [0, 5], "heard": "Karem", "termId": "person-kareem", "termText": "Kareem", "matched": "Kareem", "scorePermille": 734, "kind": "edit", "distance": 1,
+          "others": [{ "termId": "person-karim", "termText": "Karim", "matched": "Karim", "scorePermille": 700, "kind": "edit", "distance": 1 }],
+          "attached": [] }
+      ]
+    },
+    {
+      "name": "decimals", "lexicon": "quantities",
+      "settings": { "minScorePermille": 600, "maxProposals": 32, "maxOthers": 3, "layers": { "exact": true, "folded": true, "edit": true, "phonetic": true, "transliterated": true }, "priorBandPermille": 0 },
+      "text": "Dhaka 1,5 or ১.৫ and 2. then 3.x",
+      "proposals": [
+        { "span": [0, 5], "heard": "Dhaka", "termId": "city-dhaka", "termText": "Dhaka", "matched": "Dhaka", "scorePermille": 1000, "kind": "exact",
+          "others": [],
+          "attached": [{ "span": [6, 9], "text": "1,5", "kind": "number" }] }
+      ]
+    }
+  ]
+}

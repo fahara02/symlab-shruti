@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  Corpus, MAX_WORDS, TulaError, cer, keyterms, normalise, permille, ratioValue, score, scoreCounts,
+  Corpus, MAX_NUMBER_WORDS, MAX_WORDS, TulaError, cer, keyterms, normalise, permille, ratioValue, score, scoreCounts,
 } from "../index.js";
 
 const vectors = JSON.parse(readFileSync(new URL("../../../crates/shruti-tula/tests/vectors.json", import.meta.url)));
@@ -61,6 +61,45 @@ test("the command line scores a folder and a JSONL file", () => {
     assert.equal(out.corpus.werPermille, 125);
     const text = execFileSync(process.execPath, [bin, join(folder, "b.jsonl")], { encoding: "utf8" });
     assert.match(text, /WER 0\.0%/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("numbers in words and digits score alike only when asked", () => {
+  const reference = "the train has twenty-five cars and two hundred and five seats";
+  const hypothesis = "The train has 25 cars and 205 seats.";
+  assert.ok(score(reference, hypothesis).werPermille > 0);
+  assert.equal(score(reference, hypothesis, { numbers: "digits" }).werPermille, 0);
+  assert.equal(score("ট্রেন ২,৫০০ কিমি", "ট্রেন দুই হাজার পাঁচশ কিমি", { numbers: "digits" }).werPermille, 0);
+  const D = { numbers: "digits" };
+  for (const [text, expected] of [
+    ["three thousand four hundred", "3400"],
+    ["a hundred", "100"],
+    ["one point five", "1.5"],
+    ["1,500 and 15,00,000", "1500 and 1500000"],
+    ["সাড়ে তিন হাজার", "3500"],
+    ["দেড়শ আড়াই", "150 2.5"],
+    ["পাঁচশ কিলোমিটার 500km", "500 কিলোমিটার 500km"],
+    ["twenty first", "twenty first"],
+    ["একশো একশত", "100 100"],
+  ]) {
+    assert.equal(normalise(text, D), expected, text);
+  }
+  assert.equal(MAX_NUMBER_WORDS, 32);
+  assert.throws(() => normalise("one", { numbers: "words" }), TypeError);
+});
+
+test("the command line rewrites numbers with --numbers digits", () => {
+  const folder = mkdtempSync(join(tmpdir(), "tula-"));
+  try {
+    const file = join(folder, "n.jsonl");
+    writeFileSync(file, `${JSON.stringify({ id: "n", reference: "twenty-five km", hypothesis: "25 km" })}\n`);
+    const bin = fileURLToPath(new URL("../bin/tula.js", import.meta.url));
+    const kept = JSON.parse(execFileSync(process.execPath, [bin, file, "--json"], { encoding: "utf8" }));
+    assert.equal(kept.corpus.werPermille, 667);
+    const digits = JSON.parse(execFileSync(process.execPath, [bin, file, "--numbers", "digits", "--json"], { encoding: "utf8" }));
+    assert.equal(digits.corpus.werPermille, 0);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

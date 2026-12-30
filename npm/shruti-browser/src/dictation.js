@@ -88,6 +88,62 @@ export class Dictation {
     }
     this.session = session;
     if (this.id === null) this.id = session.dictationId;
+    if (this.sessionRole === "speaker") this.reportLost().catch(() => {});
+  }
+
+  /**
+   * Tells the hub of parts whose kept sound could not be opened on this device (a lost key):
+   * `lostOnDevice` per run of parts, through the speaker session. The report stays in the
+   * journal until the hub took it.
+   */
+  async reportLost() {
+    const journal = this.env.journal;
+    if (!journal?.lostReports || this.sessionRole !== "speaker" || this.env.reportLost === false || this.id === null) return;
+    this.lostSending ??= new Set();
+    const id = this.id;
+    for (const report of await journal.lostReports(id)) {
+      if (this.lostSending.has(report.key) || id !== this.id) continue;
+      this.lostSending.add(report.key);
+      const command = { kind: "lostOnDevice", part: report.part, last: report.last, why: report.why, bytes: report.bytes };
+      this.enqueue((session) =>
+        session.send(command).then(
+          (answer) => {
+            this.lostSending.delete(report.key);
+            if (answer?.kind === "taken" || answer?.kind === "alreadyHad") journal.lostSent(id, report.key).catch(() => {});
+            return answer;
+          },
+          (error) => {
+            this.lostSending.delete(report.key);
+            throw error;
+          },
+        ),
+      );
+    }
+  }
+
+  // ---- the room on the device ------------------------------------------------------------
+
+  /** True for a dictation nothing was recorded into yet (here, or at the hub as far as it said). */
+  isNewRecording() {
+    return !this.spokeOnce && this.nextPart === 0 && this.nextStart === 0 && this.pending.size === 0;
+  }
+
+  /** The hard cap is reached: the capture stops at its exact sample, its last part kept. */
+  async quotaPause() {
+    if (!this.capture || this.quotaFull || this.ended) return;
+    this.quotaFull = true;
+    await this.stopCapture("quotaFull");
+    this.paused = { part: this.nextPart, offset: 0 };
+    this.enqueue((s) => s.send({ kind: "pause" }));
+    this.changed();
+  }
+
+  /** Room is free again: the speaking tab is asked to start its microphone again. */
+  quotaResume() {
+    if (!this.quotaFull) return;
+    this.quotaFull = false;
+    if (this.speakerTab !== null) this.env.post(this.speakerTab, { t: "resumeWanted", dictationId: this.id });
+    this.changed();
   }
 
   /** Connects with this hello as this role. */
@@ -417,7 +473,11 @@ export class Dictation {
     // Rows of parts the hub already finished go now; only the others are sent again.
     await journal.heal?.(id);
     if (id !== this.id) return;
-    for (const row of await journal.from(id, part, offset)) {
+    const rows = await journal.from(id, part, offset);
+    if (id !== this.id) return;
+    // Parts found unreadable on the way are told to the hub first.
+    await this.reportLost();
+    for (const row of rows) {
       if (id !== this.id) return;
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
       if (row.kind === "cut") this.sendCut(row.part, row.partStart, row.length, row.voiced, row.mark);
@@ -440,6 +500,16 @@ export class Dictation {
   async speak(tabId, consume, steal, source = "mic", captureId = null) {
     if (this.ended) throw coded("ended", "the dictation ended");
     if (this.tabs.get(tabId)?.role !== "speaker") throw coded("notSpeaker", "this tab is not the speaker");
+    const quota = this.env.quota;
+    if (quota) {
+      // A new recording needs room under the soft cap; one under way may go on until the hard cap.
+      try {
+        if (this.isNewRecording()) await quota.mayStart();
+        else if (this.quotaFull || !quota.mayWrite()) throw coded("quotaFull", "the device's room for kept sound is full");
+      } catch (error) {
+        throw Object.assign(coded("quotaFull", error.message), { detail: quota.status() });
+      }
+    }
     if (this.capture && this.capture.tabId !== tabId) {
       if (!steal) throw coded("speakerElsewhere", "another tab speaks");
       this.tabs.get(this.capture.tabId).replaced = true;
@@ -493,6 +563,7 @@ export class Dictation {
       live: !this.feeding, label: null, saidAtMs: null, queue: [], partStart: this.nextStart, lookBack,
     };
     this.capture = capture;
+    this.spokeOnce = true;
     // Ison's port stays open until Ison ends the capture (it drains then), even after this side
     // stopped taking its sound; only then, or after a backstop, is the port closed.
     capture.close = consume((event) => {
@@ -542,7 +613,15 @@ export class Dictation {
     for (const cut of cutter.push(pcm)) {
       const boundary = cut.partStart + cut.length;
       this.release(capture, boundary);
-      this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
+      if (this.silentPart(cutter, cut)) {
+        // Under voicedRule "share" a part without speech-like sound is dropped here, so no
+        // recogniser is asked about silence; its samples count as discarded, not sent.
+        this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - cut.length);
+        this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + cut.length;
+        this.discard(capture.part, cut.partStart).catch(() => {});
+      } else {
+        this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
+      }
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
@@ -550,6 +629,11 @@ export class Dictation {
     }
     this.release(capture, chunkStart + pcm.length - capture.lookBack);
     this.nextPart = capture.part;
+  }
+
+  /** A part the cutter judged silent under voicedRule "share": it is discarded, never heard. */
+  silentPart(cutter, cut) {
+    return cutter.policy?.voicedRule === "share" && cut.voiced === false;
   }
 
   /** Sends the queued samples before global sample `upTo` to the open part. */
@@ -630,7 +714,13 @@ export class Dictation {
     // What waited for the look-back belongs to the last part: it goes now.
     this.release(capture, Number.MAX_SAFE_INTEGER);
     let kept = Promise.resolve();
-    if (last && last.length < TAIL_SAMPLES_MIN) {
+    // A scrap too short to hold words is dropped, except at a pause for room: nothing is dropped then.
+    if (last && this.silentPart(capture.cutter, last) && why !== "quotaFull") {
+      this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
+      this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + last.length;
+      kept = this.discard(capture.part, last.partStart);
+      capture.part += 1;
+    } else if (last && last.length < TAIL_SAMPLES_MIN && why !== "quotaFull") {
       // A scrap too short to hold words: dropped, so no recogniser is asked about it.
       this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
       kept = this.discard(capture.part, last.partStart);
@@ -720,6 +810,7 @@ export class Dictation {
     if (tab.replaced) return { kind: "replaced" };
     if (this.micFailed && tab.role === "speaker" && !this.capture) return { kind: "micFailed", code: this.micFailed };
     if (this.link === "connecting") return { kind: "connecting", attempt: 0 };
+    if (this.quotaFull && !this.capture) return { kind: "quotaFull", part: this.paused?.part ?? this.nextPart, offset: 0 };
     if (this.capture?.tabId === tabId) {
       if (this.link === "offline") return { kind: "offline", keptParts: this.pending.size };
       return { kind: "speaking", part: this.capture.part, offset: this.capture.sent ?? 0, heardAtMs: this.heardAtMs };

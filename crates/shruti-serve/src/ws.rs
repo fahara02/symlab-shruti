@@ -92,13 +92,23 @@ async fn session(served: Arc<Served>, caller: Caller, socket: WebSocket) {
     let dictation = link
         .session()
         .map(|session| session.dictation().as_str().to_owned());
+    let (lost_served, lost_link) = (Arc::clone(&served), link.clone());
     let reads = stream.map(move |message| {
         heard.store(true, Ordering::Relaxed);
-        let (read, mark) = read(message);
+        let (read, mark, lost) = read(message);
         if let (Some(mark), Some(dictation)) = (mark, &dictation) {
             marks.keep(dictation, mark);
         }
-        read
+        // A report of parts lost on the device is the hub's own to answer, after what is queued.
+        match lost {
+            Some((ask, lost)) => Read::Reply(crate::device_lost::take(
+                &lost_served,
+                &lost_link,
+                ask,
+                lost,
+            )),
+            None => read,
+        }
     });
     duplex::run(Arc::clone(&served), link, (pump, control), reads).await;
     // The socket closes only once the client is detached, so a client that saw it close may
@@ -157,11 +167,31 @@ fn problem_text(path: &str, problem: &str) -> String {
     problem_json(&JsonProblem::new(path, problem)).to_string()
 }
 
-/// One message of the socket, as the reading half sees it.
-fn read(message: Result<Message, axum::Error>) -> (Read, Option<crate::marks::PartMark>) {
+/// A report of parts lost on the device: its ask and what was lost.
+type Lost = (u64, crate::device_lost::LostOnDevice);
+
+/// One message of the socket, as the reading half sees it, with the marks of a cut or a report
+/// of parts lost on the device.
+fn read(
+    message: Result<Message, axum::Error>,
+) -> (Read, Option<crate::marks::PartMark>, Option<Lost>) {
+    if let Ok(Message::Text(text)) = &message
+        && let Some(lost) = crate::device_lost::read(text.as_str())
+    {
+        return match lost {
+            Ok(lost) => (Read::Nothing, None, Some(lost)),
+            Err(problem) => (
+                Read::Problem(problem_json(&problem).to_string()),
+                None,
+                None,
+            ),
+        };
+    }
     let read = match message {
         Ok(Message::Text(text)) => match read_client_frame_marked(text.as_str()) {
-            Ok((ClientFrame::Command(command), mark)) => return (Read::Command(command), mark),
+            Ok((ClientFrame::Command(command), mark)) => {
+                return (Read::Command(command), mark, None);
+            }
             Ok((ClientFrame::Sync(ask), _)) => Read::Sync(ask),
             Ok((ClientFrame::Hello(_), _)) => {
                 Read::Problem(problem_text("message.kind", "a session has one hello"))
@@ -175,7 +205,7 @@ fn read(message: Result<Message, axum::Error>) -> (Read, Option<crate::marks::Pa
         Ok(Message::Ping(_) | Message::Pong(_)) => Read::Nothing,
         Ok(Message::Close(_)) | Err(_) => Read::Leave,
     };
-    (read, None)
+    (read, None, None)
 }
 
 /// Writes what the pump gives as text messages, each within the send limit, and pings the client

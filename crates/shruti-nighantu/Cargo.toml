@@ -1,0 +1,19 @@
+[package]
+name = "shruti-nighantu"
+description = "Nighantu, the term matcher: finds the spans of recognised text that are probably a misheard term of a host's list (exact, folded, edit distance, a Latin sound key, Bengali to Latin transliteration) and proposes candidates with whole-number scores. Never rewrites text; deterministic; a JavaScript port is checked against shared vectors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+publish = true
+
+[dependencies]
+shruti-tula = { path = "../shruti-tula", version = "1.0.0" }
+
+[lints]
+workspace = true

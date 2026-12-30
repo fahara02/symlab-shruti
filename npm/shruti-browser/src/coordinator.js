@@ -6,6 +6,8 @@
 import { Dictation, coded } from "./dictation.js";
 
 const TOKEN_WAIT_MS = 10_000;
+/** The longest a refused capture port stays open waiting for its end. */
+const REFUSED_PORT_BACKSTOP_MS = 6_000;
 
 export class Coordinator {
   /**
@@ -23,6 +25,63 @@ export class Coordinator {
     this.stats = { partsSent: 0, partsResent: 0, partsDropped: 0, reconnects: 0, previewsShed: 0, lastAckAtMs: null };
     this.speakerSilentMs = env.speakerSilentMs ?? 3_000;
     this.heartbeat = env.every?.(1_000, () => this.checkSpeakers()) ?? null;
+    /** Journal events told before any tab joined: the first tab hears them. */
+    this.journalBacklog = [];
+    this.useJournal(env.journal ?? null);
+    if (env.quota) {
+      env.quota.onEvent = (event) => this.quotaChanged(event);
+      this.quotaTimer = env.every?.(env.quotaEveryMs ?? 30_000, () => env.quota.refresh()) ?? null;
+    }
+  }
+
+  /**
+   * The device journal from now on (another person signed in): its lost keys and evictions are
+   * told to the app, and what it writes and frees is counted against the quota.
+   */
+  useJournal(journal) {
+    this.env.journal = journal;
+    if (!journal) return;
+    const told = { keyLost: journal.onKeyLost, evicted: journal.onEvicted, wrote: journal.onWrote, freed: journal.onFreed };
+    journal.onKeyLost = (report) => {
+      told.keyLost?.(report);
+      this.journalEvent({ kind: "keyLost", ...report });
+      // The hub hears of it too, through the dictation's speaker session when there is one.
+      for (const d of this.dictations.values()) if (d.id === report.dictationId) d.reportLost().catch(() => {});
+    };
+    journal.onEvicted = (report) => {
+      told.evicted?.(report);
+      this.journalEvent({ kind: "evicted", ...report });
+    };
+    journal.onWrote = (bytes) => {
+      told.wrote?.(bytes);
+      this.env.quota?.wrote(bytes);
+    };
+    journal.onFreed = (bytes) => {
+      told.freed?.(bytes);
+      this.env.quota?.freed(bytes);
+    };
+  }
+
+  /** Tells every tab of a journal event (`keyLost`, `evicted`, quota states), or keeps it for the first. */
+  journalEvent(event) {
+    if (this.tabs.size === 0) {
+      this.journalBacklog.push(event);
+      return;
+    }
+    for (const tabId of this.tabs.keys()) this.post(tabId, { t: "journal", event });
+  }
+
+  /**
+   * The quota's state changed. At the hard cap every capture pauses at its exact sample (nothing
+   * dropped); once room is free again the paused recordings may go on.
+   */
+  quotaChanged(event) {
+    this.journalEvent(event);
+    if (event.kind === "quotaFull") {
+      for (const d of this.dictations.values()) d.quotaPause().catch(() => {});
+    } else if (event.was === "quotaFull") {
+      for (const d of this.dictations.values()) d.quotaResume();
+    }
   }
 
   /** The heartbeat: each speaker's sound must keep coming. */
@@ -40,6 +99,7 @@ export class Coordinator {
   /** A tab connected. `post` sends it a message. */
   addTab(tabId, post) {
     this.tabs.set(tabId, { post });
+    for (const event of this.journalBacklog.splice(0)) this.post(tabId, { t: "journal", event });
     this.env.tabGone(tabId).then(() => this.removeTab(tabId));
   }
 
@@ -69,7 +129,8 @@ export class Coordinator {
       const value = await this.request(tabId, message);
       this.post(tabId, { t: "reply", req: message.req, ok: true, value });
     } catch (error) {
-      this.post(tabId, { t: "reply", req: message.req, ok: false, error: { code: error.code ?? "INVALID_OPTIONS", message: String(error.message ?? error) } });
+      const detail = error?.detail === undefined ? {} : { detail: error.detail };
+      this.post(tabId, { t: "reply", req: message.req, ok: false, error: { code: error.code ?? "INVALID_OPTIONS", message: String(error.message ?? error), ...detail } });
     }
   }
 
@@ -80,7 +141,7 @@ export class Coordinator {
       case "attach":
         return this.attach(tabId, m.dictationId, m.role, m.onBehalfOf);
       case "speak":
-        return this.dictation(m.dictationId).speak(tabId, (onEvent) => this.env.consume(m.port, onEvent), m.steal === true, m.source ?? "mic", m.captureId ?? null);
+        return this.speak(tabId, m);
       case "stopSpeaking":
         return this.speakerOnly(tabId, m.dictationId).stopCapture("stopped");
       case "pause":
@@ -109,6 +170,12 @@ export class Coordinator {
         return this.journalOrRefuse().purge(m.dictationId, "purged");
       case "purgeOwner":
         return this.journalOrRefuse().purgeOwner(m.owner);
+      case "signOut":
+        return this.journalOrRefuse().signOut({ discard: m.discard === true });
+      case "rotateKey":
+        return this.journalOrRefuse().rotateKey();
+      case "storageState":
+        return this.env.quota ? { state: this.env.quota.state, ...this.env.quota.status() } : null;
       case "dictations":
         return this.listFor(tabId);
       case "stats":
@@ -116,6 +183,49 @@ export class Coordinator {
       default:
         throw coded("INVALID_OPTIONS", `unknown request ${m.t}`);
     }
+  }
+
+  /**
+   * A tab asks to speak with Ison's capture port. A refused speak (speakerElsewhere,
+   * micElsewhere, quotaFull, ended …) never takes the port's sound, but the port is still read:
+   * its end is answered as drained at once, so the page's stop() of that capture never waits.
+   */
+  async speak(tabId, m) {
+    let taken = false;
+    try {
+      const consume = (onEvent) => {
+        taken = true;
+        return this.env.consume(m.port, onEvent);
+      };
+      return await this.dictation(m.dictationId).speak(tabId, consume, m.steal === true, m.source ?? "mic", m.captureId ?? null);
+    } catch (error) {
+      if (!taken) this.drainRefused(m.port);
+      throw error;
+    }
+  }
+
+  /** Reads a refused capture port only to answer its end; closed after it, or after a backstop. */
+  drainRefused(port) {
+    if (!port) return;
+    let closed = false;
+    let close = () => {};
+    const closeNow = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        close();
+      } catch {
+        // already closed
+      }
+    };
+    try {
+      close = this.env.consume(port, (event) => {
+        if (event?.type === "end" || event?.type === "error") setTimeout(closeNow, 0);
+      });
+    } catch {
+      return;
+    }
+    setTimeout(closeNow, REFUSED_PORT_BACKSTOP_MS).unref?.();
   }
 
   // ---- dictations ----------------------------------------------------------------------

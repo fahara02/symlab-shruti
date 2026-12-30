@@ -1,6 +1,6 @@
 //! Key terms: the rare words that matter most, counted apart from the word error rate.
 
-use crate::{MAX_WORDS, Normaliser, Ratio, Side, TulaError, wide, within};
+use crate::{MAX_WORDS, Normalise, Ratio, Side, TulaError, wide, within};
 
 /// One key term's counts.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +75,7 @@ pub fn keyterms(
     reference: &str,
     hypothesis: &str,
     terms: &[String],
-    normaliser: &Normaliser,
+    normaliser: &(impl Normalise + ?Sized),
 ) -> Result<KeytermScore, TulaError> {
     let said = normaliser.words(reference);
     within(Side::Reference, said.len(), MAX_WORDS)?;

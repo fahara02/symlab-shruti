@@ -82,6 +82,8 @@ pub struct Served {
     /// What is known of parts (`label`, `saidAtMs`, `rehomedFrom`, `soundSha256`), added to
     /// their phrases.
     pub marks: Arc<crate::marks::Marks>,
+    /// Parts clients lost on their devices (`lostOnDevice`), for the committer's pull.
+    pub device_lost: crate::device_lost::Reports,
 }
 
 impl Served {
@@ -105,6 +107,7 @@ impl Served {
             ticker: parts.ticker,
             metrics: parts.metrics,
             marks,
+            device_lost: crate::device_lost::Reports::default(),
             options: parts.options,
             sessions,
         })

@@ -6,6 +6,20 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `shruti-cut` and its JavaScript port (`npm/shruti-browser/src/cut.js`): each cut gives `voiced_frames` and `frames`
+  (`voicedFrames`, `frames` in JavaScript), the 20 ms frames judged a voice and all its frames. A new opt-in policy
+  field `voiced_rule` (`VoicedRule`, JavaScript `voicedRule`): `"any"`, the default, keeps today's cuts and `voiced`
+  (any one frame a voice); `"share"` makes a cut `voiced` only when speech-like, at least one frame in twenty a voice
+  (`speech_like`, `speechLike`), and merges silence: while the open part is not speech-like it is not cut at a pause,
+  but grows until a voice starts (cut `lead_in_ms` before it, when at least `min_part_ms` lies before) or until
+  `hard_max_ms`, with the new why `silence` (`CutWhy::Silence`). So under `"share"` a stretch of silence or room noise
+  becomes few parts, none voiced, instead of one part every `min_part_ms`. New policy field `lead_in_ms` (`leadInMs`,
+  default `LEAD_IN_MS_DEFAULT` = 100, at most 500 and `min_part_ms - 20`, refused as `PolicyError::LeadIn`). `Cut`
+  gains two fields, `CutWhy` a variant and `CutPolicy` two fields. Vectors gain the counts, per-case policy overrides
+  (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
+
 ### Added
 
 - `shruti-hear`: `World::listen`, a live pass fed with each part's sound as it arrives (trait `Listen`,
@@ -33,6 +47,45 @@ All notable changes to Symlab Shruti are documented here. The format follows
   IndexedDB, page hide and show, crash and hang), synthetic speech and a scripted recogniser. Every draw comes from
   the seed; a red result prints `seed=<n> scenario=<id>`. `node npm/shruti-maya/bin/maya.js --hub both --profile
   fast` runs in CI and before every release (`docs/maya.md`). Node.js built-ins only.
+- `shruti-nighantu`, Nighantu the term matcher, and its JavaScript twin `@fhr-den/symlab-shruti-nighantu`: given
+  recognised text and a list of terms (`Lexicon::new`, ids, aliases), `Lexicon::find` proposes the spans that are
+  probably a misheard term, with candidates scored in permille by layer (exact, folded, edit distance over Bengali-aware
+  units, a Latin sound key, Bengali to Latin transliteration). It never rewrites the text; the same lexicon and text
+  give the same proposals whatever the order of the terms; limits are refused with `NighantuError`; the port is checked
+  against `crates/shruti-nighantu/tests/vectors.json`. Numbers, patterns of counts (`1+0+1`) and units after a number
+  (`DEFAULT_UNITS`, more with `Lexicon::with_units`) are never matched loosely and come with the nearest proposal as
+  `attached`; `Term::prior` and `FindSettings::prior_band_permille` rank candidates of the same span.
+- `shruti-browser`: Sanchay, the device journal, with keys and a quota (`docs/host-api.md`, "The browser client's
+  device journal"); importable on its own as `@fhr-den/symlab-shruti-browser/sanchay`. Each recording is sealed under
+  its own AES-GCM key with a fresh nonce per row; recording keys are kept wrapped by a non-extractable per-person
+  wrapping key made at first use in IndexedDB. New `rotateKey()`, `signOut({ discard? })` (refused with `unsentKept`
+  while anything is unsent) and `storageState()`; `onJournal` hears `keyLost`, `evicted`, `quotaLow`, `quotaFull`,
+  `quotaOk` and `ephemeralStorage`; option `quota` (`softRatio`, `softBytes`, `hardBytes`, `everyMs`); tab state
+  `quotaFull`; error codes `unsentKept` and `quotaFull` with `error.detail`; drop reason `discarded`. A lost key is told
+  once to the app and to the hub (`lostOnDevice`) before the unreadable rows go.
+- `shruti-serve`: the `lostOnDevice` command (`part`, `last`, `why`, `bytes`), a speaker's report of parts lost on its
+  device; the hub answers it itself over WebSocket and HTTP and the committer's pull gives it once as
+  `{ kind: "lostOnDevice", dictationId, tenant, onBehalfOf, part, last, why, bytes }`. New module `device_lost`,
+  `Served::device_lost`, `duplex::Read::Reply` and `pump::Control::Reply`.
+
+### Fixed
+
+- `shruti-browser`: a refused `speak()` (`speakerElsewhere`, `micElsewhere`, `quotaFull`, `ended` …) still reads the
+  capture port it was handed and answers its end as drained at once, so the page's `stop()` of that capture no longer
+  waits for Ison's drain timeout.
+
+### Changed
+
+- `shruti-browser`: `journal.key` is optional and only opens rows an older version sealed under it; new rows use
+  Sanchay's own keys. The IndexedDB database is upgraded in place to version 2 (stores `keys`, `wraps`, `meta`, and an
+  index on rows); rows of version 1 are kept and read as before, or reported as `keyLost` without the old key.
+- `shruti-tula` and `@fhr-den/symlab-shruti-tula`: numbers as digits, opt-in. `Normaliser::numbers(Numbers::Digits)`
+  gives a `Normalisation` that rewrites numbers in digits or in English or Bengali words as canonical ASCII digits on
+  both sides before scoring ("twenty-five", "25", "২৫" and "পঁচিশ" are all `25`; "two hundred and five" `205`,
+  "one point five" `1.5`, "1,500" `1500`, "দুই হাজার পাঁচশ" `2500`, "সাড়ে তিন" `3.5`, "দেড়শ" `150`); units and
+  ordinals are left; whole numbers only, bounded (`MAX_NUMBER_WORDS`). The scorers take any `Normalise` (a
+  `Normaliser` as before, or a `Normalisation`); `Normaliser` and its defaults are unchanged. In JavaScript the
+  setting `numbers: "keep" | "digits"`, and `tula --numbers digits`.
 
 ## [1.0.0] - 2026-12-26
 

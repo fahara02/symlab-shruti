@@ -89,6 +89,7 @@ either name ends the session.
 | `sound` | `part`, `partStart`, `offset`, `pcm16le` (base64) |
 | `cut` | `part`, `partStart`, `length`, `voiced?` (default `true`: the client's speech detector heard a voice; `false` lets a part too short for every recogniser, or answered with no text, end as silence instead of "not understood"; gRPC: `Cut.voiced`, unset is `true`) |
 | `discard` | `part` |
+| `lostOnDevice` | `part`, `last`, `why` (`keyLost` or `evicted`), `bytes?`: parts the client lost on its device; answered by the hub itself and kept for the committer (`docs/host-api.md`), never passed to the engine; speaker only; WebSocket and HTTP |
 | `pause`, `unpause` | |
 | `language` | `code` |
 | `focus` | `field?`, `row?`, `only?` |

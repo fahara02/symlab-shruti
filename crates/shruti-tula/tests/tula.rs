@@ -14,11 +14,19 @@
 )]
 
 use shruti_tula::{
-    Corpus, Digits, MAX_ALIGN_CELLS, MAX_CHARS, MAX_WORDS, Normaliser, Ratio, Score, Side, Step,
-    TulaError, cer, keyterms, score, score_counts,
+    Corpus, Digits, MAX_ALIGN_CELLS, MAX_CHARS, MAX_NUMBER_WORDS, MAX_WORDS, Normalisation,
+    Normaliser, Numbers, Ratio, Score, Side, Step, TulaError, cer, keyterms, score, score_counts,
 };
 
 const PLAIN: Normaliser = Normaliser::new();
+const NUMBERS: Normalisation = Normaliser::new().numbers(Numbers::Digits);
+
+/// Each text as [`NUMBERS`] gives it, against the expected.
+fn rewritten(pairs: &[(&str, &str)]) {
+    for (text, expected) in pairs {
+        assert_eq!(NUMBERS.normalise(text), *expected, "{text}");
+    }
+}
 
 fn wer(reference: &str, hypothesis: &str) -> Score {
     score(reference, hypothesis, &PLAIN).unwrap()
@@ -338,6 +346,200 @@ fn a_corpus_sums_every_word_and_keeps_the_worst() {
     assert!(Corpus::new(0).worst().is_empty());
 }
 
+// covers: REQ-TULA-010
+#[test]
+fn english_number_words_become_canonical_digits() {
+    rewritten(&[
+        ("twenty-five", "25"),
+        ("twenty five people", "25 people"),
+        ("Twenty-Five", "25"),
+        ("zero", "0"),
+        ("nineteen", "19"),
+        ("ninety nine", "99"),
+        ("two hundred and five", "205"),
+        ("two hundred five", "205"),
+        ("three thousand four hundred", "3400"),
+        ("a hundred", "100"),
+        ("a thousand and one", "1001"),
+        (
+            "one hundred twenty three thousand four hundred fifty six",
+            "123456",
+        ),
+        ("two million five hundred thousand", "2500000"),
+        ("three billion and seven", "3000000007"),
+        ("twelve hundred", "1200"),
+        ("one point five", "1.5"),
+        ("zero point five", "0.5"),
+        ("two point five zero", "2.5"),
+        ("one point five million", "1500000"),
+        ("25 thousand", "25000"),
+        ("1.5 million", "1500000"),
+        ("two thousand 500", "2500"),
+        ("two lakh", "200000"),
+        ("one two three", "1 2 3"),
+        ("nineteen ninety", "19 90"),
+        ("five and six", "5 and 6"),
+        // Punctuation goes first, so numbers apart only by a comma may join.
+        ("one hundred, five", "105"),
+        ("hundred thousand a", "hundred thousand a"),
+        ("a point", "a point"),
+        ("one point", "1 point"),
+        ("twelve hundred thousand", "1200 thousand"),
+        ("five thousand million", "5000 million"),
+        // Ordinals stay; "second" is a unit of time as well.
+        ("twenty first", "twenty first"),
+        ("the fifth train", "the fifth train"),
+        ("twenty second", "20 second"),
+        // Both texts are rewritten alike, pronouns too.
+        ("the one", "the 1"),
+        ("at one point five", "at 1.5"),
+    ]);
+    // With punctuation kept, a hyphenated word is a number only as one whole.
+    let exact = Normaliser::exact().numbers(Numbers::Digits);
+    assert_eq!(exact.normalise("twenty-five five-twenty"), "25 five-twenty");
+    assert_eq!(exact.normalise("five,"), "five,");
+    assert_eq!(
+        exact.normalise(" twenty  five \tseats"),
+        " 25 \tseats",
+        "the space between the words of a number goes, every other stays"
+    );
+}
+
+// covers: REQ-TULA-011
+#[test]
+fn bengali_number_words_become_canonical_digits() {
+    rewritten(&[
+        ("শূন্য", "0"),
+        ("শুন্য", "0"),
+        ("এক দুই তিন", "1 2 3"),
+        ("দু", "2"),
+        ("পঁচিশ পচিশ", "25 25"),
+        ("উনআশি ঊনআশি উনাশি", "79 79 79"),
+        ("নিরানব্বই", "99"),
+        ("কুড়ি", "20"),
+        ("একশ", "100"),
+        ("একশো একশত", "100 100"),
+        ("দুশো ছশো নশো", "200 600 900"),
+        ("একশো এক", "101"),
+        ("পাঁচ শ", "500"),
+        ("পাঁচশ পাঁচ", "505"),
+        ("দুই হাজার পাঁচশ", "2500"),
+        ("পনেরো লাখ", "1500000"),
+        ("দুই লক্ষ পঞ্চাশ হাজার", "250000"),
+        ("তিন কোটি", "30000000"),
+        ("একশো বিশ কোটি", "1200000000"),
+        ("সাড়ে তিন", "3.5"),
+        ("সাড়ে তিন হাজার", "3500"),
+        ("সাড়ে তিনশ", "350"),
+        ("দেড়", "1.5"),
+        ("দেড়শ", "150"),
+        ("দেড় হাজার", "1500"),
+        ("আড়াই", "2.5"),
+        ("আড়াইশো", "250"),
+        ("আড়াই লাখ", "250000"),
+        ("তিন দশমিক পাঁচ", "3.5"),
+        ("তিন দশমিক পঁচিশ", "3.25"),
+        ("শূন্য দশমিক পাঁচ শূন্য", "0.5"),
+        ("সাড়ে তিন হাজার দুইশ", "3500 200"),
+        ("হাজার শ লাখ", "হাজার শ লাখ"),
+        ("লক্ষ করুন", "লক্ষ করুন"),
+        // Classifiers and ordinals are not cardinals; they stay.
+        ("দুটো পাঁচটা প্রথম", "দুটো পাঁচটা প্রথম"),
+        ("এটা ভালো নয়", "এটা ভালো 9"),
+        ("৫ টা ১০", "5 টা 10"),
+    ]);
+    // The other spelling of য় and ড় is one.
+    assert_eq!(NUMBERS.normalise("ছ\u{09DF} সা\u{09DC}ে তিন"), "6 3.5");
+}
+
+// covers: REQ-TULA-012
+#[test]
+fn digit_literals_units_mixed_scripts_and_the_bounds() {
+    rewritten(&[
+        ("1,500", "1500"),
+        ("1,500,000 and 15,00,000", "1500000 and 1500000"),
+        ("১,৫০,০০০", "150000"),
+        ("2,500.75", "2500.75"),
+        ("007 2.50 2.0 0.50 00.5", "7 2.5 2 0.5 0.5"),
+        ("1.2.3 1,2 1,5000", "1 2 3 1 2 1 5000"),
+        ("it is 5. then", "it is 5 then"),
+        ("500ml 500 ml 1.5kg", "500ml 500 ml 1.5kg"),
+        ("পাঁচশ কিলোমিটার", "500 কিলোমিটার"),
+        ("আমি twenty-five মিনিট পরে", "আমি 25 মিনিট পরে"),
+        ("five hundred টাকা, পাঁচশ dollars", "500 টাকা 500 dollars"),
+    ]);
+    // Off unless asked: the normaliser and its defaults are as they were.
+    assert_eq!(Normalisation::default().numbers, Numbers::Keep);
+    assert_eq!(Normalisation::default().normaliser, Normaliser::new());
+    assert_eq!(
+        Normalisation::from(PLAIN).normalise("twenty-five 1,500"),
+        PLAIN.normalise("twenty-five 1,500")
+    );
+    assert_eq!(PLAIN.normalise("twenty-five 1,500"), "twenty five 1 500");
+    // Numbers::Digits makes Bengali digits ASCII whatever the digits setting.
+    let bengali = Normaliser {
+        digits: Digits::Bengali,
+        ..Normaliser::new()
+    }
+    .numbers(Numbers::Digits);
+    assert_eq!(bengali.normalise("৫ and 5 and পাঁচ"), "5 and 5 and 5");
+    // Bounds: a value past 10^20, a literal past 24 characters, or more than 12 digits after
+    // the point is left as written; an expression takes at most MAX_NUMBER_WORDS words.
+    rewritten(&[
+        (
+            "999999999999999999999 thousand",
+            "999999999999999999999 thousand",
+        ),
+        (
+            "99999999999999999999 thousand",
+            "99999999999999999999 thousand",
+        ),
+        (
+            "one point one two three four five six seven eight nine one two three four",
+            "1 point 1 2 3 4 5 6 7 8 9 1 2 3 4",
+        ),
+        (
+            "one point one two three four five six seven eight nine one two three",
+            "1.123456789123",
+        ),
+    ]);
+    let long = format!("zero point{}", " five".repeat(MAX_NUMBER_WORDS));
+    assert_eq!(
+        NUMBERS.normalise(&long),
+        format!("0 point{}", " 5".repeat(MAX_NUMBER_WORDS)),
+        "more than 12 places are left as words"
+    );
+    let ten = "zero point one two three four five six seven eight nine zero";
+    assert_eq!(NUMBERS.normalise(ten), "0.123456789");
+}
+
+// covers: REQ-TULA-013
+#[test]
+fn numbers_in_words_and_digits_score_alike_only_when_asked() {
+    let reference = "the train has twenty-five cars and two hundred and five seats";
+    let hypothesis = "The train has 25 cars and 205 seats.";
+    let kept = score(reference, hypothesis, &PLAIN).unwrap();
+    assert!(kept.wer().permille().unwrap() > 0);
+    let digits = score(reference, hypothesis, &NUMBERS).unwrap();
+    assert_eq!(digits.wer().permille(), Some(0));
+    assert_eq!(counts(&digits), (0, 0, 0));
+    assert_eq!(
+        cer(reference, hypothesis, &NUMBERS)
+            .unwrap()
+            .cer()
+            .permille(),
+        Some(0)
+    );
+    // And the reverse: digits in the reference, words heard.
+    let reverse = score("ট্রেন ২,৫০০ কিমি", "ট্রেন দুই হাজার পাঁচশ কিমি", &NUMBERS).unwrap();
+    assert_eq!(reverse.wer().permille(), Some(0));
+    let terms = vec!["twenty five cars".to_owned()];
+    let found = keyterms(reference, hypothesis, &terms, &NUMBERS).unwrap();
+    assert_eq!((found.expected, found.found), (1, 1));
+    let missed = keyterms(reference, hypothesis, &terms, &PLAIN).unwrap();
+    assert_eq!((missed.expected, missed.found), (1, 0));
+}
+
 /// The vector cases: name, reference, hypothesis, normaliser, key terms.
 fn cases() -> Vec<(
     &'static str,
@@ -439,26 +641,118 @@ fn cases() -> Vec<(
             vec![],
         ),
         ("cases", "ΟΔΟΣ İstanbul", "οδοσ i̇stanbul", "default", vec![]),
+        (
+            "numbers kept",
+            "the train has twenty-five cars and two hundred and five seats",
+            "The train has 25 cars and 205 seats.",
+            "default",
+            vec!["twenty five cars"],
+        ),
+        (
+            "numbers english",
+            "the train has twenty-five cars and two hundred and five seats",
+            "The train has 25 cars and 205 seats.",
+            "numbers",
+            vec!["twenty five cars", "205 seats"],
+        ),
+        (
+            "numbers bengali",
+            "ট্রেনে দুই হাজার পাঁচশ যাত্রী আর সাড়ে তিন টন মাল",
+            "ট্রেনে ২,৫০০ যাত্রী আর 3.5 টন মাল",
+            "numbers",
+            vec!["২৫০০ যাত্রী"],
+        ),
+        (
+            "numbers decimals",
+            "wind at one point five metres, zero point five later, 2.0 tonight",
+            "wind at 1.50 metres 0.5 later two tonight",
+            "numbers",
+            vec![],
+        ),
+        (
+            "numbers groupings",
+            "১৫,০০,০০০ টাকা and 1,500 km",
+            "পনেরো লাখ টাকা and one thousand five hundred km",
+            "numbers",
+            vec!["1500 km"],
+        ),
+        (
+            "numbers units",
+            "পাঁচশ কিলোমিটার, 500km and 500 km",
+            "৫০০ কিলোমিটার 500km and five hundred km",
+            "numbers",
+            vec![],
+        ),
+        (
+            "numbers halves",
+            "দেড়শ গাড়ি আড়াই হাজার লোক সাড়ে তিনশ বাস সাড়ে তিন হাজার টন",
+            "150 গাড়ি 2500 লোক 350 বাস ৩৫০০ টন",
+            "numbers",
+            vec![],
+        ),
+        (
+            "numbers mixed",
+            "আমি twenty-five মিনিট পরে আসব, তিন দশমিক পঁচিশ km দূরে",
+            "আমি 25 মিনিট পরে আসব 3.25 km দূরে",
+            "numbers",
+            vec!["25 মিনিট"],
+        ),
+        (
+            "numbers words apart",
+            "the twenty first train, one two three, a hundred and the one",
+            "the 21st train 1 2 3 100 and the one",
+            "numbers",
+            vec![],
+        ),
+        (
+            "numbers scales",
+            "two million five hundred thousand, twelve hundred and 1.5 million",
+            "2,500,000 1200 and one point five million",
+            "numbers",
+            vec![],
+        ),
+        (
+            "numbers large bengali",
+            "একশো বিশ কোটি আর দুই হাজার কোটি, নিরানব্বই, শূন্য দশমিক পাঁচ",
+            "120,00,00,000 আর 2000 কোটি 99 0.50",
+            "numbers",
+            vec![],
+        ),
+        (
+            "numbers exact",
+            "Twenty-Five, five-twenty 1,500.",
+            "25, five-twenty 1500.",
+            "numbers exact",
+            vec![],
+        ),
     ]
 }
 
-fn normaliser(name: &str) -> Normaliser {
+fn normaliser(name: &str) -> Normalisation {
     let digits = match name {
         "ascii" => Digits::Ascii,
         "bengali" => Digits::Bengali,
         _ => Digits::Keep,
     };
-    if name == "exact" {
-        return Normaliser::exact();
-    }
-    Normaliser {
-        digits,
-        ..Normaliser::new()
+    match name {
+        "exact" => Normaliser::exact().into(),
+        "numbers" => Normaliser::new().numbers(Numbers::Digits),
+        "numbers exact" => Normaliser::exact().numbers(Numbers::Digits),
+        _ => Normaliser {
+            digits,
+            ..Normaliser::new()
+        }
+        .into(),
     }
 }
 
 /// The normaliser's settings as the JavaScript port takes them.
-fn settings_json(normaliser: &Normaliser) -> String {
+fn settings_json(normalisation: &Normalisation) -> String {
+    let normaliser = &normalisation.normaliser;
+    let numbers = match normalisation.numbers {
+        Numbers::Keep => "keep",
+        Numbers::Digits => "digits",
+    };
     let digits = match normaliser.digits {
         Digits::Keep => "keep",
         Digits::Ascii => "ascii",
@@ -467,9 +761,13 @@ fn settings_json(normaliser: &Normaliser) -> String {
     format!(
         concat!(
             "{{ \"lowercase\": {}, \"stripPunctuation\": {}, ",
-            "\"foldWhitespace\": {}, \"digits\": \"{}\" }}"
+            "\"foldWhitespace\": {}, \"digits\": \"{}\", \"numbers\": \"{}\" }}"
         ),
-        normaliser.lowercase, normaliser.strip_punctuation, normaliser.fold_whitespace, digits
+        normaliser.lowercase,
+        normaliser.strip_punctuation,
+        normaliser.fold_whitespace,
+        digits,
+        numbers
     )
 }
 

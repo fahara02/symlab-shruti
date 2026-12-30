@@ -126,13 +126,18 @@ jobs:
           (cd npm/shruti-client && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
           (cd npm/shruti-browser && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
           (cd npm/shruti-tula && npm test)
+          (cd npm/shruti-nighantu && npm test)
       - name: Publish what is not yet published
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         run: |
           set -eu
+<<<<<<< HEAD
           for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-maya; do
+=======
+          for dir in npm/shruti npm/shruti-client npm/shruti-browser npm/shruti-tula npm/shruti-nighantu; do
+>>>>>>> setu
             [ -f "$dir/package.json" ] || continue
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
