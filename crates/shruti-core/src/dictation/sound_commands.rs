@@ -267,7 +267,8 @@ impl Stepper<'_> {
         let later_begun = part
             .zip(self.work.highest_seen)
             .is_some_and(|(part, high)| high > part);
-        self.durable.stopping.is_some() || later_begun
+        let held = part.is_some_and(|part| self.work.is_reserved(part));
+        !held && (self.durable.stopping.is_some() || later_begun)
     }
 
     /// Cuts a part at the end of what arrived, if it has no cut yet, and tells the client.

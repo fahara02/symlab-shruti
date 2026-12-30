@@ -1,10 +1,13 @@
 //! Commands of the host that change what placement works with: a new placement asked for when
 //! nothing new was heard, and a field added to the layout without a new start. Both are events,
-//! so a rebuild gives the same layout; a placement under way is answered first.
+//! so a rebuild gives the same layout; a placement under way is answered first. And parts held
+//! for a speaker that was replaced before it sent them: work in hand, not kept over a rebuild.
 
 use std::sync::Arc;
 
+use crate::base::units::{DurationMs, PartNo, SampleOffset};
 use crate::dictation::stepper::Stepper;
+use crate::dictation::work::Reserved;
 use crate::model::event::EventKind;
 use crate::model::layout::FieldDraft;
 use crate::model::outcome::{Answer, Ignored, Refused};
@@ -40,4 +43,34 @@ impl Stepper<'_> {
         self.work.place_needed = true;
         self.answer(Answer::Taken);
     }
+
+    /// Holds parts `first` to `last` and the sound up to `end` for `wait_ms`, for a speaker that
+    /// was replaced before it sent them. Refused when they lie before the next part to commit,
+    /// beyond the open parts allowed, or when four holds are under way.
+    pub fn on_reserve(&mut self, (first, last): (PartNo, PartNo), end: SampleOffset, wait_ms: u64) {
+        if self.durable.finished {
+            return self.answer(Answer::Refused(Refused::Finished));
+        }
+        let limits = self.settings.limits();
+        let ahead = u64::from(last.0.saturating_sub(self.durable.next_commit.0));
+        if first > last || first < self.durable.next_commit {
+            let rule = "a hold starts at or after the next part and ends after it starts";
+            return self.answer(Answer::Refused(Refused::Conflict { rule }));
+        }
+        if ahead >= limits.open_parts_max || self.work.reserved.len() >= RESERVED_MAX {
+            return self.answer(Answer::Refused(Refused::OverLimit {
+                limit: "open_parts_max",
+            }));
+        }
+        let until = self.now.after(DurationMs(wait_ms));
+        let _earlier = self
+            .work
+            .reserved
+            .insert(first, Reserved { last, end, until });
+        self.work.saw(last);
+        self.answer(Answer::Taken);
+    }
 }
+
+/// The most holds under way at once.
+const RESERVED_MAX: usize = 4;

@@ -189,7 +189,8 @@ impl Engine {
             | Command::Stop { .. }
             | Command::Tick
             | Command::PlaceAgain
-            | Command::AddField { .. } => None,
+            | Command::AddField { .. }
+            | Command::Reserve { .. } => None,
         };
         self.keep_sounds(answered, &step)
     }

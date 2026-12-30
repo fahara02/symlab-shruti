@@ -130,6 +130,21 @@ pub enum Command {
         /// The field.
         field: FieldDraft,
     },
+    /// The hub holds parts `first` to `last` and the sound up to `end` for a speaker that was
+    /// replaced before it sent them, for `wait_ms`: until then those parts are neither missing
+    /// nor cut at what arrived, and a speaker that comes in goes on after them. The parts that
+    /// have not come when the hold ends are missing, as any part that never arrived. Not kept
+    /// over a rebuild.
+    Reserve {
+        /// The first part held.
+        first: PartNo,
+        /// The last part held.
+        last: PartNo,
+        /// The sample after the held sound.
+        end: SampleOffset,
+        /// How long the parts are held.
+        wait_ms: u64,
+    },
 }
 
 impl Encode for Focus {

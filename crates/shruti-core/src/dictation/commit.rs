@@ -1,6 +1,7 @@
 //! Committing in the order spoken (guarantee 6): a part's ending becomes an event only when
 //! every part before it has one. A part that never arrives is reported, with the samples where
-//! it would have been, once later parts are known and the wait is over. Then live words, the
+//! it would have been, once later parts are known and the wait is over; a part held for a
+//! replaced speaker (`Command::Reserve`) only once its hold has ended. Then live words, the
 //! next placement and the end of the dictation.
 
 use std::collections::BTreeSet;
@@ -139,7 +140,8 @@ impl Stepper<'_> {
 
     /// True when the part never arrived and its wait is over.
     fn is_missing(&mut self, part: PartNo) -> bool {
-        if self.work.sound.get(part).is_some() || self.work.is_in_hand(part) {
+        let held = self.work.is_reserved(part);
+        if held || self.work.sound.get(part).is_some() || self.work.is_in_hand(part) {
             return false;
         }
         let later_seen = self.work.highest_seen.is_some_and(|highest| highest > part);
@@ -170,7 +172,7 @@ impl Stepper<'_> {
             let known = self.work.sound.get(next).is_some() || self.work.is_in_hand(next);
             let later_seen = self.work.highest_seen.is_some_and(|high| high > next);
             let stop_counts = self.durable.stopping.is_some_and(|stop| stop > next);
-            if known || !(later_seen || stop_counts) {
+            if known || self.work.is_reserved(next) || !(later_seen || stop_counts) {
                 break;
             }
             last = next;

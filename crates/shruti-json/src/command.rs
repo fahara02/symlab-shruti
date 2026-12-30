@@ -287,7 +287,22 @@ pub fn command_json(command: &Command) -> Value {
         }
         Command::PlaceAgain => json!({ "kind": "placeAgain" }),
         Command::AddField { field } => json!({ "kind": "addField", "field": field_json(field) }),
+        Command::Reserve { .. } => reserve_json(command),
     }
+}
+
+/// The hub's own hold of parts for a replaced speaker, as written in logs (never read).
+fn reserve_json(command: &Command) -> Value {
+    let Command::Reserve {
+        first,
+        last,
+        end,
+        wait_ms,
+    } = command
+    else {
+        return Value::Null;
+    };
+    json!({ "kind": "reserve", "first": first.0, "last": last.0, "end": end.0, "waitMs": wait_ms })
 }
 
 /// Adds a flag to an object only when it is not its default, so shapes stay as they were.

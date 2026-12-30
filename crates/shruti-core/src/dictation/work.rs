@@ -69,6 +69,18 @@ pub struct PlaceAsk {
     pub known: BTreeSet<Source>,
 }
 
+/// Parts held for a speaker that was replaced before it sent them (`Command::Reserve`): from a
+/// first part (the key) to `last`, with sound up to `end`, until `until`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reserved {
+    /// The last part held.
+    pub last: PartNo,
+    /// The sample after the held sound.
+    pub end: SampleOffset,
+    /// When the hold ends: the parts not come then are missing.
+    pub until: TimeMs,
+}
+
 /// The work in hand of one dictation.
 #[derive(Clone, Debug)]
 pub struct Work {
@@ -102,6 +114,8 @@ pub struct Work {
     pub missing_since: Option<(PartNo, TimeMs)>,
     /// The latest moment a command brought.
     pub now: TimeMs,
+    /// Parts held for a replaced speaker, by their first part.
+    pub reserved: BTreeMap<PartNo, Reserved>,
 }
 
 impl Work {
@@ -124,6 +138,7 @@ impl Work {
             highest_seen: None,
             missing_since: None,
             now: TimeMs(0),
+            reserved: BTreeMap::new(),
         }
     }
 
@@ -131,6 +146,14 @@ impl Work {
     #[must_use]
     pub fn is_in_hand(&self, part: PartNo) -> bool {
         self.hearings.contains_key(&part) || self.done.contains_key(&part)
+    }
+
+    /// True when the part is held for a replaced speaker and the hold has not ended.
+    #[must_use]
+    pub fn is_reserved(&self, part: PartNo) -> bool {
+        self.reserved
+            .range(..=part)
+            .any(|(_, held)| part <= held.last && !held.until.has_come(self.now))
     }
 
     /// Records that a part was seen.

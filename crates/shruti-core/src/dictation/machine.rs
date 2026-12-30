@@ -268,9 +268,11 @@ impl Dictation {
             Resolution::NotHeard(not_heard) => not_heard.start.plus(not_heard.length),
             Resolution::Discarded => None,
         });
+        let reserved = self.work.reserved.values().map(|held| Some(held.end));
         let start = held
             .chain(heard)
             .chain(done)
+            .chain(reserved)
             .flatten()
             .fold(self.durable.last_end, Ord::max);
         (part, start)
@@ -342,6 +344,12 @@ impl Stepper<'_> {
             Command::Result { wish, answer } => self.on_result(*wish, answer),
             Command::PlaceAgain => self.on_place_again(),
             Command::AddField { field } => self.on_add_field(field),
+            Command::Reserve {
+                first,
+                last,
+                end,
+                wait_ms,
+            } => self.on_reserve((*first, *last), *end, *wait_ms),
         }
     }
 
@@ -351,6 +359,10 @@ impl Stepper<'_> {
             return;
         }
         self.expire_deadlines();
+        let now = self.now;
+        self.work
+            .reserved
+            .retain(|_, held| !held.until.has_come(now));
         self.cut_quiet_parts();
         self.start_hearings();
         self.escalate_disputes();

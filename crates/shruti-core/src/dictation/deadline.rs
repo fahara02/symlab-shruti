@@ -26,7 +26,13 @@ impl Stepper<'_> {
             (Some(_) | None, _) => None,
         });
         let missing = self.work.missing_since.map(|(_, since)| since.after(wait));
-        let due = asks.chain(live).chain(place).chain(sound).chain(missing);
+        let held = self.work.reserved.values().map(|held| held.until);
+        let due = asks
+            .chain(live)
+            .chain(place)
+            .chain(sound)
+            .chain(missing)
+            .chain(held);
         due.filter(|moment| *moment > self.now).min()
     }
 }
