@@ -19,6 +19,8 @@ use crate::link::Link;
 pub enum Control {
     /// Send everything queued, then `synced` with this number.
     Sync(u64),
+    /// Send everything queued, then this message (an answer the transport gave itself).
+    Reply(ServerMessage),
     /// The client left: send everything queued and the closing message, then stop.
     Leave,
     /// Stop now without a closing message: another stream takes over the session.
@@ -118,21 +120,30 @@ impl Pump {
 
     /// Does what the reading half asked.
     async fn on_control(&mut self, request: Option<Control>, settings: PumpSettings) -> Flow {
-        let last = match request {
-            Some(Control::Sync(ask)) => Outgoing::Synced(ask),
-            Some(Control::Leave) => Outgoing::Message(ServerMessage::Closed(CloseReason::Left)),
-            Some(Control::Problem(problem)) => Outgoing::Problem(problem),
+        let (last, going_on) = match request {
+            Some(Control::Sync(ask)) => (Outgoing::Synced(ask), true),
+            Some(Control::Reply(message)) => (Outgoing::Message(message), true),
+            Some(Control::Leave) => (
+                Outgoing::Message(ServerMessage::Closed(CloseReason::Left)),
+                false,
+            ),
+            Some(Control::Problem(problem)) => (Outgoing::Problem(problem), false),
             Some(Control::Stop) => return Flow::Done,
             // The reading half went (an HTTP session ended): send what is queued, the closing
             // message included, and stop.
             None => return self.drain(settings).await.and(Flow::Done),
         };
-        self.answer_control(last, settings).await
+        self.answer_control(last, going_on, settings).await
     }
 
-    /// Sends what is queued (but not before a problem), then the answer to the request.
-    async fn answer_control(&mut self, last: Outgoing, settings: PumpSettings) -> Flow {
-        let going_on = matches!(last, Outgoing::Synced(_));
+    /// Sends what is queued (but not before a problem), then the answer to the request; the
+    /// pump goes on after a sync or a reply, and stops after the others.
+    async fn answer_control(
+        &mut self,
+        last: Outgoing,
+        going_on: bool,
+        settings: PumpSettings,
+    ) -> Flow {
         let flow = match last {
             Outgoing::Problem(_) => Flow::Going,
             Outgoing::Message(_) | Outgoing::Marked(..) | Outgoing::Synced(_) => {

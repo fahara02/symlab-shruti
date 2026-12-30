@@ -7,10 +7,11 @@ import { checkCutPolicy } from "./src/cut.js";
 export { checkCutPolicy };
 
 export class ShrutiBrowserError extends Error {
-  constructor(code, message) {
+  constructor(code, message, detail) {
     super(message);
     this.name = "ShrutiBrowserError";
     this.code = code;
+    if (detail !== undefined) this.detail = detail;
   }
 }
 
@@ -23,7 +24,14 @@ function check(options) {
   const j = options.journal;
   if (j !== undefined && j !== false) {
     if (typeof j.owner !== "string" || j.owner === "") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.owner is required");
-    if (typeof j.key !== "function") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.key is required");
+    if (j.key !== undefined && typeof j.key !== "function") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.key must be a function (it only opens rows of an older version)");
+  }
+  const q = options.quota;
+  if (q !== undefined) {
+    if (q.softRatio !== undefined && !(q.softRatio > 0 && q.softRatio <= 1)) throw new ShrutiBrowserError("INVALID_OPTIONS", "quota.softRatio must be in (0, 1]");
+    for (const name of ["softBytes", "hardBytes", "everyMs"]) {
+      if (q[name] !== undefined && !(Number.isSafeInteger(q[name]) && q[name] > 0)) throw new ShrutiBrowserError("INVALID_OPTIONS", `quota.${name} must be a positive whole number`);
+    }
   }
 }
 
@@ -32,15 +40,19 @@ export async function openShrutiBrowser(options) {
   check(options);
   if (!globalThis.navigator?.locks) throw new ShrutiBrowserError("NO_LOCKS", "Web Locks are missing: one speaker per device cannot be promised");
   if (typeof SharedWorker !== "function" && typeof Worker !== "function") throw new ShrutiBrowserError("NO_WORKER", "no worker in this browser");
-  if (options.journal) reportStorage(options.onStorage);
-  const journal = options.journal ? { owner: options.journal.owner, bytesMax: options.journal.bytesMax ?? 200_000_000, ageMaxMs: options.journal.ageMaxMs ?? 7 * 86_400_000, name: options.journal.name } : false;
-  const key = options.journal ? await options.journal.key() : null;
+  // Persistence is asked here, at first use: the worker cannot ask it.
+  const persisted = options.journal ? await reportStorage(options.onStorage) : null;
+  const journal = options.journal
+    ? { owner: options.journal.owner, bytesMax: options.journal.bytesMax ?? 200_000_000, ageMaxMs: options.journal.ageMaxMs ?? 7 * 86_400_000, name: options.journal.name, reportLost: options.journal.reportLost !== false }
+    : false;
+  const key = options.journal?.key ? await options.journal.key() : null;
   // One shared worker per profile; where there is none (Chrome on Android), a dedicated worker per
   // tab, the speaker and microphone kept single by Web Locks. The name carries the journal's
   // schema, so workers of two schemas never share one journal.
   const url = options.workerUrl ?? new URL("./src/worker.js", import.meta.url);
   const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
-  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, speakerSilentMs: options.speakerSilentMs };
+  const quota = options.quota ? { softRatio: options.quota.softRatio, softBytes: options.quota.softBytes, hardBytes: options.quota.hardBytes, everyMs: options.quota.everyMs } : undefined;
+  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs };
   const door = new Door(port, options, config);
   port.start?.();
   await door.join();
@@ -53,15 +65,17 @@ export async function openShrutiBrowser(options) {
   return door.api();
 }
 
-/** Asks the browser to keep the journal's storage, and says how it stands. */
+/** Asks the browser to keep the journal's storage, and says how it stands; resolves with persisted. */
 async function reportStorage(onStorage) {
   try {
     const persisted = (await navigator.storage?.persist?.()) ?? false;
     const { usage = 0, quota = 0 } = (await navigator.storage?.estimate?.()) ?? {};
     const risk = !persisted ? "notPersisted" : quota > 0 && usage / quota > 0.8 ? "low" : "none";
     onStorage?.({ risk, persisted, usageBytes: usage, quotaBytes: quota });
+    return persisted;
   } catch {
     onStorage?.({ risk: "unknown", persisted: false, usageBytes: 0, quotaBytes: 0 });
+    return null;
   }
 }
 
@@ -134,7 +148,7 @@ class Door {
         const waiting = this.replies.get(m.req);
         this.replies.delete(m.req);
         if (m.ok) waiting?.resolve(m.value);
-        else waiting?.reject(new ShrutiBrowserError(m.error.code, m.error.message));
+        else waiting?.reject(new ShrutiBrowserError(m.error.code, m.error.message, m.error.detail));
         break;
       }
       case "tokenWanted":
@@ -167,6 +181,9 @@ class Door {
         break;
       case "storage":
         this.options.onStorage?.(m.status);
+        break;
+      case "journal":
+        this.options.onJournal?.(m.event);
         break;
     }
   }
@@ -211,6 +228,9 @@ class Door {
       kept: (o = {}) => this.call({ t: "kept", owner: o.owner }),
       purge: (dictationId) => this.call({ t: "purge", dictationId }),
       purgeOwner: (owner) => this.call({ t: "purgeOwner", owner }),
+      signOut: (o = {}) => this.call({ t: "signOut", discard: o.discard === true }),
+      rotateKey: () => this.call({ t: "rotateKey" }),
+      storageState: () => this.call({ t: "storageState" }),
       dictations: () => this.call({ t: "dictations" }),
       onDictations: (listener) => {
         this.listListeners.add(listener);

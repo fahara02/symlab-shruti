@@ -240,6 +240,80 @@ back.
 Failures of forwarded sound reach the committer as `{ "kind": "soundNotForwarded", "dictationId", "part", "why" }`, `why`
 one of `holdExpired`, `spoolFull`, `spoolFailed`.
 
+## Parts lost on a device
+
+A browser keeps each part's sound sealed on the device until the hub has it (see
+[The browser client's device journal](#the-browser-clients-device-journal-sanchay)). When it can no longer open what it
+kept (its key was lost with the site's data, say), it tells the hub through the dictation's speaker session, once per
+run of parts:
+
+```
+{ "kind": "command", "ask": 7, "command": { "kind": "lostOnDevice", "part": 3, "last": 5, "why": "keyLost", "bytes": 48200 } }
+```
+
+The hub answers it itself (`taken`; `notAllowed` for a session that is not the speaker), over WebSocket and HTTP
+(not gRPC yet); the engine never sees it. Those parts never arrive, so the core reports them `missing`, as any part that
+never came, once a later part or the stop is known. The committer's next pull gives the report once:
+
+```
+{ "kind": "lostOnDevice", "dictationId": "…", "tenant": "tenant-3", "onBehalfOf": "person-4711",
+  "part": 3, "last": 5, "why": "keyLost", "bytes": 48200 }
+```
+
+`why` is `keyLost` (no key opens the kept sound) or `evicted` (the browser removed it); `bytes` is what the client
+counted. A report that is not of that form is refused by name (`message.command.part`, `.last`, `.why`, `.bytes`, or
+an unknown key); one report names at most 100000 parts. The hub keeps at most 10000 reports not yet pulled; past it the
+oldest go.
+
+## The browser client's device journal (Sanchay)
+
+`@fhr-den/symlab-shruti-browser` keeps each recording's sound on the device until the hub confirms it heard each part.
+Its journal, Sanchay, is importable on its own as `@fhr-den/symlab-shruti-browser/sanchay`.
+
+**Keys.** Each recording (dictation) has its own AES-GCM key; every sound row is sealed under it with a fresh random
+96-bit nonce, and the seal binds the row's format, person, dictation, part, offset, kind and key id. A recording key is
+stored only wrapped (AES-GCM key wrap) by the person's wrapping key on this device: a non-extractable `CryptoKey`
+(wrap and unwrap only) made at first use and kept in IndexedDB beside the rows, bound to the person id the app gives
+as `journal.owner`. Another person signed in on the same device gets another wrapping key and never sees the first
+person's rows. Nothing about the keys leaves the device or reaches the hub.
+
+| IndexedDB store | Holds |
+|---|---|
+| `rows` | rows by key: `sound` (format 2: `v`, `keyId`, `iv`, `sealed`), `cut`, `discard`, `lost` (a report for the hub) |
+| `keys` | recording keys: `{ key, owner, dictationId, wrapId, iv, wrapped }` |
+| `wraps` | wrapping keys: `{ key, owner, cryptoKey (non-extractable), createdAtMs, retiredAtMs? }` |
+| `meta` | the database's own id, to tell a database that is new |
+
+A second database (`<name>-marker`) names the dictations with rows on the device, so rows the browser evicted are told
+at the next start.
+
+- `rotateKey()`: new recordings use a new wrapping key; rows sealed before stay readable until they are sent, then go
+  with their recording key, and the old wrapping key goes once no recording key uses it. Nothing is sealed again.
+- `signOut()`: the person's keys are deleted only when every row of theirs is confirmed sent; otherwise it is refused
+  with `unsentKept` and `{ dictations, parts, bytes }`. `signOut({ discard: true })` deletes their rows (reported as
+  `discarded`) and then their keys.
+- A lost key (site data partly cleared, a profile reset, an unwrap that fails): the rows can no longer be opened. The
+  app is told `keyLost { dictationId, parts, bytes }` once, the hub is told `lostOnDevice` (above), and only then do the
+  unreadable rows go. Rows written before Sanchay (sealed under the host's `journal.key`) are read with that key when
+  the app still gives it, sent and deleted, never sealed again; without it they are reported as `keyLost`.
+
+**Room.** At first use the page asks `navigator.storage.persist()`. The worker asks `navigator.storage.estimate()`
+every `quota.everyMs` (default 30 s) and before each new recording, and counts what the journal writes and frees in
+between. Two caps: the soft cap (the lower of `quota.softRatio`, default 0.7, of the quota and `quota.softBytes`) and the
+hard cap (`quota.hardBytes`, default 0.9 of the quota).
+
+| State (`onJournal`) | When | What happens |
+|---|---|---|
+| `quotaLow` | the soft cap is reached | a warning; a new recording is refused with `quotaFull`; one under way goes on |
+| `quotaFull` | the hard cap is reached | every capture pauses at its exact sample (tab state `quotaFull`), nothing dropped |
+| `quotaOk` | back under the soft cap | (`quotaLow` with `was: "quotaFull"` when only under the hard cap) the speaking tab hears `onResumeWanted` |
+| `evicted` | at start, rows the marker names are gone | `{ whole, dictations: [{ dictationId, sinceMs }] }`, told once |
+| `ephemeralStorage` | persistence refused and a quota under 300 MB | a warning (a private window, say); everything still works |
+| `keyLost` | rows no key opens | `{ dictationId, parts, bytes }`, told once |
+
+Rows the hub has not confirmed are never evicted to make room for the quota. The host's own `journal.bytesMax` and
+`journal.ageMaxMs` still bound the journal as before, each drop reported (`room`, `age`).
+
 ## Coming next
 
 - **Speaker turns from the recogniser** (`turns: [{ fromWord, toWord, label, confidence? }]`), through the recogniser

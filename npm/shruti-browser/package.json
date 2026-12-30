@@ -17,11 +17,16 @@
       "types": "./index.d.ts",
       "default": "./index.js"
     },
+    "./sanchay": {
+      "types": "./sanchay.d.ts",
+      "default": "./src/sanchay.js"
+    },
     "./worker.js": "./src/worker.js"
   },
   "files": [
     "index.js",
     "index.d.ts",
+    "sanchay.d.ts",
     "src",
     "README.md",
     "LICENSE"

@@ -14,10 +14,10 @@ Not certified, not a medical device, no claim of compliance with any standard.
   tab sees `speakerGone` and may take over.
 - **The page never touches live sound.** The speaking tab hands [Ison](https://github.com/fahara02/symlab-ison)'s
   `sink` port to the worker, which cuts, keeps and sends the sound.
-- **Sound is kept on the device** until the hub has finished each part. It is sealed with AES-GCM under the signed-in
-  person's key, and bounded by bytes and by age. After a reload, a lost network or a hub restart, it is sent again with
-  the same part numbers. Every dropped row is reported (`gone`, `refused`, `revoked`, `age`, `room`, `purged`,
-  `ownerPurged`), and another person's rows can never be read, sent or purged.
+- **Sound is kept on the device** until the hub has finished each part, in Sanchay, the device journal (below). It is
+  bounded by bytes and by age. After a reload, a lost network or a hub restart, it is sent again with the same part
+  numbers. Every dropped row is reported (`gone`, `refused`, `revoked`, `age`, `room`, `purged`, `ownerPurged`,
+  `discarded`), and another person's rows can never be read, sent or purged.
 - **The cut** follows a fixed policy: shortest part, breath, long pause, soft and hard longest. The detector is
   whole-number arithmetic, ported from the `shruti-cut` crate and checked against its vectors.
 - **Tokens** come from your `getToken(dictationId)`, asked again before every connection.
@@ -29,9 +29,11 @@ import { startCapture } from "@fhr-den/symlab-ison";
 const shruti = await openShrutiBrowser({
   url: "https://hub.example",
   getToken: async (dictationId) => fetchTokenFromYourServer(dictationId), // { token, expiresInMs }
-  journal: { owner: signedInPerson, key: () => yourPerPersonAesKey(), bytesMax: 200e6, ageMaxMs: 7 * 86400e3 },
+  journal: { owner: signedInPersonId, bytesMax: 200e6, ageMaxMs: 7 * 86400e3 },
+  quota: { softRatio: 0.7, hardBytes: 500e6 }, // optional
   cutting: { minPartMs: 4000, breathMs: 650, longPauseMs: 1000, softMaxMs: 6500, hardMaxMs: 8000 },
   onDropped: (dropped) => log(dropped), // never content
+  onJournal: (event) => show(event), // keyLost, evicted, quotaLow, quotaFull, quotaOk, ephemeralStorage
 });
 
 const dictation = await shruti.attach(dictationIdFromYourServer, "speaker");
@@ -42,6 +44,35 @@ const { port1, port2 } = new MessageChannel();
 const capture = await startCapture(track, { sink: port1 });
 await dictation.speak(port2); // or takeOver(port2) for "use it here"
 ```
+
+## Sanchay, the device journal
+
+- **Keys.** Each recording has its own AES-GCM key, and every row its own fresh nonce. Recording keys are kept only
+  wrapped by the person's wrapping key on this device: a non-extractable `CryptoKey` made at first use and kept in
+  IndexedDB, bound to `journal.owner`. A different person on the same device gets a different wrapping key and never
+  sees the other's rows.
+- `shruti.rotateKey()`: new recordings use a new wrapping key; old rows stay readable until sent, then go. Nothing is
+  sealed again.
+- `shruti.signOut()`: deletes the person's keys only when every row is confirmed sent; otherwise it rejects with
+  `unsentKept` (`error.detail`: `{ dictations, parts, bytes }`). `shruti.signOut({ discard: true })` deletes their rows
+  too.
+- **A lost key** (site data cleared, a profile reset): the app hears `keyLost { dictationId, parts, bytes }` once, the
+  hub hears `lostOnDevice` (it records the parts as lost), and only then do the unreadable rows go.
+- **Room.** `navigator.storage.persist()` is asked at first use, and `navigator.storage.estimate()` on a schedule and
+  before each new recording. At the soft cap (default 70% of the quota) the app hears `quotaLow` and a new recording
+  is refused with `quotaFull`. A recording under way goes on until the hard cap; then it pauses at its exact sample
+  (tab state `quotaFull`, nothing dropped) and the speaking tab hears `onResumeWanted` once room frees. Rows the hub has
+  not confirmed are never evicted to make room.
+- **Eviction** is told once as `evicted` at the next start, against a small marker kept in a database of its own.
+  Storage that will not outlive the session (persistence refused and a small quota: a private window) is told as
+  `ephemeralStorage`; everything still works.
+- **From an older version**: rows sealed under the old `journal.key` are still read with it when you pass it, sent and
+  deleted, never sealed again; without it they are reported as `keyLost`. The IndexedDB database keeps its name and
+  is upgraded in place.
+- `import { Sanchay, MemoryStore, Quota } from "@fhr-den/symlab-shruti-browser/sanchay"` gives the journal on its own.
+  See `docs/host-api.md` ("The browser client's device journal") for the formats.
+
+## Notes
 
 - The worker is `@fhr-den/symlab-shruti-browser/worker.js`. Serve it with a bundler that resolves its imports, and
   pass `workerUrl` if it does not sit beside the package.

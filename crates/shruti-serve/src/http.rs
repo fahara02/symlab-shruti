@@ -247,6 +247,15 @@ pub async fn command(
     let Some(session) = find(&served, caller.as_ref(), &id) else {
         return gone();
     };
+    if let Some(lost) = std::str::from_utf8(&body)
+        .ok()
+        .and_then(crate::device_lost::read)
+    {
+        return match lost {
+            Ok((ask, lost)) => lost_on_device(&served, &session, ask, lost).await,
+            Err(wrong) => reply(StatusCode::BAD_REQUEST, &problem_json(&wrong)),
+        };
+    }
     match frame_marked(&body) {
         Ok((ClientFrame::Command(message), mark)) => {
             if let Some(mark) = mark {
@@ -258,6 +267,22 @@ pub async fn command(
         Ok((ClientFrame::Hello(_), _)) => problem("message.kind", "a session has one hello"),
         Err(response) => response,
     }
+}
+
+/// A report of parts lost on the client's device: the hub answers it itself.
+async fn lost_on_device(
+    served: &Served,
+    session: &HttpSession,
+    ask: u64,
+    lost: crate::device_lost::LostOnDevice,
+) -> Response {
+    let held = session.link.lock().await;
+    let Some(link) = held.as_ref() else {
+        return gone();
+    };
+    let answer = crate::device_lost::take(served, link, ask, lost);
+    drop(held);
+    reply(StatusCode::OK, &server_json(&answer))
 }
 
 /// Keeps what a `cut` said about its part, for the dictation of the session.

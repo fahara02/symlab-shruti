@@ -43,6 +43,7 @@ pub mod config;
 pub mod connection;
 #[doc(hidden)]
 pub mod demo;
+pub mod device_lost;
 #[doc(hidden)]
 pub mod duplex;
 pub mod exposition;

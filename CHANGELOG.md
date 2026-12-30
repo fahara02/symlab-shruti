@@ -26,6 +26,30 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti-browser`: when it re-homes, the cut of every moved part says `rehomedFrom`, where that part was first cut;
   it is kept on the journal's cut row (`mark.rehomedFrom`), so it survives a reload, and a second re-home keeps the
   first origin. Types `PhraseMarks` and `RehomedFrom`.
+- `shruti-browser`: Sanchay, the device journal, with keys and a quota (`docs/host-api.md`, "The browser client's
+  device journal"); importable on its own as `@fhr-den/symlab-shruti-browser/sanchay`. Each recording is sealed under
+  its own AES-GCM key with a fresh nonce per row; recording keys are kept wrapped by a non-extractable per-person
+  wrapping key made at first use in IndexedDB. New `rotateKey()`, `signOut({ discard? })` (refused with `unsentKept`
+  while anything is unsent) and `storageState()`; `onJournal` hears `keyLost`, `evicted`, `quotaLow`, `quotaFull`,
+  `quotaOk` and `ephemeralStorage`; option `quota` (`softRatio`, `softBytes`, `hardBytes`, `everyMs`); tab state
+  `quotaFull`; error codes `unsentKept` and `quotaFull` with `error.detail`; drop reason `discarded`. A lost key is told
+  once to the app and to the hub (`lostOnDevice`) before the unreadable rows go.
+- `shruti-serve`: the `lostOnDevice` command (`part`, `last`, `why`, `bytes`), a speaker's report of parts lost on its
+  device; the hub answers it itself over WebSocket and HTTP and the committer's pull gives it once as
+  `{ kind: "lostOnDevice", dictationId, tenant, onBehalfOf, part, last, why, bytes }`. New module `device_lost`,
+  `Served::device_lost`, `duplex::Read::Reply` and `pump::Control::Reply`.
+
+### Fixed
+
+- `shruti-browser`: a refused `speak()` (`speakerElsewhere`, `micElsewhere`, `quotaFull`, `ended` …) still reads the
+  capture port it was handed and answers its end as drained at once, so the page's `stop()` of that capture no longer
+  waits for Ison's drain timeout.
+
+### Changed
+
+- `shruti-browser`: `journal.key` is optional and only opens rows an older version sealed under it; new rows use
+  Sanchay's own keys. The IndexedDB database is upgraded in place to version 2 (stores `keys`, `wraps`, `meta`, and an
+  index on rows); rows of version 1 are kept and read as before, or reported as `keyLost` without the old key.
 
 ## [1.0.0] - 2026-12-26
 
