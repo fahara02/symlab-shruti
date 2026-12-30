@@ -117,6 +117,12 @@ export interface BrowserOptions {
   onDropped?: (dropped: Dropped) => void;
   /** The device's room for kept sound (soft and hard caps, how often it is asked). */
   quota?: QuotaOptions;
+  /**
+   * Nadi, the telemetry (docs/nadi.md); each off by default and needing a hub that knows it.
+   * `traceparent`: a W3C traceparent per dictation in its hellos. `stats`: the speaker reports
+   * its device's measurements (`stats`) every 30 s and at stop.
+   */
+  nadi?: { traceparent?: boolean; stats?: boolean };
   /** Sanchay's states and reports: lost keys, evicted rows, quota states, ephemeral storage. */
   onJournal?: (event: SanchayEvent) => void;
   /**

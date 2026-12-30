@@ -199,6 +199,10 @@ export class Coordinator {
         return this.listFor(tabId);
       case "stats":
         return this.statsNow();
+      case "pageStats":
+        // What the speaking page measured (long tasks, heap) goes into its dictations' stats.
+        for (const d of this.dictations.values()) if (d.capture?.tabId === tabId) d.nadi?.page(m);
+        return null;
       case "drain":
         return this.drain();
       default:

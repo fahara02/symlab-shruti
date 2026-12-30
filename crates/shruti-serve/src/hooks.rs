@@ -127,10 +127,18 @@ impl HttpHooks {
 
     /// Posts JSON to a hook; its status and JSON answer, or `None` when it failed.
     fn post(&self, url: &str, body: &Value) -> Option<(u16, Value)> {
+        self.post_traced(url, body, None)
+    }
+
+    /// As [`HttpHooks::post`], with a `traceparent` header when one is given.
+    fn post_traced(&self, url: &str, body: &Value, trace: Option<&str>) -> Option<(u16, Value)> {
         let mut request = self
             .agent
             .post(url)
             .header("Content-Type", "application/json");
+        if let Some(trace) = trace {
+            request = request.header("traceparent", trace);
+        }
         if let Some(token) = &self.settings.token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
@@ -276,6 +284,16 @@ impl HttpHooks {
     /// [`VOCABULARY_WORDS_MAX`], each 1 to 64 characters.
     #[must_use]
     pub fn vocabulary(&self, dictation: &str) -> std::sync::Arc<[String]> {
+        self.vocabulary_traced(dictation, None)
+    }
+
+    /// As [`HttpHooks::vocabulary`], sending the dictation's `traceparent` when one is given.
+    #[must_use]
+    pub fn vocabulary_traced(
+        &self,
+        dictation: &str,
+        trace: Option<&str>,
+    ) -> std::sync::Arc<[String]> {
         let Some(url) = &self.settings.vocabulary_url else {
             return std::sync::Arc::from(Vec::new());
         };
@@ -283,7 +301,7 @@ impl HttpHooks {
             return words;
         }
         let words: std::sync::Arc<[String]> =
-            std::sync::Arc::from(self.ask_vocabulary(url, dictation));
+            std::sync::Arc::from(self.ask_vocabulary(url, dictation, trace));
         let mut kept = self
             .vocabularies
             .lock()
@@ -310,8 +328,8 @@ impl HttpHooks {
     }
 
     /// Asks the vocabulary hook; the words that fit, or none.
-    fn ask_vocabulary(&self, url: &str, dictation: &str) -> Vec<String> {
-        self.post(url, &json!({ "dictationId": dictation }))
+    fn ask_vocabulary(&self, url: &str, dictation: &str, trace: Option<&str>) -> Vec<String> {
+        self.post_traced(url, &json!({ "dictationId": dictation }), trace)
             .filter(|(status, _value)| *status == 200)
             .and_then(|(_status, value)| value.get("words").and_then(Value::as_array).cloned())
             .unwrap_or_default()

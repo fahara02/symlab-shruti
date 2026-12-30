@@ -3,6 +3,7 @@
 // worker knows when it closes or crashes. See index.d.ts.
 
 import { checkCutPolicy } from "./src/cut.js";
+import { STATS_EVERY_MS, watchPage } from "./src/nadi.js";
 
 export { checkCutPolicy };
 
@@ -25,6 +26,13 @@ function check(options) {
   if (j !== undefined && j !== false) {
     if (typeof j.owner !== "string" || j.owner === "") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.owner is required");
     if (j.key !== undefined && typeof j.key !== "function") throw new ShrutiBrowserError("INVALID_OPTIONS", "journal.key must be a function (it only opens rows of an older version)");
+  }
+  const n = options.nadi;
+  if (n !== undefined) {
+    if (n === null || typeof n !== "object") throw new ShrutiBrowserError("INVALID_OPTIONS", "nadi must be an object");
+    for (const name of ["stats", "traceparent"]) {
+      if (n[name] !== undefined && typeof n[name] !== "boolean") throw new ShrutiBrowserError("INVALID_OPTIONS", `nadi.${name} must be true or false`);
+    }
   }
   const q = options.quota;
   if (q !== undefined) {
@@ -52,10 +60,16 @@ export async function openShrutiBrowser(options) {
   const url = options.workerUrl ?? new URL("./src/worker.js", import.meta.url);
   const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
   const quota = options.quota ? { softRatio: options.quota.softRatio, softBytes: options.quota.softBytes, hardBytes: options.quota.hardBytes, everyMs: options.quota.everyMs } : undefined;
-  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs };
+  const nadi = { stats: options.nadi?.stats === true, traceparent: options.nadi?.traceparent === true };
+  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi };
   const door = new Door(port, options, config);
   port.start?.();
   await door.join();
+  // Nadi: this page's long tasks and heap go into the stats of the dictation it speaks into.
+  if (nadi.stats) {
+    const page = watchPage();
+    setInterval(() => door.call({ t: "pageStats", ...page.take() }).catch(() => {}), STATS_EVERY_MS);
+  }
   // A page frozen in the back/forward cache must not keep the speaker: it leaves as it is hidden
   // and joins again, with its dictations, when it is shown.
   globalThis.addEventListener?.("pagehide", () => door.hide());

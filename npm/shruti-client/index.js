@@ -163,6 +163,8 @@ class Session {
   resumeHello() {
     const hello = { kind: "attach", dictationId: this.dictationId, role: this.role, receivedSeq: this.lastSeq };
     if (this.hello.onBehalfOf !== undefined) hello.onBehalfOf = this.hello.onBehalfOf;
+    // The dictation's trace (Nadi) goes with every hello of it, the client's own resumes included.
+    if (typeof this.hello.traceparent === "string") hello.traceparent = this.hello.traceparent;
     // A speaker resumes with its lease (a 1.1 hub gives one), so a stale connection of the same
     // person cannot take its place, and it never takes another's.
     if (this.lease) hello.lease = this.lease;

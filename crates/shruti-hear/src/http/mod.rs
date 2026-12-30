@@ -29,6 +29,10 @@ use crate::recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refus
 use answer::{failure_of_error, failure_of_status, heard_of};
 use form::{Fields, Format, form, language_code, prompt, wav};
 
+/// Gives the W3C `traceparent` header value for the next hearing, or `None` for no header: the
+/// host's tracing, asked at every hearing (see [`HttpRecogniser::set_trace`]).
+pub type TraceSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// Bytes of one sample in the WAV file sent.
 const SAMPLE_BYTES: u64 = 2;
 
@@ -53,6 +57,7 @@ pub struct HttpRecogniser {
     agent: ureq::Agent,
     dictation_id: Option<String>,
     plain_only: bool,
+    trace: Option<TraceSource>,
 }
 
 impl HttpRecogniser {
@@ -70,6 +75,7 @@ impl HttpRecogniser {
             settings,
             dictation_id: None,
             plain_only: false,
+            trace: None,
         })
     }
 
@@ -83,6 +89,13 @@ impl HttpRecogniser {
     pub fn set_dictation_id(&mut self, id: Option<&str>) -> Result<(), HttpSetupError> {
         self.dictation_id = id.map(settings::checked_dictation_id).transpose()?;
         Ok(())
+    }
+
+    /// Where each hearing's `traceparent` header comes from (W3C trace context), so the server's
+    /// own traces join the host's; `None` (the default) sends none. A value that is not a
+    /// version-00 `traceparent` (55 characters of lowercase hexadecimal and dashes) is not sent.
+    pub fn set_trace(&mut self, trace: Option<TraceSource>) {
+        self.trace = trace;
     }
 
     /// The settings.
@@ -210,6 +223,10 @@ impl HttpRecogniser {
         for (name, value) in &self.settings.headers {
             headers.push((name.clone(), value.reveal().to_owned()));
         }
+        let trace = self.trace.as_ref().and_then(|source| source());
+        if let Some(trace) = trace.filter(|trace| is_traceparent(trace)) {
+            headers.push(("traceparent".to_owned(), trace));
+        }
         if let Some(key) = &call.request_key {
             let value = match format {
                 Format::Verbose { .. } => key.clone(),
@@ -226,6 +243,16 @@ impl HttpRecogniser {
             .as_ref()
             .map(|id| format!("{id}-{request_key:016x}"))
     }
+}
+
+/// A version-00 `traceparent` as the W3C trace context writes it.
+fn is_traceparent(value: &str) -> bool {
+    value.len() == 55
+        && value.starts_with("00-")
+        && value.bytes().enumerate().all(|(at, byte)| match at {
+            2 | 35 | 52 => byte == b'-',
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+        })
 }
 
 impl Recognise for HttpRecogniser {
@@ -347,4 +374,52 @@ pub(crate) fn agent_for(connect_timeout: shruti_core::DurationMs) -> ureq::Agent
         .tls_config(tls)
         .build()
         .new_agent()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call() -> Call<'static> {
+        Call {
+            language: "en",
+            prompt: "",
+            wav: &[],
+            request_key: None,
+            deadline: Instant::now(),
+        }
+    }
+
+    // covers: REQ-NADI-008
+    #[test]
+    fn a_hearing_sends_the_hosts_traceparent_and_never_a_malformed_one() {
+        let settings = HttpSettings::new("https://speech.example", "whisper-1").unwrap();
+        let mut recogniser = HttpRecogniser::new(settings).unwrap();
+        let traced = |headers: Vec<(String, String)>| {
+            headers
+                .into_iter()
+                .find(|(name, _)| name == "traceparent")
+                .map(|(_, value)| value)
+        };
+        let format = Format::Plain;
+        assert_eq!(
+            traced(recogniser.headers(&call(), format)),
+            None,
+            "none by default"
+        );
+        let good = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        recogniser.set_trace(Some(Arc::new(move || Some(good.to_owned()))));
+        assert_eq!(
+            traced(recogniser.headers(&call(), format)).as_deref(),
+            Some(good)
+        );
+        recogniser.set_trace(Some(Arc::new(|| Some("00-not\r\nheader".to_owned()))));
+        assert_eq!(
+            traced(recogniser.headers(&call(), format)),
+            None,
+            "malformed"
+        );
+        recogniser.set_trace(Some(Arc::new(|| None)));
+        assert_eq!(traced(recogniser.headers(&call(), format)), None);
+    }
 }

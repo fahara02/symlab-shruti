@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
@@ -55,7 +55,14 @@ pub async fn describe(State(served): Shared, Who(caller): Who) -> Response {
 }
 
 /// `POST /v1/sessions`: begins a session. An unknown caller is refused before its body is read.
-pub async fn open(State(served): Shared, Who(caller): Who, body: Bytes) -> Response {
+/// The hello's `traceparent`, or else the request's `traceparent` header, is the dictation's
+/// trace when it fits.
+pub async fn open(
+    State(served): Shared,
+    Who(caller): Who,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let Some(caller) = caller else {
         return refused(Refusal::NotAllowed);
     };
@@ -67,10 +74,14 @@ pub async fn open(State(served): Shared, Who(caller): Who, body: Bytes) -> Respo
         Err(response) => return response,
     };
     let caller = greeting.caller(caller);
+    let resumed = crate::nadi::resumes_speaker(&greeting.hello);
     let link = match Link::connect_with(&served.hub, caller.clone(), greeting.hello, greeting.join)
         .await
     {
-        Ok(link) => link,
+        Ok(link) => {
+            crate::nadi::greeted(&served, &link, trace_of(&headers, &body), resumed);
+            link
+        }
         Err(ConnectError::Refused(refusal)) => return refused(refusal),
         Err(ConnectError::Broken) => return broken(),
     };
@@ -88,6 +99,19 @@ pub async fn open(State(served): Shared, Who(caller): Who, body: Bytes) -> Respo
         }),
         Err(KeepError::NoId) => refused(Refusal::NoId),
     }
+}
+
+/// The trace of a hello: its `traceparent`, or the request's header.
+fn trace_of(headers: &HeaderMap, body: &[u8]) -> Option<crate::nadi::trace::TraceParent> {
+    std::str::from_utf8(body)
+        .ok()
+        .and_then(crate::nadi::trace::of_hello)
+        .or_else(|| {
+            headers
+                .get("traceparent")
+                .and_then(|value| value.to_str().ok())
+                .and_then(crate::nadi::trace::TraceParent::parse)
+        })
 }
 
 /// `GET /v1/sessions/{session}/events`: the session's stream.
@@ -247,14 +271,8 @@ pub async fn command(
     let Some(session) = find(&served, caller.as_ref(), &id) else {
         return gone();
     };
-    if let Some(lost) = std::str::from_utf8(&body)
-        .ok()
-        .and_then(crate::device_lost::read)
-    {
-        return match lost {
-            Ok((ask, lost)) => lost_on_device(&served, &session, ask, lost).await,
-            Err(wrong) => reply(StatusCode::BAD_REQUEST, &problem_json(&wrong)),
-        };
+    if let Some(answered) = own(&served, &session, &body).await {
+        return answered;
     }
     match frame_marked(&body) {
         Ok((ClientFrame::Command(message), mark)) => {
@@ -269,6 +287,23 @@ pub async fn command(
     }
 }
 
+/// A message the hub answers itself (`lostOnDevice`, `stats`), or where it does not fit; `None`
+/// for any other.
+async fn own(served: &Served, session: &HttpSession, body: &[u8]) -> Option<Response> {
+    let text = std::str::from_utf8(body).ok()?;
+    if let Some(lost) = crate::device_lost::read(text) {
+        return Some(match lost {
+            Ok((ask, lost)) => lost_on_device(served, session, ask, lost).await,
+            Err(wrong) => reply(StatusCode::BAD_REQUEST, &problem_json(&wrong)),
+        });
+    }
+    let stats = crate::nadi::stats::read(text)?;
+    Some(match stats {
+        Ok((ask, stats)) => device_stats(served, session, ask, stats).await,
+        Err(wrong) => reply(StatusCode::BAD_REQUEST, &problem_json(&wrong)),
+    })
+}
+
 /// A report of parts lost on the client's device: the hub answers it itself.
 async fn lost_on_device(
     served: &Served,
@@ -281,6 +316,22 @@ async fn lost_on_device(
         return gone();
     };
     let answer = crate::device_lost::take(served, link, ask, lost);
+    drop(held);
+    reply(StatusCode::OK, &server_json(&answer))
+}
+
+/// A device's stats: the hub answers them itself.
+async fn device_stats(
+    served: &Served,
+    session: &HttpSession,
+    ask: u64,
+    stats: crate::nadi::stats::DeviceStats,
+) -> Response {
+    let held = session.link.lock().await;
+    let Some(link) = held.as_ref() else {
+        return gone();
+    };
+    let answer = crate::nadi::take_stats(served, link, ask, stats);
     drop(held);
     reply(StatusCode::OK, &server_json(&answer))
 }

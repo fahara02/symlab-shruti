@@ -32,6 +32,7 @@ use crate::json::{
     read_client_frame_marked, refusal_json, server_json, synced_json,
 };
 use crate::link::{ConnectError, Link};
+use crate::nadi::trace::{TraceParent, of_hello};
 use crate::pump::Outgoing;
 use crate::served::{Served, Who};
 
@@ -97,21 +98,22 @@ async fn session(served: Arc<Served>, caller: Caller, socket: WebSocket) {
     let dictation = link
         .session()
         .map(|session| session.dictation().as_str().to_owned());
-    let (lost_served, lost_link) = (Arc::clone(&served), link.clone());
+    let (own_served, own_link) = (Arc::clone(&served), link.clone());
     let reads = stream.map(move |message| {
         heard.store(true, Ordering::Relaxed);
-        let (read, mark, lost) = read(message);
+        let (read, mark, own) = read(message);
         if let (Some(mark), Some(dictation)) = (mark, &dictation) {
             marks.keep(dictation, mark);
         }
-        // A report of parts lost on the device is the hub's own to answer, after what is queued.
-        match lost {
-            Some((ask, lost)) => Read::Reply(crate::device_lost::take(
-                &lost_served,
-                &lost_link,
-                ask,
-                lost,
-            )),
+        // A report of parts lost on the device, or of the device's stats, is the hub's own to
+        // answer, after what is queued.
+        match own {
+            Some(Own::Lost((ask, lost))) => {
+                Read::Reply(crate::device_lost::take(&own_served, &own_link, ask, lost))
+            }
+            Some(Own::Stats((ask, stats))) => {
+                Read::Reply(crate::nadi::take_stats(&own_served, &own_link, ask, stats))
+            }
             None => read,
         }
     });
@@ -133,13 +135,17 @@ async fn begin(
     sink: &mut Sink,
     stream: &mut SplitStream<WebSocket>,
 ) -> Option<Link> {
-    let greeting = match first_hello(served, stream).await {
+    let (greeting, trace) = match first_hello(served, stream).await {
         Ok(greeting) => greeting,
         Err(problem) => return refuse(served, sink, problem, CLOSE_INVALID).await,
     };
     let caller = greeting.caller(caller);
+    let resumed = crate::nadi::resumes_speaker(&greeting.hello);
     match Link::connect_with(&served.hub, caller, greeting.hello, greeting.join).await {
-        Ok(link) => Some(link),
+        Ok(link) => {
+            crate::nadi::greeted(served, &link, trace, resumed);
+            Some(link)
+        }
         Err(ConnectError::Refused(refusal)) => {
             let text = refusal_json(refusal).to_string();
             refuse(served, sink, text, CLOSE_NORMAL).await
@@ -151,17 +157,17 @@ async fn begin(
     }
 }
 
-/// Waits for the hello, within the time limit.
+/// Waits for the hello, within the time limit; with its `traceparent` when one fits.
 async fn first_hello(
     served: &Served,
     stream: &mut SplitStream<WebSocket>,
-) -> Result<Greeting, String> {
+) -> Result<(Greeting, Option<TraceParent>), String> {
     let first = tokio::time::timeout(served.limits.hello_timeout, stream.next()).await;
     let Ok(Some(Ok(Message::Text(text)))) = first else {
         return Err(problem_text("message", "expected a hello as text, in time"));
     };
     match read_client_frame(text.as_str()) {
-        Ok(ClientFrame::Hello(greeting)) => Ok(greeting),
+        Ok(ClientFrame::Hello(greeting)) => Ok((greeting, of_hello(text.as_str()))),
         Ok(ClientFrame::Command(_) | ClientFrame::Sync(_)) => Err(problem_text(
             "message.kind",
             "expected open or attach first",
@@ -175,19 +181,32 @@ fn problem_text(path: &str, problem: &str) -> String {
     problem_json(&JsonProblem::new(path, problem)).to_string()
 }
 
-/// A report of parts lost on the device: its ask and what was lost.
-type Lost = (u64, crate::device_lost::LostOnDevice);
+/// A message the hub answers itself: its ask and what it says.
+enum Own {
+    /// Parts lost on the device.
+    Lost((u64, crate::device_lost::LostOnDevice)),
+    /// The device's stats.
+    Stats((u64, crate::nadi::stats::DeviceStats)),
+}
 
-/// One message of the socket, as the reading half sees it, with the marks of a cut or a report
-/// of parts lost on the device.
+/// A message the hub answers itself, or where it does not fit; `None` for any other.
+fn own(text: &str) -> Option<Result<Own, JsonProblem>> {
+    if let Some(lost) = crate::device_lost::read(text) {
+        return Some(lost.map(Own::Lost));
+    }
+    crate::nadi::stats::read(text).map(|stats| stats.map(Own::Stats))
+}
+
+/// One message of the socket, as the reading half sees it, with the marks of a cut or a message
+/// the hub answers itself.
 fn read(
     message: Result<Message, axum::Error>,
-) -> (Read, Option<crate::marks::PartMark>, Option<Lost>) {
+) -> (Read, Option<crate::marks::PartMark>, Option<Own>) {
     if let Ok(Message::Text(text)) = &message
-        && let Some(lost) = crate::device_lost::read(text.as_str())
+        && let Some(own) = own(text.as_str())
     {
-        return match lost {
-            Ok(lost) => (Read::Nothing, None, Some(lost)),
+        return match own {
+            Ok(own) => (Read::Nothing, None, Some(own)),
             Err(problem) => (
                 Read::Problem(problem_json(&problem).to_string()),
                 None,

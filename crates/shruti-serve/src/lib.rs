@@ -25,6 +25,8 @@
 //!   router.
 //! - [`config`] and [`app`]: the binary's config file and the server it runs; [`drain`]: its
 //!   graceful drain before a stop (`goAway`, `draining`).
+//! - [`nadi`]: telemetry: the `traceparent` of each dictation, the browser's `stats`, the
+//!   budgets as metrics on the same exposition, typed alerts and an optional OTLP export.
 //! - [`streamers`] and [`live_feed`]: streaming recognisers (`kind = "scribe-realtime"`,
 //!   `"soniox"`) for the live pass, each open part heard as its sound arrives, apart from the
 //!   record path.
@@ -70,6 +72,7 @@ pub mod live_feed;
 pub mod log;
 pub mod marks;
 pub mod metrics;
+pub mod nadi;
 #[doc(hidden)]
 pub mod pages;
 #[doc(hidden)]

@@ -5,6 +5,7 @@
 import { Cutter } from "./cut.js";
 import { finishedParts } from "./journal.js";
 import { adopt, catchUp, rejoinAsEditor, speakerSession, takeWriter } from "./handover.js";
+import { DeviceStats, STATS_EVERY_MS, mintTraceparent } from "./nadi.js";
 
 const RANK = { viewer: 0, editor: 1, speaker: 2 };
 /** Ison's codes that mean the microphone itself cannot be used here. */
@@ -50,6 +51,10 @@ export class Dictation {
     this.generation = 0;
     this.shifts = [];
     this.lastLevelAt = 0;
+    /** Nadi: the device's stats (with `nadi.stats`) and the dictation's traceparent (with `nadi.traceparent`). */
+    this.nadi = env.nadi?.stats ? new DeviceStats(() => env.now()) : null;
+    this.traceparent = env.nadi?.traceparent ? mintTraceparent() : null;
+    this.statsTimer = null;
   }
 
   // ---- the hub session ------------------------------------------------------------------
@@ -98,6 +103,7 @@ export class Dictation {
     this.session = session;
     if (this.id === null) this.id = session.dictationId;
     if (this.sessionRole === "speaker") {
+      this.watchStats();
       this.reportLost().catch(() => {});
       if (!this.keptSent) {
         this.keptSent = true;
@@ -186,6 +192,28 @@ export class Dictation {
     }
   }
 
+  // ---- Nadi: the device's stats ------------------------------------------------------------
+
+  /** A speaker session reports its stats every STATS_EVERY_MS (once set up per dictation). */
+  watchStats() {
+    if (!this.nadi || this.statsTimer !== null || !this.env.every) return;
+    this.statsTimer = this.env.every(STATS_EVERY_MS, () => this.sendStats());
+  }
+
+  /** After a stop, once every part is finished: stop to drained ends and the last report goes. */
+  maybeDrained() {
+    if (!this.nadi || this.capture || this.pending.size > 0) return;
+    if (this.nadi.drained()) this.sendStats(true).catch(() => {});
+  }
+
+  /** Sends one stats report through the speaker session; nothing while it is not the speaker's. */
+  async sendStats(final = false) {
+    if (!this.nadi || this.ended || this.sessionRole !== "speaker" || !this.session) return;
+    const kept = this.env.journal?.kept ? (await this.env.journal.kept()).find((k) => k.dictationId === this.id) : null;
+    const command = this.nadi.report({ keptParts: kept?.parts ?? this.pending.size, keptBytes: kept?.bytes ?? 0, quota: this.env.quota?.state, final });
+    this.enqueue((session) => session.send(command));
+  }
+
   // ---- the room on the device ------------------------------------------------------------
 
   /** True for a dictation nothing was recorded into yet (here, or at the hub as far as it said). */
@@ -221,7 +249,7 @@ export class Dictation {
     return env.connect({
       url: env.url,
       transport: env.transport,
-      hello: { ...opening, role },
+      hello: { ...opening, role, ...(this.traceparent ? { traceparent: this.traceparent } : {}) },
       token: () => env.token(this.id ?? undefined),
       onMessage: (message) => gen === this.linkGen && this.fromHub(message),
       onState: (state) => gen === this.linkGen && this.linkState(state),
@@ -238,7 +266,13 @@ export class Dictation {
     else if (state === "connecting" && was !== "offline") this.link = "connecting";
     if (was === "offline" && this.link === "open" && this.sessionRole === "speaker") {
       this.env.stats.reconnects += 1;
-      this.resync(() => this.replayAll()).catch(() => {});
+      this.nadi?.backOnline();
+      let replayed = 0;
+      this.resync(async () => {
+        replayed = (await this.replayAll()) ?? 0;
+      })
+        .then(() => this.nadi && this.enqueue((s) => s.sync().then(() => this.nadi.resumed(replayed))))
+        .catch(() => {});
     }
     this.changed();
   }
@@ -273,6 +307,7 @@ export class Dictation {
       const ends = { phrase: event.phrase, notHeard: event.notHeard }[event.kind];
       const last = Math.max(...done);
       this.learnNext(last + 1, ends ? ends.start + ends.length : this.nextStart);
+      this.maybeDrained();
     }
   }
 
@@ -388,6 +423,8 @@ export class Dictation {
   end(reason, detail) {
     if (this.ended) return;
     this.ended = { reason, detail };
+    if (this.statsTimer !== null) this.env.cancelEvery?.(this.statsTimer);
+    this.statsTimer = null;
     this.link = "ended";
     this.stopCapture("ended").catch(() => {});
     // Only an explicit revoke deletes the device's kept sound.
@@ -530,6 +567,7 @@ export class Dictation {
       this.held.push({ kind: "discard", part, partStart, length, why, generation: this.generation });
       return;
     }
+    this.nadi?.discard(why, length);
     const kept = this.env.journal?.discard?.(this.id, part, partStart, length, why);
     this.enqueue((s) => s.send(discardCommand(part, partStart, length, why)));
     await kept;
@@ -546,15 +584,18 @@ export class Dictation {
     if (id !== this.id) return;
     const rows = await journal.from(id, part, offset);
     if (id !== this.id) return;
+    let replayed = 0;
     // Parts found unreadable on the way are told to the hub first.
     await this.reportLost();
     for (const row of rows) {
-      if (id !== this.id) return;
+      if (id !== this.id) return replayed;
+      if (row.kind === "sound") replayed += row.pcm.length;
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
       if (row.kind === "cut") this.sendCut(row.part, row.partStart, row.length, row.voiced, row.mark);
       else if (row.kind === "discard") this.enqueue((s) => s.send(discardCommand(row.part, row.partStart, row.length, row.why)));
       else this.enqueue((s) => s.sound({ part: row.part, partStart: row.partStart, offset: row.offset, pcm: row.pcm }).then((a) => ({ ...a, part: row.part })));
     }
+    return replayed;
   }
 
   /** After a reconnect: everything kept, from the first part not finished. */
@@ -593,6 +634,7 @@ export class Dictation {
     }
     this.micFailed = null;
     this.captureError = null;
+    this.nadi?.clicked();
     // The hub refused this browser the speaker (another device has it): "use it here" asks the
     // hub to take it over explicitly; a session that is not the speaker's is raised to it.
     await speakerSession(this, steal);
@@ -665,6 +707,7 @@ export class Dictation {
     if (!this.capture) return;
     if (event.type === "frame") {
       this.capture.lastFrameAt = this.env.now();
+      this.nadi?.frame();
       this.take(new Int16Array(event.pcm, 0, event.samples).slice());
     }
     else if (event.type === "end") this.stopCapture("stopped").catch(() => {});
@@ -778,6 +821,7 @@ export class Dictation {
     const capture = this.capture;
     if (!capture) return;
     this.capture = null;
+    this.nadi?.stopped();
     let closed = false;
     capture.closeNow = () => {
       if (closed) return;
@@ -820,6 +864,7 @@ export class Dictation {
       // Its last rows are kept: the next speaker on this device may read the journal now.
       capture.releaseWriter?.();
     }
+    this.maybeDrained();
   }
 
   /** Pause from any tab: the capture stops at once, then the hub is told. */

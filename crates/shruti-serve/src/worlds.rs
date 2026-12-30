@@ -13,7 +13,7 @@ use shruti_core::{RecogniserNo, Settings, fnv1a};
 use shruti_hear::fakes::{Scripted, ScriptedRecogniser};
 use shruti_hear::{
     HearFailure, HearUnvoiced, Heard, HeardTimed, HttpJsonRecogniser, HttpJsonSettings,
-    HttpRecogniser, HttpSettings, Listen, Recognise, Request, SystemClock, World,
+    HttpRecogniser, HttpSettings, Listen, Recognise, Request, SystemClock, TraceSource, World,
 };
 use shruti_native::{NativeRecogniser, Supervision, WorkerCommand};
 use shruti_server::{DictationId, Worlds};
@@ -142,13 +142,19 @@ impl Maker {
     }
 
     /// A recogniser for one dictation; an HTTP recogniser sends a hash of the dictation's id
-    /// ([`idempotency_name`]) as the start of its `Idempotency-Key`.
-    fn make(&self, (dictation, tenant): Who<'_>) -> Box<dyn Recognise + Send> {
+    /// ([`idempotency_name`]) as the start of its `Idempotency-Key`, and the dictation's
+    /// `traceparent` from `trace` ([`crate::nadi`]).
+    fn make(
+        &self,
+        (dictation, tenant): Who<'_>,
+        trace: Option<&TraceSource>,
+    ) -> Box<dyn Recognise + Send> {
         match self {
             Maker::Native(shared) => Box::new(SharedNative(Arc::clone(shared))),
             Maker::Http(settings) => match HttpRecogniser::new(settings.clone()) {
                 Ok(mut recogniser) => {
                     let name = dictation.map(idempotency_name);
+                    recogniser.set_trace(trace.cloned());
                     match recogniser.set_dictation_id(name.as_deref()) {
                         Ok(()) => Box::new(recogniser),
                         Err(_unusable) => Box::new(Unavailable),
@@ -168,7 +174,7 @@ impl Maker {
             // A streamer hears no clip: it is for the live pass only.
             Maker::Streamer(_) => Box::new(Unavailable),
             Maker::Setu(router) => {
-                let each = |member: &Maker| member.make((dictation, tenant));
+                let each = |member: &Maker| member.make((dictation, tenant), trace);
                 crate::setu::make(router, tenant, &each).unwrap_or_else(|| Box::new(Unavailable))
             }
         }
@@ -285,9 +291,11 @@ impl ConfigWorlds {
             _ => None,
         };
         let sound = self.marks.clone().zip(dictation.cloned());
+        let trace =
+            dictation.map(|dictation| crate::nadi::trace_source(&self.metrics, dictation.as_str()));
         Some(Box::new(Metered {
             name: name.to_owned(),
-            inner: maker.make(who),
+            inner: maker.make(who, trace.as_ref()),
             metrics: Arc::clone(&self.metrics),
             tee,
             vocabulary,
@@ -449,7 +457,8 @@ impl Metered {
         let Some((hooks, dictation)) = &self.vocabulary else {
             return Vec::new();
         };
-        let extra = hooks.vocabulary(dictation.as_str());
+        let trace = self.metrics.nadi().traceparent(dictation.as_str());
+        let extra = hooks.vocabulary_traced(dictation.as_str(), trace.as_deref());
         if extra.is_empty() {
             return Vec::new();
         }
@@ -500,10 +509,11 @@ impl Recognise for Metered {
             heard
         };
         if let (Some((spool, dictation, plan)), Some(part)) = (&self.tee, request.part) {
-            spool.keep(
+            let trace = self.metrics.nadi().traceparent(dictation.as_str());
+            spool.keep_traced(
                 (dictation, part.0),
                 (request.sound, request.sample_rate.0),
-                plan,
+                (plan, trace),
             );
         }
         heard

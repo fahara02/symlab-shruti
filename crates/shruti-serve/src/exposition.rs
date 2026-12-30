@@ -11,11 +11,11 @@ use crate::histogram::Histogram;
 use crate::metrics::{Counts, Metrics};
 
 /// One metric: its name, help and type, and every series of it as `(name{labels}, value)`.
-struct Family {
-    name: &'static str,
-    help: &'static str,
-    kind: &'static str,
-    samples: Vec<(String, u64)>,
+pub(crate) struct Family {
+    pub(crate) name: &'static str,
+    pub(crate) help: &'static str,
+    pub(crate) kind: &'static str,
+    pub(crate) samples: Vec<(String, u64)>,
 }
 
 /// The numbers at one moment: each series by its name with labels, such as
@@ -74,7 +74,7 @@ fn seconds_of(ms: u64) -> String {
 }
 
 /// A series' full name.
-fn series_name(name: &str, labels: &str) -> String {
+pub(crate) fn series_name(name: &str, labels: &str) -> String {
     if labels.is_empty() {
         name.to_owned()
     } else {
@@ -83,7 +83,7 @@ fn series_name(name: &str, labels: &str) -> String {
 }
 
 /// Every family, in a fixed order.
-fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
+pub(crate) fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
     let counts = metrics.counts();
     let mut list = Vec::new();
     if let Some(hub) = hub {
@@ -104,6 +104,8 @@ fn families(metrics: &Metrics, hub: Option<&Hub>) -> Vec<Family> {
     list.extend(placement_families(&counts));
     list.extend(latency_families(&counts));
     list.extend(phase_families(metrics.phases()));
+    drop(counts);
+    list.extend(metrics.nadi().families());
     list
 }
 
@@ -362,27 +364,30 @@ fn latency_families(counts: &Counts) -> Vec<Family> {
 
 /// The `_bucket`, `_sum` and `_count` series of one histogram.
 fn histogram_samples(name: &str, label: &str, histogram: &Histogram) -> Vec<(String, u64)> {
+    let cumulative = histogram.cumulative();
+    bucket_samples(name, label, (cumulative, histogram.sum_ms, histogram.count))
+}
+
+/// The `_bucket`, `_sum` and `_count` series of cumulative buckets, their sum and count.
+pub(crate) fn bucket_samples(
+    name: &str,
+    label: &str,
+    (cumulative, sum, count): (Vec<(String, u64)>, u64, u64),
+) -> Vec<(String, u64)> {
     let with = |extra: &str| match (label.is_empty(), extra.is_empty()) {
         (true, _) => extra.to_owned(),
         (false, true) => label.to_owned(),
         (false, false) => format!("{label},{extra}"),
     };
-    let mut samples: Vec<(String, u64)> = histogram
-        .cumulative()
+    let mut samples: Vec<(String, u64)> = cumulative
         .into_iter()
         .map(|(le, value)| {
             let labels = with(&format!("le=\"{le}\""));
             (series_name(&format!("{name}_bucket"), &labels), value)
         })
         .collect();
-    samples.push((
-        series_name(&format!("{name}_sum"), &with("")),
-        histogram.sum_ms,
-    ));
-    samples.push((
-        series_name(&format!("{name}_count"), &with("")),
-        histogram.count,
-    ));
+    samples.push((series_name(&format!("{name}_sum"), &with("")), sum));
+    samples.push((series_name(&format!("{name}_count"), &with("")), count));
     samples
 }
 
@@ -419,7 +424,7 @@ fn labelled(
 }
 
 /// A label value as the text format writes it.
-fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")

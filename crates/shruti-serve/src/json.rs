@@ -120,6 +120,7 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
         "onBehalfOf",
         "takeOver",
         "lease",
+        "traceparent",
     ];
     let object = Object::open(value, "message", &known)?;
     let on_behalf_of = object.optional_string("onBehalfOf")?;
@@ -150,10 +151,19 @@ fn read_hello(value: &Value) -> Result<Greeting, JsonProblem> {
 }
 
 /// Reads a hello: `{ kind: "open", profile, role }` or
-/// `{ kind: "attach", dictationId, role, receivedSeq }`, each with an optional `onBehalfOf`.
+/// `{ kind: "attach", dictationId, role, receivedSeq }`, each with an optional `onBehalfOf`, and
+/// an optional `traceparent` read apart ([`crate::nadi::trace::of_hello`]).
 fn hello_of(value: &Value) -> Result<Hello, JsonProblem> {
     if Object::kind_of(value, "message")? == "open" {
-        let known = ["kind", "profile", "role", "onBehalfOf", "takeOver", "lease"];
+        let known = [
+            "kind",
+            "profile",
+            "role",
+            "onBehalfOf",
+            "takeOver",
+            "lease",
+            "traceparent",
+        ];
         let object = Object::open(value, "message", &known)?;
         return Ok(Hello::Open {
             profile: object.string("profile")?,
@@ -168,6 +178,7 @@ fn hello_of(value: &Value) -> Result<Hello, JsonProblem> {
         "onBehalfOf",
         "takeOver",
         "lease",
+        "traceparent",
     ];
     let object = Object::open(value, "message", &known)?;
     let id = object.string("dictationId")?;

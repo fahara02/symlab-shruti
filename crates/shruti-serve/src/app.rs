@@ -145,7 +145,8 @@ pub async fn run(plan: Plan, signals: mpsc::Receiver<()>) -> Result<(), StartErr
 /// Why it did not start.
 pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let began = Instant::now();
-    let metrics = Arc::new(Metrics::new());
+    let nadi = crate::nadi::Nadi::new(plan.nadi.site.clone());
+    let metrics = Arc::new(Metrics::with_nadi(nadi));
     log_privacy(&plan);
     let (worlds, marks) = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
@@ -157,7 +158,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     parts.clock = Arc::clone(&clock);
     parts.authorise = access.clone();
     parts.observe = metrics.clone();
-    let hub = rebuild(parts)?;
+    let hub = rebuild(parts, &metrics)?;
     let (stop, shutdown) = watch::channel(false);
     let served = Served::with_marks(
         ServedParts {
@@ -184,11 +185,15 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
 }
 
 /// Starts the hub: every dictation its journal holds is rebuilt before anything listens; the
-/// counts and the time it took are logged.
-fn rebuild(parts: HubParts) -> Result<Hub, StartError> {
+/// counts and the time it took are logged. Dictations rebuilt make the first resumed frame time
+/// the restart (P13).
+fn rebuild(parts: HubParts, metrics: &Metrics) -> Result<Hub, StartError> {
     let rebuilding = Instant::now();
     let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
     log_recovery(&recovery, rebuilding.elapsed());
+    if !recovery.rebuilt.is_empty() {
+        metrics.nadi().expect_restart();
+    }
     Ok(hub)
 }
 
@@ -236,6 +241,7 @@ async fn listen_all(
         addresses.push(listening.listener.local_addr().unwrap_or(address));
         tasks.push(tokio::spawn(listen::serve(listening, shutdown.clone())));
     }
+    tasks.extend(crate::nadi::otlp::spawn(plan.nadi.otlp.clone(), served));
     if let Some(spool) = plan.admin.as_ref().and_then(|admin| admin.spool.clone()) {
         tasks.push(tokio::spawn(crate::forward::run(spool, Arc::clone(served))));
     }

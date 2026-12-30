@@ -118,6 +118,16 @@ impl Spool {
         (samples, rate): (&[i16], u32),
         plan: &ForwardPlan,
     ) {
+        self.keep_traced((dictation, part), (samples, rate), (plan, None));
+    }
+
+    /// As [`Spool::keep`], with the dictation's `traceparent` sent with the part when known.
+    pub fn keep_traced(
+        &self,
+        (dictation, part): (&DictationId, u32),
+        (samples, rate): (&[i16], u32),
+        (plan, trace): (&ForwardPlan, Option<String>),
+    ) {
         let name = format!("{}.{part}", dictation.as_str());
         let wav_path = self.folder.join(format!("{name}.wav"));
         if wav_path.exists() {
@@ -134,7 +144,7 @@ impl Spool {
             "soundSha256": crate::marks::sound_sha256(samples),
             "url": plan.url,
             "timeoutMs": u64::try_from(plan.timeout.as_millis()).unwrap_or(u64::MAX),
-            "token": plan.token, "keptAtMs": now_ms(),
+            "token": plan.token, "keptAtMs": now_ms(), "traceparent": trace,
         });
         let written = write_then_rename(
             &self.folder.join(format!("{name}.json")),
@@ -267,7 +277,7 @@ fn write_then_rename(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The headers of a post that are there only when known: the samples' digest, the part's start,
-/// the tenant, the person and the sink's token.
+/// the tenant, the person, the dictation's trace and the sink's token.
 fn optional_headers(
     meta: &Value,
     start: Option<u64>,
@@ -279,6 +289,7 @@ fn optional_headers(
         ("Shruti-Part-Start", start.map(|start| start.to_string())),
         ("Shruti-Tenant", tenant.map(str::to_owned)),
         ("Shruti-OnBehalfOf", person.map(str::to_owned)),
+        ("traceparent", text("traceparent")),
         (
             "Authorization",
             text("token").map(|token| format!("Bearer {token}")),
