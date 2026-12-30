@@ -445,6 +445,24 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-ISON-006 | With Ison 1.3 (frames without `segment`, no marks) shruti-browser behaves as before: a track's end stops the capture. With Ison 1.4 a track's end does not: Ison ends the capture itself (`end`), or keeps it open for `switchTrack`. |
 | REQ-ISON-007 | Maya's scenarios S17 (a microphone lost mid-part), S18 (a device change with a rate change) and S19 (a dropped-quantum gap) run on both hubs through an Ison 1.4-style capture: the open part ends at the mark's exact sample, the next part starts at the right sample with the right number and says its `segment` (on its command and the hub's event), and a gap is reported `missing` exactly (its part, ending where the next part starts) with no sound sent for it; the sample accounting then allows exactly the reported losses and no other. A silent splice or silent padding is red. |
 
+## Sankshep in the browser, Maya and the gate (npm)
+| Id | Requirement |
+|---|---|
+| REQ-SANKSHEP-030 | shruti-browser's option `sankshep` is off by default. A part goes as Sankshep only when the option is on, the current session's welcome said `sankshep: true`, and Ison said at the capture's start that it can encode (its `sankshep` mark with `codec: "opus"`); otherwise Ison is never asked to encode and every part goes as PCM. |
+| REQ-SANKSHEP-031 | A Sankshep part is chosen at its first sample and never switched mid-part. Its samples are kept in the device journal as PCM rows as they come but not sent live; at its cut Ison's capture worker is asked (over the capture port) to encode the whole part, the packets are kept in one sealed `sankshep` row beside the PCM rows, and the part's sound goes whole (`codec: "opus"`, `samples`, `preSkip`, base64 `packets`) before its cut, with nothing later overtaking it. The last part at a stop goes as PCM (Ison answers nothing after its end). |
+| REQ-SANKSHEP-032 | A part is sent one way only: as Sankshep or as its PCM, never both, live or from the journal. |
+| REQ-SANKSHEP-033 | After a reconnect a kept Sankshep part is sent again exactly as it was kept (the same packets) while the hub takes Sankshep, and its PCM rows stay on the device. |
+| REQ-SANKSHEP-034 | When Ison answers `codec: "pcm"` for a part, or no answer comes within `encodeTimeoutMs`, the part's PCM is sent, whole and once, then its cut. |
+| REQ-SANKSHEP-035 | When the hub answers a Sankshep sound `refused` with rule `sankshep not decoded`, the part's PCM is sent instead (from memory, or from the journal's PCM rows), and the dictation sends no more Sankshep parts. |
+| REQ-SANKSHEP-036 | A re-home moves a part's `sankshep` row with its packets, renumbered and sealed again under the new place, like the part's other rows. |
+| REQ-SANKSHEP-037 | The default policy chooses Sankshep for a part when the link is weak (down, 16 or more sends out, or back within 30 s) or the sound of unfinished parts reaches `backlogMs` (default 10000), else PCM; `force` and `weakLink: false` override it. Packets pack into a journal row and unpack exactly. |
+| REQ-SANKSHEP-040 | The gate tool `sankshep-gate` encodes each WAV clip with ffmpeg (libopus, mono, 16 kHz, 20 ms frames) at each bitrate, decodes it back with libopus, has the given recogniser command hear the original and each copy, and scores all with Tula against the references: per clip and overall WER, CER and key-term recall, and each bitrate's rise against PCM in percentage points; it passes (exit 0) when no bitrate raises the overall WER by more than `--max-wer-rise` (default 0.5 pp) and none lowers key-term recall. |
+| REQ-SANKSHEP-041 | The gate fails (exit 1) and names each bitrate and reason when the WER rises past the bound or key-term recall drops. |
+| REQ-SANKSHEP-042 | The gate's rises are absolute percentage points against the PCM transcripts of the same clips. |
+| REQ-SANKSHEP-043 | A usage error or a failing tool (ffmpeg, the recogniser) exits with 2. The gate keeps no clip in the repository and its tests call no provider. |
+| REQ-SANKSHEP-044 | Maya's fake decoder speaks the hub's decoder sidecar protocol: a JSON hello, then per request the decoded samples from `pre_skip` on, exactly `samples` of them, or a refusal when the packets do not hold that many; it exits when its input ends. |
+| REQ-SANKSHEP-045 | Maya's S20 runs on both hubs with Sankshep on: every part goes as Sankshep (the fake codec), through a short network drop (a reconnect) and an outage past the dictation's expiry (a re-home); the hub takes the Sankshep parts, they reach the new dictation, and the sample accounting finds nothing lost. |
+
 # Requirements of shruti-native
 
 ## The supervised worker

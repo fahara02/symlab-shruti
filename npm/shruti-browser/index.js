@@ -4,6 +4,7 @@
 
 import { checkCutPolicy } from "./src/cut.js";
 import { STATS_EVERY_MS, watchPage } from "./src/nadi.js";
+import { sankshepSettings } from "./src/sankshep.js";
 
 export { checkCutPolicy };
 
@@ -34,6 +35,11 @@ function check(options) {
       if (n[name] !== undefined && typeof n[name] !== "boolean") throw new ShrutiBrowserError("INVALID_OPTIONS", `nadi.${name} must be true or false`);
     }
   }
+  try {
+    sankshepSettings(options.sankshep);
+  } catch (error) {
+    throw new ShrutiBrowserError("INVALID_OPTIONS", error.message);
+  }
   const q = options.quota;
   if (q !== undefined) {
     if (q.softRatio !== undefined && !(q.softRatio > 0 && q.softRatio <= 1)) throw new ShrutiBrowserError("INVALID_OPTIONS", "quota.softRatio must be in (0, 1]");
@@ -41,6 +47,14 @@ function check(options) {
       if (q[name] !== undefined && !(Number.isSafeInteger(q[name]) && q[name] > 0)) throw new ShrutiBrowserError("INVALID_OPTIONS", `quota.${name} must be a positive whole number`);
     }
   }
+}
+
+/** Sankshep's option as data the worker can be sent (off: false). */
+function sankshepData(value) {
+  const settings = sankshepSettings(value);
+  if (!settings) return false;
+  const { policy, ...data } = settings;
+  return data;
 }
 
 /** Opens this tab's door to the shared worker. */
@@ -61,7 +75,7 @@ export async function openShrutiBrowser(options) {
   const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
   const quota = options.quota ? { softRatio: options.quota.softRatio, softBytes: options.quota.softBytes, hardBytes: options.quota.hardBytes, everyMs: options.quota.everyMs } : undefined;
   const nadi = { stats: options.nadi?.stats === true, traceparent: options.nadi?.traceparent === true };
-  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi, handOver: options.handOver !== false };
+  const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi, handOver: options.handOver !== false, sankshep: sankshepData(options.sankshep) };
   const door = new Door(port, options, config);
   port.start?.();
   await door.join();

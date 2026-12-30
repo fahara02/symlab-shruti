@@ -95,6 +95,17 @@ feature-detects them (1.4's frames carry a `segment`), so with Ison 1.3 nothing 
 - Older hubs refuse `segment`: set `segmentMarks: false` while they are in use. The parts are still cut at the marks,
   and a gap is still reported missing.
 
+## Sankshep (off by default, gated)
+
+Sankshep is an optional compressed path: it uses the Opus codec (16 kHz mono, 20 ms packets, 24 to 32 kbps). It stays
+off until the quality gate in `docs/sankshep.md` has passed. With `sankshep: true` (or `{ backlogMs, weakLink, force,
+encodeTimeoutMs }`), start Ison with `sankshep: true` too; then a part may go as Sankshep when the link is weak or the
+unfinished backlog grows, decided at the part's first sample, never mid-part. It needs the hub's welcome to say
+`sankshep: true` and Ison's `sankshep` mark to say it can encode. A Sankshep part is kept on the device as PCM while it
+grows (nothing is sent live), encoded whole at its cut by Ison's worker, kept beside its PCM as a sealed `sankshep` row,
+and sent whole before its cut. If Ison cannot encode in time, or the hub answers `sankshep not decoded`, the part's
+PCM goes instead. A part is never sent both ways, and a re-home moves its packets like any row.
+
 ## Notes
 
 - The worker is `@fhr-den/symlab-shruti-browser/worker.js`. Serve it with a bundler that resolves its imports, and

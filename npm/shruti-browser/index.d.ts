@@ -150,6 +150,30 @@ export interface BrowserOptions {
   segmentMarks?: boolean;
   /** No sound shed while Ison's buffers climb: past this many out, live previews stop first. */
   shedPreviewsAtBuffers?: number;
+  /**
+   * Sankshep, the compressed path (default false: every part goes as PCM). Gated: keep it off
+   * until the quality gate passed (docs/sankshep.md). On, a part may go to the hub as Opus packets
+   * that Ison's capture worker encoded from it, chosen per part at its start, only while the hub's
+   * welcome says `sankshep: true` and Ison (started with `sankshep: true`) said it can encode.
+   */
+  sankshep?: boolean | SankshepOptions;
+}
+
+/**
+ * When a part goes as Sankshep. The default policy (Ison's `chooseCodec`): on a weak link (the
+ * link is down, 16 or more sends are out, or it came back within 30 s) or when the parts the hub
+ * has not finished hold `backlogMs` of sound or more. A part's PCM is kept on the device either
+ * way, so a hub that cannot decode it gets the PCM, and nothing is lost.
+ */
+export interface SankshepOptions {
+  /** Unfinished sound, in ms, from which parts go as Sankshep (default 10000). */
+  backlogMs?: number;
+  /** A weak link turns Sankshep on (default true). */
+  weakLink?: boolean;
+  /** Every part one way, whatever the link: for tests and measurements. */
+  force?: "opus" | "pcm";
+  /** How long the worker waits for Ison to encode a part before it sends the PCM (default 5000). */
+  encodeTimeoutMs?: number;
 }
 
 /**
@@ -264,7 +288,9 @@ export type CaptureMark =
       autoGainControl: boolean | null;
     }
   | { type: "processingForced"; atSample: number; which: "echoCancellation" | "noiseSuppression" | "autoGainControl" }
-  | { type: "hint"; atSample: number; kind: "clipping" | "tooQuiet" | "noWakeLock" };
+  | { type: "hint"; atSample: number; kind: "clipping" | "tooQuiet" | "noWakeLock" }
+  /** Ison 1.5 with `sankshep`: whether it can encode parts (Opus) from here on, and why. */
+  | { type: "sankshep"; atSample: number; codec: "opus" | "pcm"; why: "available" | "unsupported" | "switched" | "failed" };
 
 /**
  * What this tab is in a dictation. A tab that cannot speak always says why; none is ever left

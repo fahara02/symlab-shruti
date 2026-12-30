@@ -110,6 +110,8 @@ function start(config) {
     every: (ms, work) => setInterval(() => work().catch(() => {}), ms),
     cancelEvery: (timer) => clearInterval(timer),
     nadi: config.nadi ?? {},
+    // Sankshep, the compressed path: off unless the page asked (and the hub and Ison can).
+    sankshep: config.sankshep ?? false,
   });
   journalOwner = config.journal ? config.journal.owner : null;
   const journal = coordinator.env.journal;

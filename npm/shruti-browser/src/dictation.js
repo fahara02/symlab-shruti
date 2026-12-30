@@ -7,6 +7,7 @@ import { finishedParts } from "./journal.js";
 import { adopt, catchUp, comeBack, handOver, rejoinAsEditor, speakerSession, takeWriter } from "./handover.js";
 import { DeviceStats, STATS_EVERY_MS, mintTraceparent } from "./nadi.js";
 import { fromMark, isMark, segmentField } from "./marks.js";
+import { CODEC, chooseRows, cutSankshep, enqueueSankshep, fromEncoded, fromSankshepMark, takePartSound } from "./sankshep.js";
 
 const RANK = { viewer: 0, editor: 1, speaker: 2 };
 /** Ison's codes that mean the microphone itself cannot be used here. */
@@ -273,6 +274,7 @@ export class Dictation {
     else if (state === "connecting" && was !== "offline") this.link = "connecting";
     if (was === "offline" && this.link === "open" && this.sessionRole === "speaker") {
       this.env.stats.reconnects += 1;
+      this.reconnectedAt = this.env.now();
       this.nadi?.backOnline();
       let replayed = 0;
       this.resync(async () => {
@@ -288,6 +290,8 @@ export class Dictation {
     for (const tabId of this.tabs.keys()) this.env.post(tabId, { t: "message", dictationId: this.id, message });
     switch (message.kind) {
       case "welcome":
+        // Sankshep parts go only while the current session's welcome says the hub takes them.
+        this.sankshepHub = message.sankshep === true;
         if (Number.isSafeInteger(message.nextPart)) this.learnNext(message.nextPart, message.nextPartStart ?? 0);
         break;
       case "event":
@@ -546,6 +550,7 @@ export class Dictation {
       return;
     }
     this.pending.add(part);
+    (this.partLengths ??= new Map()).set(part, length);
     this.keptChanged();
     const kept = this.env.journal?.cut(this.id, part, partStart, length, voiced, mark);
     this.env.stats.partsSent += 1;
@@ -605,7 +610,7 @@ export class Dictation {
     // Rows of parts the hub already finished go now; only the others are sent again.
     await journal.heal?.(id);
     if (id !== this.id) return;
-    const rows = await journal.from(id, part, offset);
+    const rows = chooseRows(this, await journal.from(id, part, offset));
     if (id !== this.id) return;
     let replayed = 0;
     // Parts found unreadable on the way are told to the hub first.
@@ -616,6 +621,7 @@ export class Dictation {
       this.env.stats.partsResent += row.kind === "cut" ? 1 : 0;
       if (row.kind === "cut") this.sendCut(row.part, row.partStart, row.length, row.voiced, row.mark);
       else if (row.kind === "discard") this.sendDiscard(row.part, row.partStart, row.length, row.why, row.segment);
+      else if (row.kind === "sankshep") enqueueSankshep(this, row.part, row.partStart, row);
       else this.enqueue((s) => s.sound({ part: row.part, partStart: row.partStart, offset: row.offset, pcm: row.pcm }).then((a) => ({ ...a, part: row.part })));
     }
     return replayed;
@@ -706,13 +712,17 @@ export class Dictation {
       // Ison's marks (1.4 on): samples taken, whether frames carry segments, the break the next
       // part says, the microphone lost since the last frame, processing the browser forced on.
       taken: 0, marked: false, segment: null, micLost: null, forced: new Set(),
+      // Sankshep: how to ask Ison's worker to encode a part (over the capture port), and whether it can.
+      request: consume.request ?? null, sankshepReady: false, codec: "pcm",
     };
     this.capture = capture;
     this.spokeOnce = true;
     // Ison's port stays open until Ison ends the capture (it drains then), even after this side
     // stopped taking its sound; only then, or after a backstop, is the port closed.
     capture.close = consume((event) => {
-      if (this.capture === capture) this.fromCapture(event);
+      // Ison's encoded parts answer this capture's requests, also once it stopped.
+      if (event?.type === "encoded") fromEncoded(capture, event);
+      else if (this.capture === capture) this.fromCapture(event);
       // Closed on the next turn, after Ison's reader has answered "drained" for this end.
       else if (event.type === "end" || event.type === "error") setTimeout(() => capture.closeNow?.(), 0);
     });
@@ -745,6 +755,7 @@ export class Dictation {
         this.changed();
       }
     }
+    else if (event.type === "sankshep") fromSankshepMark(this, capture, event);
     else if (isMark(event)) fromMark(this, capture, event);
     else if (event.type === "end") this.stopCapture("stopped").catch(() => {});
     else if (event.type === "error") {
@@ -782,7 +793,7 @@ export class Dictation {
         this.env.stats.silentSamples = (this.env.stats.silentSamples ?? 0) + cut.length;
         this.discard(capture.part, cut.partStart, cut.length, "silent", capture.segment).catch(() => {});
       } else {
-        this.cut(capture.part, cut.partStart, cut.length, cut.voiced, this.markOf(capture)).catch(() => {});
+        this.cutOpen(capture, cut).catch(() => {});
       }
       capture.part += 1;
       capture.sent = 0;
@@ -816,8 +827,22 @@ export class Dictation {
     // When the part's first sample was said: the wall time its first frame reached the worker
     // (kept with the samples while they waited for the look-back).
     if (capture.sent === 0 && capture.saidAtMs == null && capture.live) capture.saidAtMs = arrivedAt ?? Date.now();
+    if (takePartSound(this, capture, pcm)) {
+      capture.sent += pcm.length;
+      return;
+    }
     this.sound(capture.part, partStart, capture.sent, pcm.slice());
     capture.sent += pcm.length;
+  }
+
+  /** Cuts the open part: whole as Sankshep when it was chosen at its start, else as PCM. */
+  cutOpen(capture, cut) {
+    const mark = this.markOf(capture);
+    if (capture.codec === CODEC) {
+      capture.codec = "pcm";
+      return cutSankshep(this, capture, { part: capture.part, partStart: cut.partStart, length: cut.length, voiced: cut.voiced }, mark);
+    }
+    return this.cut(capture.part, cut.partStart, cut.length, cut.voiced, mark);
   }
 
   /** What is said about the open part: its label, when it was said, the segment it starts. */
@@ -839,7 +864,7 @@ export class Dictation {
     const last = capture.cutter.end();
     this.release(capture, Number.MAX_SAFE_INTEGER);
     if (last) {
-      const kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
+      const kept = this.cutOpen(capture, last);
       capture.part += 1;
       capture.sent = 0;
       capture.saidAtMs = null;
@@ -865,6 +890,7 @@ export class Dictation {
     const capture = this.capture;
     if (!capture) return;
     this.capture = null;
+    capture.ending = true;
     this.nadi?.stopped();
     let closed = false;
     capture.closeNow = () => {
@@ -912,7 +938,7 @@ export class Dictation {
       this.env.stats.partsSentSamples = Math.max(0, (this.env.stats.partsSentSamples ?? 0) - last.length);
       kept = this.discard(capture.part, last.partStart, last.length, "short", capture.segment);
     } else if (last) {
-      kept = this.cut(capture.part, last.partStart, last.length, last.voiced, this.markOf(capture));
+      kept = this.cutOpen(capture, last);
     }
     if (last) {
       capture.part += 1;

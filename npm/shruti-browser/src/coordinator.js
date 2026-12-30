@@ -222,6 +222,8 @@ export class Coordinator {
         taken = true;
         return this.env.consume(m.port, onEvent);
       };
+      // Sankshep asks Ison's capture worker to encode a part over the same port.
+      consume.request = (message, transfer) => m.port.postMessage(message, transfer);
       return await this.dictation(m.dictationId).speak(tabId, consume, m.steal === true, m.source ?? "mic", m.captureId ?? null);
     } catch (error) {
       if (!taken) this.drainRefused(m.port);

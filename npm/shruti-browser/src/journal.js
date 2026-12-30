@@ -9,6 +9,8 @@
 // person's wrapping key on this device: a non-extractable CryptoKey made at first use, bound to
 // the person, never leaving the store (see `docs/host-api.md`, "The device journal").
 
+import { packPackets, unpackPackets } from "./sankshep.js";
+
 const encoder = new TextEncoder();
 
 /** The row format written now; rows without `v` are of the first format (sealed by the host key). */
@@ -433,10 +435,15 @@ export class Journal {
 
   /** The samples of a stored row. `wrongOwner`, `keyLost` (no key opens it) or `unreadable`. */
   async unseal(row) {
+    return new Int16Array((await this.unsealBytes(row)).buffer);
+  }
+
+  /** The bytes of a stored row (a `sankshep` row's packets, packed); errors as `unseal`. */
+  async unsealBytes(row) {
     if (row.owner !== this.owner) throw new JournalError("wrongOwner", "a row of another person");
     const key = await this.readingKey(row);
     try {
-      return new Int16Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv, additionalData: bound(row) }, key, row.sealed));
+      return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv, additionalData: bound(row) }, key, row.sealed));
     } catch {
       throw new JournalError("unreadable", "the row does not open with its key");
     }
@@ -627,6 +634,21 @@ export class Journal {
   }
 
   /**
+   * A Sankshep part's packets (`{ samples, preSkip, packets }`), kept sealed in one row beside its
+   * PCM rows: a replay sends the one or the other, never both (see sankshep.js).
+   */
+  sankshep(dictationId, part, partStart, encoded) {
+    return this.serial(async () => {
+      if (this.isDone(dictationId, part)) return;
+      const row = { owner: this.owner, dictationId, part, partStart, offset: 0, kind: "sankshep", codec: "opus", samples: encoded.samples, preSkip: encoded.preSkip, atMs: this.now() };
+      row.key = rowKey(row.owner, dictationId, part, 0, "sankshep");
+      const bytes = packPackets(encoded.packets);
+      await this.make_room(bytes.byteLength + 28, dictationId);
+      await this.putRow(await this.seal(row, bytes));
+    });
+  }
+
+  /**
    * A part dropped on the device (too short to hold words, or silent): its sound goes now, and a
    * row saying "discard", with the part's `length` in samples and `why`, stays until the hub says
    * the part is discarded, so the same discard is sent again after a drop. `segment`, when the
@@ -694,12 +716,12 @@ export class Journal {
     const samples = new Map();
     const unreadable = [];
     for (const row of rows) {
-      if (row.kind !== "sound") continue;
+      if (row.kind !== "sound" && row.kind !== "sankshep") continue;
       // Released meanwhile (the hub finished its part): nothing to send again.
       const stored = await this.store.get(row.key);
       if (!stored) continue;
       try {
-        samples.set(row.key, await this.unseal(stored));
+        samples.set(row.key, row.kind === "sound" ? await this.unseal(stored) : await this.unsealBytes(stored));
       } catch (error) {
         if (error?.code !== "keyLost" && error?.code !== "unreadable") throw error;
         unreadable.push(row);
@@ -713,7 +735,9 @@ export class Journal {
       if (lost.has(row.part)) continue;
       if (row.kind === "cut") out.push({ kind: "cut", part: row.part, partStart: row.partStart, length: row.offset, voiced: row.voiced, mark: row.mark ?? {} });
       else if (row.kind === "discard") out.push(discardRow(row));
-      else if (samples.has(row.key)) out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: samples.get(row.key) });
+      else if (row.kind === "sankshep" && samples.has(row.key)) {
+        out.push({ kind: "sankshep", part: row.part, partStart: row.partStart, samples: row.samples, preSkip: row.preSkip, packets: unpackPackets(samples.get(row.key)) });
+      } else if (row.kind === "sound" && samples.has(row.key)) out.push({ kind: "sound", part: row.part, partStart: row.partStart, offset: row.offset, pcm: samples.get(row.key) });
     }
     return out;
   }
@@ -839,11 +863,11 @@ export class Journal {
       // (a report for the hub kept in their place, which moves like any row).
       const opened = new Map();
       const unreadable = [];
-      for (const r of (await this.meta(true)).filter((r) => r.owner === this.owner && r.dictationId === fromId && r.kind === "sound" && !this.isDone(fromId, r.part))) {
+      for (const r of (await this.meta(true)).filter((r) => r.owner === this.owner && r.dictationId === fromId && (r.kind === "sound" || r.kind === "sankshep") && !this.isDone(fromId, r.part))) {
         const stored = await this.store.get(r.key);
         if (!stored) continue;
         try {
-          opened.set(r.key, await this.unseal(stored));
+          opened.set(r.key, await this.unsealBytes(stored));
         } catch (error) {
           if (error?.code !== "keyLost" && error?.code !== "unreadable") throw error;
           unreadable.push(r);
@@ -864,7 +888,7 @@ export class Journal {
         const stored = await this.store.get(meta.key);
         const moved = { ...meta, dictationId: toId, part: meta.part - firstPart, partStart: meta.partStart - firstStart };
         moved.key = rowKey(moved.owner, toId, moved.part, moved.offset, moved.kind);
-        if (meta.kind === "sound") {
+        if (meta.kind === "sound" || meta.kind === "sankshep") {
           if (opened.has(meta.key)) await this.putRow(await this.seal(moved, opened.get(meta.key)));
         } else {
           const mark = meta.kind === "cut" ? { ...(stored.mark ?? {}), rehomedFrom: stored.mark?.rehomedFrom ?? { dictationId: fromId, part: meta.part } } : stored.mark;
