@@ -6,6 +6,13 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+### Known
+
+- When a speaker on another device takes over with `takeover = "explicit"`, the sound the
+  replaced device had not yet sent (its look-back buffer and anything in flight, a few hundred
+  milliseconds) does not reach the hub: the hub ends that part at what it received. A hub-led
+  handover that lets the replaced speaker finish its open part first is planned.
+
 ### Upgrading
 
 - Ship the hub before the browser package. A hub older than this release ends the session on
