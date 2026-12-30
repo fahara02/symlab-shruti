@@ -118,35 +118,45 @@ pub fn take(command: &mut Map<String, Value>) -> Result<Option<Segment>, MarkPro
             "segment.after",
             "expected one of deviceChange, micLost, gap",
         ))?;
-    let why = match object.get("why") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) if letters(text) => Some(text.clone()),
-        Some(_) => return Err(("segment.why", "expected 1 to 32 letters")),
-    };
-    let samples = match object.get("samples") {
-        None | Some(Value::Null) => None,
-        Some(value) => Some(
-            value
-                .as_u64()
-                .filter(|samples| *samples > 0)
-                .ok_or(("segment.samples", "expected a whole number above 0"))?,
-        ),
-    };
-    let sample_rate = match object.get("sampleRate") {
-        None | Some(Value::Null) => None,
-        Some(value) => Some(
-            value
-                .as_u64()
-                .filter(|rate| *rate <= SAMPLE_RATE_MAX)
-                .ok_or(("segment.sampleRate", "expected a whole number up to 768000"))?,
-        ),
-    };
     Ok(Some(Segment {
         after,
-        why,
-        samples,
-        sample_rate,
+        why: why_of(object.get("why"))?,
+        samples: samples_of(object.get("samples"))?,
+        sample_rate: rate_of(object.get("sampleRate"))?,
     }))
+}
+
+/// A segment's `why`, if it has one.
+fn why_of(value: Option<&Value>) -> Result<Option<String>, MarkProblem> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if letters(text) => Ok(Some(text.clone())),
+        Some(_) => Err(("segment.why", "expected 1 to 32 letters")),
+    }
+}
+
+/// A segment's `samples`, if it has them.
+fn samples_of(value: Option<&Value>) -> Result<Option<u64>, MarkProblem> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .filter(|samples| *samples > 0)
+            .map(Some)
+            .ok_or(("segment.samples", "expected a whole number above 0")),
+    }
+}
+
+/// A segment's `sampleRate`, if it has one.
+fn rate_of(value: Option<&Value>) -> Result<Option<u64>, MarkProblem> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .filter(|rate| *rate <= SAMPLE_RATE_MAX)
+            .map(Some)
+            .ok_or(("segment.sampleRate", "expected a whole number up to 768000")),
+    }
 }
 
 /// A why: 1 to 32 ASCII letters.
@@ -176,7 +186,7 @@ mod tests {
 
     // covers: REQ-ISON-004
     #[test]
-    fn a_segment_comes_off_a_cut_and_a_discard_and_bad_ones_are_named() {
+    fn a_segment_comes_off_a_cut_and_a_discard() {
         let cut = json!({ "kind": "cut", "part": 5, "partStart": 96_000, "length": 24_000,
             "segment": { "after": "gap", "why": "dropped", "samples": 128 } });
         let gap = Segment {
@@ -193,6 +203,11 @@ mod tests {
         let bare = json!({ "kind": "discard", "part": 2, "segment": { "after": "micLost" } });
         let mark = taken(&bare).unwrap().unwrap();
         assert_eq!(mark.segment.map(|s| s.after), Some(SegmentAfter::MicLost));
+    }
+
+    // covers: REQ-ISON-004
+    #[test]
+    fn a_bad_segment_is_refused_by_name_on_a_cut_and_a_discard() {
         let refused = [
             (json!("gap"), "segment"),
             (json!({ "after": "gap", "x": 1 }), "segment"),
