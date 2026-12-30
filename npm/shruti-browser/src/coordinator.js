@@ -8,6 +8,14 @@ import { Dictation, coded } from "./dictation.js";
 const TOKEN_WAIT_MS = 10_000;
 /** The longest a refused capture port stays open waiting for its end. */
 const REFUSED_PORT_BACKSTOP_MS = 6_000;
+/** The longest a leaving tab waits for its dictation's sends to be answered. */
+const SETTLE_MAX_MS = 1_500;
+
+/** Resolves once `d` has nothing queued or out to the hub, or after SETTLE_MAX_MS. */
+async function settled(d) {
+  const until = Date.now() + SETTLE_MAX_MS;
+  while ((d.outbox.length > 0 || d.out > 0) && d.link === "open" && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20));
+}
 
 export class Coordinator {
   /**
@@ -190,6 +198,8 @@ export class Coordinator {
         return this.listFor(tabId);
       case "stats":
         return this.statsNow();
+      case "drain":
+        return this.drain();
       default:
         throw coded("INVALID_OPTIONS", `unknown request ${m.t}`);
     }
@@ -308,11 +318,20 @@ export class Coordinator {
     const d = this.dictations.get(id);
     if (!d) return null;
     await d.tabGone(tabId);
-    if (d.tabs.size === 0) {
+    // The last tab of it leaves: what is on its way to the hub goes first (bounded), so a
+    // worker that dies with its page (no SharedWorker) leaves as little as it can behind.
+    if (d.tabs.size === 0) await settled(d);
+    if (d.tabs.size === 0 && this.dictations.get(id) === d) {
       d.session?.close().catch(() => {});
       this.dictations.delete(id);
     }
     this.listChanged();
+    return null;
+  }
+
+  /** Waits (bounded) until every dictation here has sent what it queued and heard the answers. */
+  async drain() {
+    await Promise.all([...this.dictations.values()].map((d) => settled(d)));
     return null;
   }
 

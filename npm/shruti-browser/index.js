@@ -239,7 +239,15 @@ class Door {
       stats: () => this.call({ t: "stats" }),
       close: async () => {
         for (const id of this.handles.keys()) await this.call({ t: "leave", dictationId: id }).catch(() => {});
-        this.port.close();
+        if (typeof this.port.close === "function") {
+          // A shared worker's port: the worker goes on for the other tabs.
+          this.port.close();
+          return;
+        }
+        // A dedicated worker (no SharedWorker here) dies with this page: it first sends what it
+        // kept (bounded), so little is left on the device for the next worker to send.
+        await this.call({ t: "drain" }).catch(() => {});
+        this.port.terminate?.();
       },
     };
   }
