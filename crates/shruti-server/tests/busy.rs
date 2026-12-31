@@ -174,10 +174,8 @@ mod shruti_server_worlds {
     }
 }
 
-// covers: REQ-SERVER-042
-#[test]
-fn the_first_phrase_is_news_at_once_and_its_pull_never_waits_for_the_next_hearing() {
-    let (hub, _clock) = hub(Box::new(SlowWorlds), Box::new(MemoryJournal::new()));
+/// A channel told each time the hub has news (new events in any dictation).
+fn news_of(hub: &Hub) -> std::sync::mpsc::Receiver<()> {
     let (told, news) = std::sync::mpsc::channel::<()>();
     let told = std::sync::Mutex::new(told);
     hub.on_news(Arc::new(move || {
@@ -186,6 +184,41 @@ fn the_first_phrase_is_news_at_once_and_its_pull_never_waits_for_the_next_hearin
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .send(());
     }));
+    news
+}
+
+/// Pulls the dictation's events on each piece of news until its first phrase is there; each
+/// pull must answer at once. Returns the phrase's seq and the time since `began`.
+fn first_phrase_pulled(
+    hub: &Hub,
+    id: &DictationId,
+    news: &std::sync::mpsc::Receiver<()>,
+    began: Instant,
+) -> (shruti_core::Seq, Duration) {
+    loop {
+        news.recv_timeout(SLOW * 3)
+            .expect("news of the first phrase");
+        let looked = Instant::now();
+        let events = hub.events_after(id, shruti_core::Seq(0), 1_000).unwrap();
+        assert!(
+            looked.elapsed() < Duration::from_millis(100),
+            "the pull waited {:?} for the dictation",
+            looked.elapsed()
+        );
+        if let Some(event) = events
+            .iter()
+            .find(|event| matches!(event.kind, shruti_core::EventKind::Phrase(_)))
+        {
+            return (event.seq, began.elapsed());
+        }
+    }
+}
+
+// covers: REQ-SERVER-042
+#[test]
+fn the_first_phrase_is_news_at_once_and_its_pull_never_waits_for_the_next_hearing() {
+    let (hub, _clock) = hub(Box::new(SlowWorlds), Box::new(MemoryJournal::new()));
+    let news = news_of(&hub);
     // The waiting host is told of a dictation opened after it began to wait.
     let before = hub.news_count();
     let speaker = hub
@@ -199,24 +232,7 @@ fn the_first_phrase_is_news_at_once_and_its_pull_never_waits_for_the_next_hearin
         say(&speaker, 1).unwrap();
         speaker
     });
-    let began = Instant::now();
-    let phrase = loop {
-        news.recv_timeout(SLOW * 3)
-            .expect("news of the first phrase");
-        let looked = Instant::now();
-        let events = hub.events_after(&id, shruti_core::Seq(0), 1_000).unwrap();
-        assert!(
-            looked.elapsed() < Duration::from_millis(100),
-            "the pull waited {:?} for the dictation",
-            looked.elapsed()
-        );
-        if let Some(event) = events
-            .iter()
-            .find(|event| matches!(event.kind, shruti_core::EventKind::Phrase(_)))
-        {
-            break (event.seq, began.elapsed());
-        }
-    };
+    let phrase = first_phrase_pulled(&hub, &id, &news, Instant::now());
     assert!(
         phrase.1 < SLOW + Duration::from_millis(500),
         "the first phrase was pulled {:?} after the part was sent",
