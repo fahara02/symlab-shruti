@@ -205,6 +205,29 @@ pub enum HearFailure {
     /// The money set aside for the recognisers that cost money is spent for now: the part is
     /// kept and asked again later.
     BudgetSpent,
+    /// The provider refused the key: HTTP 401 or 403, or the service's own word for it. A
+    /// key that is wrong, expired or not allowed this model; asking again with it will not help.
+    Auth {
+        /// The HTTP status, when the refusal came as one.
+        status: Option<u16>,
+    },
+    /// The provider's quota, rate or credit is used up: HTTP 429 or 402, or the service's own
+    /// word for it.
+    Quota {
+        /// The HTTP status, when the refusal came as one.
+        status: Option<u16>,
+        /// Seconds the provider asked to wait (its `Retry-After`), when it said.
+        retry_after_s: Option<u32>,
+    },
+    /// The TLS handshake failed: a certificate the trusted roots do not vouch for (or no
+    /// trusted roots at all, as on a container image without its CA certificates).
+    Tls,
+    /// The provider refused this request with another 4xx status: a bad request or sound it
+    /// does not take.
+    Rejected {
+        /// The HTTP status.
+        status: u16,
+    },
 }
 
 impl HearFailure {
@@ -212,8 +235,14 @@ impl HearFailure {
     #[must_use]
     pub const fn wish_failed(self) -> WishFailed {
         match self {
-            HearFailure::EmptyClip | HearFailure::Refused => WishFailed::Refused,
-            HearFailure::Unavailable | HearFailure::BudgetSpent => WishFailed::Unavailable,
+            HearFailure::EmptyClip
+            | HearFailure::Refused
+            | HearFailure::Auth { .. }
+            | HearFailure::Quota { .. }
+            | HearFailure::Rejected { .. } => WishFailed::Refused,
+            HearFailure::Unavailable | HearFailure::BudgetSpent | HearFailure::Tls => {
+                WishFailed::Unavailable
+            }
             HearFailure::TimedOut
             | HearFailure::Crashed
             | HearFailure::Broken
@@ -233,6 +262,74 @@ impl HearFailure {
             HearFailure::Broken => "broken answer",
             HearFailure::Error => "error",
             HearFailure::BudgetSpent => "budget spent",
+            HearFailure::Auth { .. } => "auth",
+            HearFailure::Quota { .. } => "quota",
+            HearFailure::Tls => "tls",
+            HearFailure::Rejected { .. } => "rejected",
+        }
+    }
+
+    /// The HTTP status the provider answered with, for the failures that carry one.
+    #[must_use]
+    pub const fn status(self) -> Option<u16> {
+        match self {
+            HearFailure::Auth { status } | HearFailure::Quota { status, .. } => status,
+            HearFailure::Rejected { status } => Some(status),
+            HearFailure::EmptyClip
+            | HearFailure::Refused
+            | HearFailure::Unavailable
+            | HearFailure::TimedOut
+            | HearFailure::Crashed
+            | HearFailure::Broken
+            | HearFailure::Error
+            | HearFailure::BudgetSpent
+            | HearFailure::Tls => None,
+        }
+    }
+
+    /// Seconds the provider asked to wait before it is asked again, when it said.
+    #[must_use]
+    pub const fn retry_after_s(self) -> Option<u32> {
+        match self {
+            HearFailure::Quota { retry_after_s, .. } => retry_after_s,
+            HearFailure::EmptyClip
+            | HearFailure::Refused
+            | HearFailure::Unavailable
+            | HearFailure::TimedOut
+            | HearFailure::Crashed
+            | HearFailure::Broken
+            | HearFailure::Error
+            | HearFailure::BudgetSpent
+            | HearFailure::Auth { .. }
+            | HearFailure::Tls
+            | HearFailure::Rejected { .. } => None,
+        }
+    }
+
+    /// The failure an HTTP status other than success stands for, with the response's
+    /// `Retry-After` header when it has one. One reading for every recogniser that speaks HTTP:
+    ///
+    /// - 401, 403: [`HearFailure::Auth`];
+    /// - 402, 429: [`HearFailure::Quota`], with `Retry-After` in seconds (a number of seconds or
+    ///   an HTTP date);
+    /// - 408: [`HearFailure::TimedOut`];
+    /// - any other 4xx: [`HearFailure::Rejected`];
+    /// - 5xx: [`HearFailure::Unavailable`];
+    /// - anything else (a redirect, an unknown status): [`HearFailure::Broken`].
+    #[must_use]
+    pub fn of_http_status(status: u16, retry_after: Option<&str>) -> HearFailure {
+        match status {
+            401 | 403 => HearFailure::Auth {
+                status: Some(status),
+            },
+            402 | 429 => HearFailure::Quota {
+                status: Some(status),
+                retry_after_s: retry_after.and_then(crate::retry_after::seconds),
+            },
+            408 => HearFailure::TimedOut,
+            400..=499 => HearFailure::Rejected { status },
+            500..=599 => HearFailure::Unavailable,
+            _ => HearFailure::Broken,
         }
     }
 }
@@ -353,5 +450,45 @@ mod tests {
             WishFailed::Unavailable
         );
         assert_eq!(HearFailure::Crashed.wish_failed(), WishFailed::Error);
+    }
+
+    // covers: REQ-FAIL-001
+    #[test]
+    fn statuses_name_the_reason_and_carry_the_status() {
+        let auth = HearFailure::of_http_status(401, None);
+        assert_eq!(auth, HearFailure::Auth { status: Some(401) });
+        assert_eq!(auth.wish_failed(), WishFailed::Refused);
+        assert_eq!(auth.name(), "auth");
+        assert_eq!(HearFailure::of_http_status(403, None).status(), Some(403));
+        let quota = HearFailure::of_http_status(429, Some("7"));
+        assert_eq!(quota.name(), "quota");
+        assert_eq!(quota.retry_after_s(), Some(7));
+        assert_eq!(quota.status(), Some(429));
+        assert_eq!(
+            HearFailure::of_http_status(402, None),
+            HearFailure::Quota {
+                status: Some(402),
+                retry_after_s: None
+            }
+        );
+        let rejected = HearFailure::of_http_status(400, None);
+        assert_eq!(rejected, HearFailure::Rejected { status: 400 });
+        assert_eq!(rejected.wish_failed(), WishFailed::Refused);
+        assert_eq!(
+            HearFailure::of_http_status(404, None),
+            HearFailure::Rejected { status: 404 }
+        );
+        assert_eq!(
+            HearFailure::of_http_status(408, None),
+            HearFailure::TimedOut
+        );
+        assert_eq!(
+            HearFailure::of_http_status(503, Some("9")),
+            HearFailure::Unavailable
+        );
+        assert_eq!(HearFailure::of_http_status(302, None), HearFailure::Broken);
+        assert_eq!(HearFailure::Tls.wish_failed(), WishFailed::Unavailable);
+        assert_eq!(HearFailure::Tls.name(), "tls");
+        assert_eq!(HearFailure::Tls.status(), None);
     }
 }

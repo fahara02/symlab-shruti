@@ -247,13 +247,25 @@ fn an_answer_loses_only_its_surrounding_quotes_and_gives_no_word_times() {
 #[test]
 fn error_statuses_say_where_it_went_wrong() {
     let cases = [
-        (400, HearFailure::Refused),
-        (413, HearFailure::Refused),
-        (422, HearFailure::Refused),
-        (401, HearFailure::Unavailable),
-        (402, HearFailure::Unavailable),
-        (403, HearFailure::Unavailable),
-        (429, HearFailure::Unavailable),
+        (400, HearFailure::Rejected { status: 400 }),
+        (413, HearFailure::Rejected { status: 413 }),
+        (422, HearFailure::Rejected { status: 422 }),
+        (401, HearFailure::Auth { status: Some(401) }),
+        (
+            402,
+            HearFailure::Quota {
+                status: Some(402),
+                retry_after_s: None,
+            },
+        ),
+        (403, HearFailure::Auth { status: Some(403) }),
+        (
+            429,
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: None,
+            },
+        ),
         (500, HearFailure::Unavailable),
         (502, HearFailure::Unavailable),
         (503, HearFailure::Unavailable),

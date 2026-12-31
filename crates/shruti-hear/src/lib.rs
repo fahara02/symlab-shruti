@@ -33,6 +33,7 @@ mod http;
 mod listen;
 mod place;
 mod recognise;
+mod retry_after;
 
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use driver::{Driver, WISHES_PER_CALL_MAX, World};

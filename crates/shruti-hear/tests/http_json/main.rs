@@ -22,7 +22,7 @@ mod server;
 
 use std::time::Duration;
 
-use server::{Reply, Seen, Server, nobody};
+use server::{Reply, Seen, Server, failing, failure_statuses, nobody, not_tls};
 use shruti_core::{DurationMs, SampleRate};
 use shruti_hear::contract::{ContractInput, check};
 use shruti_hear::{
@@ -196,11 +196,17 @@ fn words_that_are_not_the_texts_words_are_dropped_and_the_text_kept() {
 fn any_status_but_200_is_a_typed_failure() {
     let cases = [
         (201, HearFailure::Broken),
-        (400, HearFailure::Refused),
-        (401, HearFailure::Unavailable),
+        (400, HearFailure::Rejected { status: 400 }),
+        (401, HearFailure::Auth { status: Some(401) }),
         (408, HearFailure::TimedOut),
-        (422, HearFailure::Refused),
-        (429, HearFailure::Unavailable),
+        (422, HearFailure::Rejected { status: 422 }),
+        (
+            429,
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: None,
+            },
+        ),
         (500, HearFailure::Unavailable),
         (503, HearFailure::Unavailable),
     ];
@@ -406,4 +412,23 @@ fn both_shapes_keep_the_recogniser_contract() {
     };
     assert_eq!(check(&mut shape_a(&a.address), &clock, &input), Ok(()));
     assert_eq!(check(&mut shape_b(&b.address), &clock, &input), Ok(()));
+}
+
+// covers: REQ-FAIL-003
+#[test]
+fn every_failure_is_named_with_its_reason_and_status() {
+    for (status, retry_after, wanted) in failure_statuses() {
+        let server = Server::start(move |_| failing(status, retry_after));
+        assert_eq!(
+            hear(&mut shape_a(&server.address)).err(),
+            Some(wanted),
+            "{status}"
+        );
+        assert_eq!(server.seen().len(), 1, "{status}: sent once");
+    }
+    assert_eq!(
+        hear(&mut shape_a(&nobody())).err(),
+        Some(HearFailure::Unavailable)
+    );
+    assert_eq!(hear(&mut shape_a(&not_tls())).err(), Some(HearFailure::Tls));
 }

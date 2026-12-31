@@ -200,7 +200,7 @@ fn labelled_counters(budgets: &Budgets, labels: &Labels<'_>) -> Vec<Family> {
         },
         Family {
             name: "shruti_alerts_total",
-            help: "Alerts raised, by budget (P6, P7, P13).",
+            help: "Alerts raised, by budget (P6, P7, P13, recogniserAuth).",
             kind: "counter",
             samples: by("shruti_alerts_total", "budget", &budgets.alerts),
         },

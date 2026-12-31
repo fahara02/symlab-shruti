@@ -279,6 +279,20 @@ fn recogniser_families(counts: &Counts) -> Vec<Family> {
                 *value,
             )
         });
+    let failures = counts
+        .recogniser_failures
+        .iter()
+        .map(|((recogniser, why, status), value)| {
+            let status = status.map_or_else(String::new, |status| format!(",status=\"{status}\""));
+            let labels = format!(
+                "recogniser=\"{}\",why=\"{why}\"{status}",
+                escape(recogniser)
+            );
+            (
+                series_name("shruti_recogniser_failures_total", &labels),
+                *value,
+            )
+        });
     vec![
         Family {
             name: "shruti_hearings_total",
@@ -291,6 +305,12 @@ fn recogniser_families(counts: &Counts) -> Vec<Family> {
             help: "Faults the engine met with a recogniser's hearing, by recogniser, kind and why.",
             kind: "counter",
             samples: faults.collect(),
+        },
+        Family {
+            name: "shruti_recogniser_failures_total",
+            help: "Recognisers' failures (a router's members included), by reason and HTTP status.",
+            kind: "counter",
+            samples: failures.collect(),
         },
     ]
 }

@@ -27,7 +27,10 @@ RUN cargo build --release --locked -p shruti-serve --bin shruti-server \
     fi \
  && mkdir -p /state/journal
 
-# gcr.io/distroless/cc-debian12:nonroot (user nonroot is 65532:65532)
+# gcr.io/distroless/cc-debian12:nonroot (user nonroot is 65532:65532). It carries the CA
+# certificates the server checks providers' certificates against (the system's store); a base
+# without them (a slim image without `ca-certificates`) fails every provider's TLS handshake,
+# shown as why="tls" in the metrics and the log (docs/server.md, "Containers").
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=build --chown=65532:65532 --chmod=0700 /state /var/lib/shruti

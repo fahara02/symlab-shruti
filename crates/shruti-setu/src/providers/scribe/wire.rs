@@ -2,8 +2,6 @@
 //! fields the service takes, and its answer read back as text and word times. Nothing of either
 //! is logged.
 
-use std::io::ErrorKind;
-
 use serde_json::Value;
 use shruti_core::{SampleRate, Spoken, WordTime, fnv1a};
 use shruti_hear::{HearFailure, Heard, HeardTimed};
@@ -140,70 +138,6 @@ fn occurs(haystack: &[u8], needle: &[u8]) -> bool {
     haystack
         .windows(needle.len())
         .any(|window| window == needle)
-}
-
-/// The failure a status other than success stands for: a key not taken, a wrong address, a
-/// service that asks to slow down or a server error is the service out of reach; any other
-/// refusal is of this request.
-pub(super) const fn failure_of_status(status: u16) -> HearFailure {
-    match status {
-        401 | 403 | 404 | 429 => HearFailure::Unavailable,
-        408 => HearFailure::TimedOut,
-        400..=499 => HearFailure::Refused,
-        500..=599 => HearFailure::Unavailable,
-        _ => HearFailure::Broken,
-    }
-}
-
-/// The failure an error of the exchange stands for.
-pub(super) fn failure_of_error(error: &ureq::Error) -> HearFailure {
-    match error {
-        ureq::Error::Timeout(_) => HearFailure::TimedOut,
-        ureq::Error::Io(io) => failure_of_io(io.kind()),
-        ureq::Error::HostNotFound
-        | ureq::Error::ConnectionFailed
-        | ureq::Error::Tls(_)
-        | ureq::Error::Rustls(_) => HearFailure::Unavailable,
-        ureq::Error::Protocol(_)
-        | ureq::Error::BodyExceedsLimit(_)
-        | ureq::Error::LargeResponseHeader(..)
-        | ureq::Error::TooManyRedirects
-        | ureq::Error::RedirectFailed => HearFailure::Broken,
-        ureq::Error::StatusCode(_)
-        | ureq::Error::Http(_)
-        | ureq::Error::BadUri(_)
-        | ureq::Error::InvalidProxyUrl
-        | ureq::Error::Pem(_)
-        | ureq::Error::RequireHttpsOnly(_)
-        | ureq::Error::ConnectProxyFailed(_)
-        | ureq::Error::TlsRequired
-        | ureq::Error::Other(_)
-        | _ => HearFailure::Error,
-    }
-}
-
-/// Input and output errors that mean the server is not there, or went away.
-const SERVER_GONE: [ErrorKind; 9] = [
-    ErrorKind::ConnectionRefused,
-    ErrorKind::ConnectionReset,
-    ErrorKind::ConnectionAborted,
-    ErrorKind::NotConnected,
-    ErrorKind::AddrNotAvailable,
-    ErrorKind::BrokenPipe,
-    ErrorKind::UnexpectedEof,
-    ErrorKind::HostUnreachable,
-    ErrorKind::NetworkUnreachable,
-];
-
-/// The failure an input or output error stands for.
-fn failure_of_io(kind: ErrorKind) -> HearFailure {
-    if matches!(kind, ErrorKind::TimedOut | ErrorKind::WouldBlock) {
-        HearFailure::TimedOut
-    } else if SERVER_GONE.contains(&kind) {
-        HearFailure::Unavailable
-    } else {
-        HearFailure::Error
-    }
 }
 
 /// The text of an answer, and the time of each word when every word has one. Items that are

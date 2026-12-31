@@ -6,9 +6,16 @@
 //! asked; an unmetered provider (an on-box recogniser) still is. When nothing is left to ask
 //! because of the budget, the router answers `HearFailure::BudgetSpent`: the hub keeps the part
 //! and asks again later, never drops it.
+//!
+//! The book also keeps the members set aside for every router that shares it: a member whose
+//! key was refused (`HearFailure::Auth`) or whose quota is used up (`HearFailure::Quota`) is not
+//! asked again by any dictation's router until its time is up, so one bad key costs one
+//! refused request, not one per dictation.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
+
+use shruti_hear::HearFailure;
 
 /// Milliseconds in a day.
 const DAY_MS: u64 = 86_400_000;
@@ -48,6 +55,8 @@ struct Spent {
     tenant_ms: BTreeMap<String, u64>,
     /// Since the book was made, never reset: for statistics.
     total_ms: BTreeMap<String, u64>,
+    /// Members set aside, by name: why, and until when (milliseconds since 1970).
+    aside: BTreeMap<String, (HearFailure, u64)>,
 }
 
 /// A shared book of what is spent. Cloning shares it.
@@ -111,6 +120,33 @@ impl SpendBook {
         if let Some(tenant) = tenant {
             add(&mut spent.tenant_ms, tenant, sound_ms);
         }
+    }
+
+    /// Sets `provider` aside for every router of the book until `until_ms` (milliseconds since
+    /// 1970), for `why`: a key refused or a quota used up.
+    pub fn set_aside(&self, provider: &str, why: HearFailure, until_ms: u64) {
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        let _earlier = spent.aside.insert(provider.to_owned(), (why, until_ms));
+    }
+
+    /// Why `provider` is set aside at `now_ms`, if it is.
+    #[must_use]
+    pub fn aside(&self, provider: &str, now_ms: u64) -> Option<HearFailure> {
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        match spent.aside.get(provider).copied() {
+            Some((why, until)) if now_ms < until => Some(why),
+            Some(_) => {
+                let _over = spent.aside.remove(provider);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Takes `provider` back at once: it answered.
+    pub fn take_back(&self, provider: &str) {
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        let _over = spent.aside.remove(provider);
     }
 
     /// Milliseconds of sound sent to each provider since the book was made.

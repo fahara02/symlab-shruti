@@ -233,11 +233,17 @@ fn a_sankshep_part_goes_as_its_ogg_file_only_where_ogg_opus_is_accepted() {
 fn statuses_say_where_it_went_wrong() {
     let detail = r#"{"detail":{"status":"x","message":"no"}}"#;
     for (status, wanted) in [
-        (401, HearFailure::Unavailable),
-        (403, HearFailure::Unavailable),
-        (422, HearFailure::Refused),
-        (400, HearFailure::Refused),
-        (429, HearFailure::Unavailable),
+        (401, HearFailure::Auth { status: Some(401) }),
+        (403, HearFailure::Auth { status: Some(403) }),
+        (422, HearFailure::Rejected { status: 422 }),
+        (400, HearFailure::Rejected { status: 400 }),
+        (
+            429,
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: None,
+            },
+        ),
         (500, HearFailure::Unavailable),
         (503, HearFailure::Unavailable),
     ] {

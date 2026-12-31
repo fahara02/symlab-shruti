@@ -1,79 +1,8 @@
-//! Reading OpenRouter's answer: the status and the errors of the exchange as a
-//! [`HearFailure`], the JSON as text. Nothing of the answer is logged.
-
-use std::io::ErrorKind;
+//! Reading OpenRouter's answer: the JSON as text, or the failure an `error` object in it
+//! stands for. Nothing of the answer is logged.
 
 use serde_json::Value;
 use shruti_hear::HearFailure;
-
-/// The failure a status other than success stands for.
-///
-/// A request OpenRouter or the model cannot take (400, 413, 422 and other refusals) is refused;
-/// a key, credit or permission it does not take (401, 402, 403), a model it does not have
-/// (404), a rate limit (429) or a server error is a service out of reach.
-pub(crate) const fn failure_of_status(status: u16) -> HearFailure {
-    match status {
-        401..=404 | 429 => HearFailure::Unavailable,
-        408 => HearFailure::TimedOut,
-        400..=499 => HearFailure::Refused,
-        500..=599 => HearFailure::Unavailable,
-        _ => HearFailure::Broken,
-    }
-}
-
-/// The failure an error of the exchange stands for.
-pub(crate) fn failure_of_error(error: &ureq::Error) -> HearFailure {
-    match error {
-        ureq::Error::Timeout(_) => HearFailure::TimedOut,
-        ureq::Error::Io(io) => failure_of_io(io.kind()),
-        ureq::Error::HostNotFound
-        | ureq::Error::ConnectionFailed
-        | ureq::Error::Tls(_)
-        | ureq::Error::Rustls(_) => HearFailure::Unavailable,
-        ureq::Error::Protocol(_)
-        | ureq::Error::BodyExceedsLimit(_)
-        | ureq::Error::LargeResponseHeader(..)
-        | ureq::Error::TooManyRedirects
-        | ureq::Error::RedirectFailed => HearFailure::Broken,
-        ureq::Error::StatusCode(_)
-        | ureq::Error::Http(_)
-        | ureq::Error::BadUri(_)
-        | ureq::Error::InvalidProxyUrl
-        | ureq::Error::Pem(_)
-        | ureq::Error::RequireHttpsOnly(_)
-        | ureq::Error::ConnectProxyFailed(_)
-        | ureq::Error::TlsRequired
-        | ureq::Error::Other(_)
-        | _ => HearFailure::Error,
-    }
-}
-
-/// Input and output errors that mean the time ran out.
-const TIME_RAN_OUT: [ErrorKind; 2] = [ErrorKind::TimedOut, ErrorKind::WouldBlock];
-
-/// Input and output errors that mean the server is not there, or went away.
-const SERVER_GONE: [ErrorKind; 9] = [
-    ErrorKind::ConnectionRefused,
-    ErrorKind::ConnectionReset,
-    ErrorKind::ConnectionAborted,
-    ErrorKind::NotConnected,
-    ErrorKind::AddrNotAvailable,
-    ErrorKind::BrokenPipe,
-    ErrorKind::UnexpectedEof,
-    ErrorKind::HostUnreachable,
-    ErrorKind::NetworkUnreachable,
-];
-
-/// The failure an input or output error stands for.
-fn failure_of_io(kind: ErrorKind) -> HearFailure {
-    if TIME_RAN_OUT.contains(&kind) {
-        HearFailure::TimedOut
-    } else if SERVER_GONE.contains(&kind) {
-        HearFailure::Unavailable
-    } else {
-        HearFailure::Error
-    }
-}
 
 /// The JSON of an answer, or the failure an `error` object in it stands for: OpenRouter sends
 /// `200` as soon as a model takes a request and reports a later failure in the body.
@@ -85,7 +14,9 @@ fn answer_of(body: &[u8]) -> Result<Value, HearFailure> {
             .get("code")
             .and_then(Value::as_u64)
             .and_then(|code| u16::try_from(code).ok())
-            .map_or(HearFailure::Broken, failure_of_status)),
+            .map_or(HearFailure::Broken, |code| {
+                HearFailure::of_http_status(code, None)
+            })),
     }
 }
 
@@ -169,24 +100,6 @@ fn unquote(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn statuses_say_where_it_went_wrong() {
-        for (status, wanted) in [
-            (400, HearFailure::Refused),
-            (413, HearFailure::Refused),
-            (422, HearFailure::Refused),
-            (401, HearFailure::Unavailable),
-            (402, HearFailure::Unavailable),
-            (403, HearFailure::Unavailable),
-            (429, HearFailure::Unavailable),
-            (502, HearFailure::Unavailable),
-            (408, HearFailure::TimedOut),
-            (302, HearFailure::Broken),
-        ] {
-            assert_eq!(failure_of_status(status), wanted, "{status}");
-        }
-    }
 
     #[test]
     fn chat_answers_lose_only_their_quotes() {

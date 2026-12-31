@@ -5,6 +5,7 @@
     clippy::expect_used,
     clippy::panic,
     clippy::as_conversions,
+    clippy::arithmetic_side_effects,
     missing_docs,
     unused_results
 )]
@@ -288,4 +289,68 @@ fn a_tenant_day_is_held_on_metered_providers_only_and_days_begin_again() {
 
 fn router_over(providers: Vec<Fake>, names: &[&str]) -> Router {
     router(providers, RouterSettings::in_order(names))
+}
+
+// covers: REQ-FAIL-004
+#[test]
+fn a_refused_key_sets_the_member_aside_and_the_clip_goes_to_the_next() {
+    use shruti_setu::{SpendBook, SpendLimits};
+    let auth = HearFailure::Auth { status: Some(401) };
+    let a = Fake::new("a").failing(auth);
+    let asked = Arc::clone(&a.seen);
+    let book = SpendBook::new(SpendLimits::default());
+    let settings = RouterSettings::in_order(&["a", "b"]).setting_aside_on_auth(60_000);
+    let mut first = router(vec![a, Fake::new("b")], settings).spending(book.clone(), None);
+    assert_eq!(hear(&mut first, "en", 2_000, &[]).unwrap(), "b");
+    let health = first.health("a").unwrap();
+    assert_eq!(health.aside_for, Some(auth), "A is marked with the reason");
+    assert!(health.open_until.is_some(), "after one refusal, not three");
+    // A is not asked again: not by this router, nor by another dictation's on the same book.
+    assert_eq!(hear(&mut first, "en", 2_000, &[]).unwrap(), "b");
+    let a_again = Fake::new("a");
+    let asked_again = Arc::clone(&a_again.seen);
+    let mut second = router_over(vec![a_again, Fake::new("b")], &["a", "b"]).spending(book, None);
+    assert_eq!(hear(&mut second, "en", 2_000, &[]).unwrap(), "b");
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        1,
+        "the refused key is tried once"
+    );
+    assert!(asked_again.lock().unwrap().is_empty());
+    // With nobody else to ask, the clip is answered with the reason, never dropped silently.
+    let mut alone = router_over(vec![Fake::new("a").failing(auth)], &["a"]);
+    assert_eq!(hear(&mut alone, "en", 2_000, &[]), Err(auth));
+    assert_eq!(hear(&mut alone, "en", 2_000, &[]), Err(auth));
+}
+
+// covers: REQ-FAIL-004
+#[test]
+fn a_quota_used_up_sets_the_member_aside_for_the_wait_it_asked() {
+    use shruti_setu::{SpendBook, SpendLimits};
+    let quota = HearFailure::Quota {
+        status: Some(429),
+        retry_after_s: Some(1),
+    };
+    let book = SpendBook::new(SpendLimits::default());
+    let mut router = router(
+        vec![Fake::new("a").failing(quota), Fake::new("b")],
+        RouterSettings::in_order(&["a", "b"]),
+    )
+    .spending(book.clone(), None);
+    assert_eq!(hear(&mut router, "en", 2_000, &[]).unwrap(), "b");
+    assert_eq!(router.health("a").unwrap().aside_for, Some(quota));
+    assert_eq!(book.aside("a", wall_ms()), Some(quota));
+    assert_eq!(book.aside("a", wall_ms() + 1_500), None, "the wait is over");
+    // A request the provider rejects (400) is the clip's fault: the member is not set aside.
+    let rejected = HearFailure::Rejected { status: 400 };
+    let mut rejecting = router_over(vec![Fake::new("r").failing(rejected)], &["r"]);
+    assert_eq!(hear(&mut rejecting, "en", 2_000, &[]), Err(rejected));
+    assert_eq!(rejecting.health("r").unwrap().failures_in_row, 0);
+}
+
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
 }

@@ -15,6 +15,9 @@ use crate::metrics::Metrics;
 /// A dictation's recogniser whose every hearing is counted and timed, by its name only.
 pub(super) struct Metered {
     pub(super) name: String,
+    /// The dictation it hears for, when known: the reason of a failure is kept for the
+    /// engine's fault under it.
+    pub(super) dictation: Option<DictationId>,
     pub(super) inner: Box<dyn Recognise + Send>,
     pub(super) metrics: Arc<Metrics>,
     /// The spool, dictation and sink that keep each heard part's sound for the host.
@@ -34,19 +37,14 @@ pub(super) struct Metered {
 }
 
 impl Metered {
-    /// Counts one hearing.
+    /// Counts one hearing; a failure is counted and logged by its reason as well.
     fn count<T>(&self, heard: &Result<T, HearFailure>, began: Instant) {
         let outcome = match heard {
             Ok(_) => "answered",
-            Err(HearFailure::EmptyClip) => "emptyClip",
-            Err(HearFailure::Refused) => "refused",
-            Err(HearFailure::Unavailable) => "unavailable",
-            Err(HearFailure::TimedOut) => "timedOut",
-            Err(HearFailure::Crashed) => "crashed",
-            Err(HearFailure::Broken) => "broken",
-            Err(HearFailure::Error) => "error",
-            Err(HearFailure::BudgetSpent) => "budgetSpent",
-            Err(_) => "other",
+            Err(failure) => {
+                self.metrics.recogniser_failed(&self.name, *failure);
+                crate::metrics::outcome_of(*failure)
+            }
         };
         self.metrics.heard(&self.name, outcome, began.elapsed());
     }
@@ -141,6 +139,10 @@ impl Metered {
         }
         let heard = self.inner.hear_keyed(&with_terms, key);
         self.count(&heard, began);
+        if let Err(failure) = &heard {
+            self.metrics
+                .hearing_failed(self.dictation.as_ref(), &self.name, *failure);
+        }
         heard
     }
 

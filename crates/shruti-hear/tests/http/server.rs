@@ -55,6 +55,8 @@ pub enum Reply {
     Huge(usize),
     /// Close without a word.
     Hang,
+    /// A status, extra header lines and a JSON body.
+    Headed(u16, Vec<(&'static str, String)>, String),
 }
 
 /// A running server.
@@ -112,7 +114,73 @@ fn serve(
         }
         Reply::Huge(bytes) => answer(&mut writer, 200, &vec![b' '; bytes]),
         Reply::Hang => Ok(()),
+        Reply::Headed(status, headers, body) => {
+            let extra: String = headers
+                .iter()
+                .map(|(name, value)| format!("{name}: {value}\r\n"))
+                .collect();
+            let head = format!(
+                "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\n{extra}\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            writer.write_all(head.as_bytes())?;
+            writer.write_all(body.as_bytes())?;
+            writer.flush()
+        }
     }
+}
+
+/// The statuses every recogniser that speaks HTTP is tried with: the status, the
+/// `Retry-After` sent with it, and the failure it must be.
+pub fn failure_statuses() -> Vec<(u16, Option<&'static str>, shruti_hear::HearFailure)> {
+    use shruti_hear::HearFailure;
+    vec![
+        (401, None, HearFailure::Auth { status: Some(401) }),
+        (403, None, HearFailure::Auth { status: Some(403) }),
+        (
+            402,
+            None,
+            HearFailure::Quota {
+                status: Some(402),
+                retry_after_s: None,
+            },
+        ),
+        (
+            429,
+            Some("17"),
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: Some(17),
+            },
+        ),
+        (400, None, HearFailure::Rejected { status: 400 }),
+        (500, None, HearFailure::Unavailable),
+    ]
+}
+
+/// A reply of `status` with its `Retry-After`, if any.
+pub fn failing(status: u16, retry_after: Option<&'static str>) -> Reply {
+    let headers = retry_after
+        .map(|seconds| vec![("Retry-After", seconds.to_owned())])
+        .unwrap_or_default();
+    Reply::Headed(status, headers, r#"{"error":"no"}"#.to_owned())
+}
+
+/// An `https://` address on this computer whose server does not speak TLS: it answers the
+/// handshake with plain HTTP, so the handshake fails.
+pub fn not_tls() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("https://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut hello = [0_u8; 512];
+            let _read = std::io::Read::read(&mut stream, &mut hello);
+            let _written =
+                stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    address
 }
 
 fn read_request(reader: &mut impl BufRead, writer: &mut impl Write) -> std::io::Result<Seen> {

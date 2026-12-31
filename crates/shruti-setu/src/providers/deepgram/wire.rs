@@ -2,7 +2,6 @@
 //! terms as they are sent, the status and errors of the exchange as a [`HearFailure`], and the
 //! JSON answer as text, confidence and word times. Nothing of it is logged.
 
-use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -85,75 +84,6 @@ pub(super) fn keyterms(words: &[String], count: usize, chars_max: usize) -> Vec<
         out.push(term);
     }
     out
-}
-
-/// The failure a status other than success stands for.
-///
-/// A request Deepgram cannot take (400, 413, 415, 422 and other refusals) is refused; a key it
-/// does not take, an account out of credit or a server that asks to slow down or fails is out
-/// of reach.
-pub(super) const fn failure_of_status(status: u16) -> HearFailure {
-    match status {
-        401..=404 | 429 => HearFailure::Unavailable,
-        408 => HearFailure::TimedOut,
-        400..=499 => HearFailure::Refused,
-        500..=599 => HearFailure::Unavailable,
-        _ => HearFailure::Broken,
-    }
-}
-
-/// The failure an error of the exchange stands for.
-pub(super) fn failure_of_error(error: &ureq::Error) -> HearFailure {
-    match error {
-        ureq::Error::Timeout(_) => HearFailure::TimedOut,
-        ureq::Error::Io(io) => failure_of_io(io.kind()),
-        ureq::Error::HostNotFound
-        | ureq::Error::ConnectionFailed
-        | ureq::Error::Tls(_)
-        | ureq::Error::Rustls(_) => HearFailure::Unavailable,
-        ureq::Error::Protocol(_)
-        | ureq::Error::BodyExceedsLimit(_)
-        | ureq::Error::LargeResponseHeader(..)
-        | ureq::Error::TooManyRedirects
-        | ureq::Error::RedirectFailed => HearFailure::Broken,
-        ureq::Error::StatusCode(_)
-        | ureq::Error::Http(_)
-        | ureq::Error::BadUri(_)
-        | ureq::Error::InvalidProxyUrl
-        | ureq::Error::Pem(_)
-        | ureq::Error::RequireHttpsOnly(_)
-        | ureq::Error::ConnectProxyFailed(_)
-        | ureq::Error::TlsRequired
-        | ureq::Error::Other(_)
-        | _ => HearFailure::Error,
-    }
-}
-
-/// Input and output errors that mean the time ran out.
-const TIME_RAN_OUT: [ErrorKind; 2] = [ErrorKind::TimedOut, ErrorKind::WouldBlock];
-
-/// Input and output errors that mean the server is not there, or went away.
-const SERVER_GONE: [ErrorKind; 9] = [
-    ErrorKind::ConnectionRefused,
-    ErrorKind::ConnectionReset,
-    ErrorKind::ConnectionAborted,
-    ErrorKind::NotConnected,
-    ErrorKind::AddrNotAvailable,
-    ErrorKind::BrokenPipe,
-    ErrorKind::UnexpectedEof,
-    ErrorKind::HostUnreachable,
-    ErrorKind::NetworkUnreachable,
-];
-
-/// The failure an input or output error stands for.
-fn failure_of_io(kind: ErrorKind) -> HearFailure {
-    if TIME_RAN_OUT.contains(&kind) {
-        HearFailure::TimedOut
-    } else if SERVER_GONE.contains(&kind) {
-        HearFailure::Unavailable
-    } else {
-        HearFailure::Error
-    }
 }
 
 /// The first alternative of the first channel: its transcript, its confidence when readable,

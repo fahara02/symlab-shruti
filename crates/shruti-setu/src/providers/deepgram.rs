@@ -21,8 +21,9 @@ pub use settings::{
     DEEPGRAM_KEYTERMS_MAX, DEEPGRAM_MODEL, DEEPGRAM_NAME, DeepgramSettings,
 };
 
+use crate::failure::{failure_of_error, failure_of_response};
 use crate::provider::Provider;
-use wire::{agent_for, failure_of_error, failure_of_status, heard_of, is_language, keyterms, wav};
+use wire::{agent_for, heard_of, is_language, keyterms, wav};
 
 /// Deepgram's pre-recorded transcription, as a Setu provider.
 ///
@@ -82,7 +83,7 @@ impl DeepgramProvider {
         let mut response = self.post(request, body, left)?;
         let status = response.status().as_u16();
         if !(200..=299).contains(&status) {
-            return Err(failure_of_status(status));
+            return Err(failure_of_response(&response));
         }
         let body = response
             .body_mut()

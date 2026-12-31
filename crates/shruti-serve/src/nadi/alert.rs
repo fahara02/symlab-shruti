@@ -3,6 +3,11 @@
 //! Each is logged on one line (`alert budget=.. value=.. limit=..`, with `dictationId` and `part`
 //! where it has them), counted (`shruti_alerts_total{budget}`), and kept, bounded, for the
 //! committer's pull as `{ "kind": "alert", … }`. Who is told is the host's to decide.
+//!
+//! A recogniser whose key is refused raises a [`RecogniserAlert`] too, with the same reason as
+//! the metrics (`why = "auth"`) and the HTTP status: at its first refusal, then at most once a
+//! minute while it goes on (with the count since the last), counted as
+//! `shruti_alerts_total{budget="recogniserAuth"}`.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
@@ -90,25 +95,95 @@ impl Alert {
     }
 }
 
+/// The name a recogniser alert is counted under in `shruti_alerts_total{budget}`.
+pub const RECOGNISER_AUTH: &str = "recogniserAuth";
+
+/// A recogniser failing on its key: the provider refused it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RecogniserAlert {
+    /// The recogniser's name, from the config.
+    pub recogniser: String,
+    /// The reason, as the metrics name it: `auth`.
+    pub why: &'static str,
+    /// The HTTP status, when the refusal came as one.
+    pub status: Option<u16>,
+    /// Refusals since the last alert of this recogniser, this one included.
+    pub count: u64,
+}
+
+impl RecogniserAlert {
+    /// The alert as the committer's pull gives it.
+    #[must_use]
+    pub fn to_json(&self, site: Option<&str>) -> Value {
+        json!({
+            "kind": "alert", "budget": RECOGNISER_AUTH, "recogniser": self.recogniser,
+            "why": self.why, "status": self.status, "count": self.count, "site": site,
+        })
+    }
+
+    /// Writes its log line.
+    pub fn log(&self) {
+        let status = self
+            .status
+            .map_or_else(|| "-".to_owned(), |status| status.to_string());
+        crate::log::line(
+            "alert",
+            &[
+                ("budget", &RECOGNISER_AUTH),
+                ("recogniser", &self.recogniser),
+                ("why", &self.why),
+                ("status", &status),
+                ("count", &self.count),
+            ],
+        );
+    }
+}
+
 /// The alerts not pulled yet.
 #[derive(Debug, Default)]
-pub struct Alerts(Mutex<VecDeque<Alert>>);
+pub struct Alerts {
+    budgets: Mutex<VecDeque<Alert>>,
+    recognisers: Mutex<VecDeque<RecogniserAlert>>,
+}
 
 impl Alerts {
     /// Keeps an alert; the oldest goes when full.
     pub fn keep(&self, alert: Alert) {
-        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if kept.len() >= ALERTS_MAX {
-            let _oldest = kept.pop_front();
-        }
-        kept.push_back(alert);
+        keep_bounded(&self.budgets, alert);
     }
 
     /// Takes every alert, in the order they came.
     pub fn take(&self) -> Vec<Alert> {
-        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.drain(..).collect()
+        take_all(&self.budgets)
     }
+
+    /// Keeps a recogniser alert; the oldest goes when full.
+    pub fn keep_recogniser(&self, alert: RecogniserAlert) {
+        keep_bounded(&self.recognisers, alert);
+    }
+
+    /// Takes every recogniser alert, in the order they came.
+    pub fn take_recognisers(&self) -> Vec<RecogniserAlert> {
+        take_all(&self.recognisers)
+    }
+}
+
+/// Keeps `item`; the oldest goes when full.
+fn keep_bounded<T>(kept: &Mutex<VecDeque<T>>, item: T) {
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.len() >= ALERTS_MAX {
+        let _oldest = kept.pop_front();
+    }
+    kept.push_back(item);
+}
+
+/// Takes everything kept, in the order it came.
+fn take_all<T>(kept: &Mutex<VecDeque<T>>) -> Vec<T> {
+    kept.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .drain(..)
+        .collect()
 }
 
 #[cfg(test)]
@@ -137,5 +212,34 @@ mod tests {
         }
         assert_eq!(alerts.take().len(), ALERTS_MAX);
         assert!(alerts.take().is_empty());
+    }
+
+    // covers: REQ-FAIL-007
+    #[test]
+    fn a_recogniser_failing_on_its_key_is_an_alert_with_the_reason_and_status() {
+        let alert = RecogniserAlert {
+            recogniser: "scribe".to_owned(),
+            why: "auth",
+            status: Some(401),
+            count: 3,
+        };
+        let value = alert.to_json(Some("north"));
+        assert_eq!(value["kind"], "alert");
+        assert_eq!(value["budget"], RECOGNISER_AUTH);
+        assert_eq!(value["recogniser"], "scribe");
+        assert_eq!(value["why"], "auth");
+        assert_eq!(value["status"], 401);
+        assert_eq!(value["count"], 3);
+        assert_eq!(value["site"], "north");
+        let shown = value.to_string();
+        assert!(
+            !shown.contains("key") && !shown.contains("Bearer"),
+            "{shown}"
+        );
+        let alerts = Alerts::default();
+        alerts.keep_recogniser(alert.clone());
+        assert!(alerts.take().is_empty(), "apart from the budgets' alerts");
+        assert_eq!(alerts.take_recognisers(), [alert]);
+        assert!(alerts.take_recognisers().is_empty());
     }
 }

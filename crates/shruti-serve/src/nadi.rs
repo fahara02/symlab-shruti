@@ -8,7 +8,7 @@
 //! - [`budgets`] and the families of this module: the budgets with fixed bucket bounds, on the
 //!   hub's one exposition, with the host's bounded `site` label and no label per person or
 //!   dictation.
-//! - [`alert`]: P6 above 0, P7 passed above 0, P13 above 5 s.
+//! - [`alert`]: P6 above 0, P7 passed above 0, P13 above 5 s; a recogniser whose key is refused.
 //! - [`otlp`]: metrics (and part spans) as OTLP/HTTP JSON, off unless the config turns it on.
 //!
 //! Everything here lives at the server's edge: the clock is read here, never in the core, and
@@ -323,11 +323,33 @@ impl Nadi {
             return Vec::new();
         }
         let site = self.site();
-        self.alerts
-            .take()
+        let budgets = self.alerts.take();
+        let recognisers = self.alerts.take_recognisers();
+        budgets
             .iter()
             .map(|alert| alert.to_json(site))
+            .chain(recognisers.iter().map(|alert| alert.to_json(site)))
             .collect()
+    }
+
+    /// A recogniser is failing on its key (a log line of [`crate::Metrics::recogniser_failed`]
+    /// was due): logs, counts and keeps an alert with the same reason and status.
+    pub(crate) fn recogniser_failing(&self, due: &crate::metrics::failures::Due) {
+        let alert = alert::RecogniserAlert {
+            recogniser: due.recogniser.clone(),
+            why: crate::metrics::failures::why_of(due.failure),
+            status: due.failure.status(),
+            count: due.count,
+        };
+        alert.log();
+        add(
+            lock(&self.budgets)
+                .alerts
+                .entry(alert::RECOGNISER_AUTH)
+                .or_default(),
+            1,
+        );
+        self.alerts.keep_recogniser(alert);
     }
 
     /// Logs, counts and keeps an alert.

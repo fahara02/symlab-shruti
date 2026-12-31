@@ -19,7 +19,7 @@ pub use settings::{
     AnswerPaths, Body, Field, HttpJsonSettings, Sent, WORD_LIST_DEFAULT, WORD_LIST_MAX,
 };
 
-use crate::http::answer::{failure_of_error, failure_of_status};
+use crate::http::answer::{failure_of_error, failure_of_response};
 use crate::http::form::{language_code, multipart, wav};
 use crate::http::settings::HttpSetupError;
 use crate::recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
@@ -110,7 +110,7 @@ impl HttpJsonRecogniser {
         )?;
         let status = response.status().as_u16();
         if status != OK {
-            return Err(failure_of_status(status));
+            return Err(failure_of_response(&response));
         }
         let answer = response
             .body_mut()

@@ -15,7 +15,7 @@ mod server;
 
 use std::time::{Duration, Instant};
 
-use server::{Reply, Seen, Server, nobody};
+use server::{Reply, Seen, Server, failing, failure_statuses, nobody, not_tls};
 use shruti_core::{DurationMs, SampleRate, WordTime};
 use shruti_hear::contract::{ContractInput, DEADLINE_SLACK_MS, check};
 use shruti_hear::{
@@ -131,8 +131,9 @@ fn a_refusal_that_does_not_name_the_format_is_not_sent_again() {
     for (status, body) in refusals {
         let server = Server::start(move |_| json(status, body));
         let mut recogniser = recogniser(&server.address);
-        assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Refused));
-        assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Refused));
+        let rejected = Err(HearFailure::Rejected { status });
+        assert_eq!(hear(&mut recogniser, 5_000), rejected);
+        assert_eq!(hear(&mut recogniser, 5_000), rejected);
         assert_eq!(
             formats(&server),
             ["verbose_json", "verbose_json"],
@@ -151,7 +152,8 @@ fn a_clip_too_large_is_refused_and_never_uploaded_again() {
         )
     });
     let mut recogniser = recogniser(&server.address);
-    assert_eq!(hear(&mut recogniser, 5_000), Err(HearFailure::Refused));
+    let rejected = Err(HearFailure::Rejected { status: 413 });
+    assert_eq!(hear(&mut recogniser, 5_000), rejected);
     assert_eq!(formats(&server), ["verbose_json"]);
 }
 
@@ -199,10 +201,16 @@ fn the_request_key_is_sent_with_the_dictation_id() {
 #[test]
 fn refusals_and_absences_are_told_apart() {
     let cases = [
-        (422, HearFailure::Refused),
-        (413, HearFailure::Refused),
-        (401, HearFailure::Unavailable),
-        (429, HearFailure::Unavailable),
+        (422, HearFailure::Rejected { status: 422 }),
+        (413, HearFailure::Rejected { status: 413 }),
+        (401, HearFailure::Auth { status: Some(401) }),
+        (
+            429,
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: None,
+            },
+        ),
         (500, HearFailure::Unavailable),
         (503, HearFailure::Unavailable),
     ];
@@ -295,4 +303,19 @@ fn the_recogniser_keeps_the_contract_against_the_fake_server() {
         ..ContractInput::new(vec![300; 16_000], SampleRate(16_000), "en")
     };
     assert_eq!(check(&mut recogniser, &clock, &input), Ok(()));
+}
+
+// covers: REQ-FAIL-003
+#[test]
+fn every_failure_is_named_with_its_reason_and_status() {
+    for (status, retry_after, wanted) in failure_statuses() {
+        let server = Server::start(move |_| failing(status, retry_after));
+        let got = hear(&mut recogniser(&server.address), 5_000);
+        assert_eq!(got, Err(wanted), "{status}");
+        assert_eq!(server.seen().len(), 1, "{status}: sent once");
+    }
+    let refused = hear(&mut recogniser(&nobody()), 5_000);
+    assert_eq!(refused, Err(HearFailure::Unavailable));
+    let handshake = hear(&mut recogniser(&not_tls()), 5_000);
+    assert_eq!(handshake, Err(HearFailure::Tls));
 }

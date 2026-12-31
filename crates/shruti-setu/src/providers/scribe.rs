@@ -17,15 +17,13 @@ use std::time::{Duration, Instant};
 
 use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty};
 
+use crate::failure::{failure_of_error, failure_of_response};
 use crate::provider::Provider;
 pub use settings::{
     SCRIBE_ACCEPTS, SCRIBE_ADDRESS, SCRIBE_KEYTERMS_DEFAULT, SCRIBE_KEYTERMS_MAX,
     SCRIBE_MODEL_DEFAULT, SCRIBE_NAME_DEFAULT, SCRIBE_PATH, ScribeSettings,
 };
-use wire::{
-    SoundFile, failure_of_error, failure_of_status, heard_of, keyterms, language_code, multipart,
-    wav,
-};
+use wire::{SoundFile, heard_of, keyterms, language_code, multipart, wav};
 
 /// Bytes of one sample in the WAV file sent.
 const SAMPLE_BYTES: u64 = 2;
@@ -130,7 +128,7 @@ impl ScribeProvider {
             .map_err(|error| failure_of_error(&error))?;
         let status = response.status().as_u16();
         if status != 200 {
-            return Err(failure_of_status(status));
+            return Err(failure_of_response(&response));
         }
         let body = response
             .body_mut()

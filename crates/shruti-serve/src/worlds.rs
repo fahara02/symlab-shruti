@@ -150,6 +150,7 @@ impl Maker {
         &self,
         (dictation, tenant): Who<'_>,
         trace: Option<&TraceSource>,
+        metrics: &Arc<Metrics>,
     ) -> Box<dyn Recognise + Send> {
         match self {
             Maker::Native(shared) => Box::new(SharedNative(Arc::clone(shared))),
@@ -176,8 +177,16 @@ impl Maker {
             // A streamer hears no clip: it is for the live pass only.
             Maker::Streamer(_) => Box::new(Unavailable),
             Maker::Setu(router) => {
-                let each = |member: &Maker| member.make((dictation, tenant), trace);
-                crate::setu::make(router, tenant, &each).unwrap_or_else(|| Box::new(Unavailable))
+                // Each member's failures are counted and logged under its own name.
+                let each = |name: &str, member: &Maker| -> Box<dyn Recognise + Send> {
+                    Box::new(crate::setu::Watched::new(
+                        name,
+                        member.make((dictation, tenant), trace, metrics),
+                        Arc::clone(metrics),
+                    ))
+                };
+                crate::setu::make_named(router, tenant, &each)
+                    .unwrap_or_else(|| Box::new(Unavailable))
             }
         }
     }
@@ -311,7 +320,8 @@ impl ConfigWorlds {
             dictation.map(|dictation| crate::nadi::trace_source(&self.metrics, dictation.as_str()));
         Some(Box::new(Metered {
             name: name.to_owned(),
-            inner: maker.make(who, trace.as_ref()),
+            dictation: dictation.cloned(),
+            inner: maker.make(who, trace.as_ref(), &self.metrics),
             metrics: Arc::clone(&self.metrics),
             tee,
             vocabulary,
@@ -452,6 +462,7 @@ mod tests {
         let calls = inner.calls();
         let mut metered = Metered {
             name: "accurate".to_owned(),
+            dictation: None,
             inner: Box::new(inner),
             metrics: Arc::new(Metrics::new()),
             tee: None,
@@ -500,6 +511,7 @@ mod tests {
         let lists = Arc::new(Mutex::new(Vec::new()));
         let mut metered = Metered {
             name: "accurate".to_owned(),
+            dictation: None,
             inner: Box::new(Lists(Arc::clone(&lists))),
             metrics: Arc::new(Metrics::new()),
             tee: None,
@@ -633,6 +645,7 @@ mod tests {
         let sankshep = sankshep_with(sound);
         let metered = Metered {
             name: "accurate".to_owned(),
+            dictation: None,
             inner: Box::new(SeesCompressed(Arc::clone(&seen))),
             metrics: Arc::new(Metrics::new()),
             tee: Some((Arc::new(spool.unwrap()), dictation.clone(), plan)),
