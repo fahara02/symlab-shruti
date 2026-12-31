@@ -6,6 +6,17 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-31
+
+### Fixed
+
+- Packaging. The 1.1.0 release reached crates.io only for `shruti-core` and `shruti-server`: the
+  crates added in 1.1 (`shruti-tula`, `shruti-nighantu`, `shruti-setu`,
+  `shruti-sankshep-sidecar`) were missing from the release's publish list, and
+  `shruti-sankshep-sidecar`, which `shruti-serve` depends on, was marked not to be published. So
+  `shruti-serve` and everything after it, and every npm package, did not go out. 1.1.1 publishes
+  them all; the code is the same as 1.1.0. Use 1.1.1.
+
 ## [1.1.0] - 2026-12-31
 
 ### Upgrading

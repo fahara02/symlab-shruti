@@ -67,8 +67,9 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           set -eu
-          for crate in shruti-core shruti-place shruti-json shruti-hear shruti-native shruti-server \
-                       shruti-place-ai shruti-bench shruti-serve; do
+          for crate in shruti-core shruti-place shruti-json shruti-hear shruti-native shruti-server shruti-tula \
+                       shruti-nighantu shruti-setu shruti-sankshep-sidecar shruti-place-ai shruti-bench \
+                       shruti-serve; do
             version=$(cargo metadata --no-deps --format-version 1 \
               | jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .version')
             status=$(curl -s -o /dev/null -w '%{http_code}' -A "symlab-shruti-release" \

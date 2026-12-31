@@ -1,6 +1,6 @@
 {
   "name": "@fhr-den/symlab-shruti-nighantu",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nighantu, the term matcher of Symlab Shruti: finds the spans of recognised text (Bangla, English and Bangla in Latin letters) that are probably a misheard term of your list, by exact, folded, edit-distance, sound-key and Bengali-to-Latin matching, and proposes candidates with whole-number scores. Never rewrites the text. Pure JavaScript, no dependencies, exactly as the shruti-nighantu crate.",
   "license": "MIT",
   "repository": {

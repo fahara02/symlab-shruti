@@ -30,16 +30,16 @@ ai-placers = ["dep:shruti-place-ai"]
 kantha = ["dep:kantha-core", "dep:kantha-client"]
 
 [dependencies]
-shruti-core = { path = "../shruti-core", version = "1.1.0" }
-shruti-json = { path = "../shruti-json", version = "1.1.0" }
-shruti-server = { path = "../shruti-server", version = "1.1.0", features = ["file-journal"] }
-shruti-hear = { path = "../shruti-hear", version = "1.1.0", features = ["http", "contract"] }
-shruti-setu = { path = "../shruti-setu", version = "1.1.0" }
+shruti-core = { path = "../shruti-core", version = "1.1.1" }
+shruti-json = { path = "../shruti-json", version = "1.1.1" }
+shruti-server = { path = "../shruti-server", version = "1.1.1", features = ["file-journal"] }
+shruti-hear = { path = "../shruti-hear", version = "1.1.1", features = ["http", "contract"] }
+shruti-setu = { path = "../shruti-setu", version = "1.1.1" }
 # Sankshep's decoder sidecar (supervised, out of process), its Ogg file and digests; no C.
-shruti-sankshep-sidecar = { path = "../shruti-sankshep-sidecar", version = "1.1.0" }
-shruti-native = { path = "../shruti-native", version = "1.1.0" }
-shruti-place = { path = "../shruti-place", version = "1.1.0" }
-shruti-place-ai = { path = "../shruti-place-ai", version = "1.1.0", features = ["anthropic", "openai"], optional = true }
+shruti-sankshep-sidecar = { path = "../shruti-sankshep-sidecar", version = "1.1.1" }
+shruti-native = { path = "../shruti-native", version = "1.1.1" }
+shruti-place = { path = "../shruti-place", version = "1.1.1" }
+shruti-place-ai = { path = "../shruti-place-ai", version = "1.1.1", features = ["anthropic", "openai"], optional = true }
 # Kantha, the family's speaker separation library: the pure resolver and DER, and the supervised
 # sidecar client (std only). MIT.
 kantha-core = { version = "1", optional = true }
