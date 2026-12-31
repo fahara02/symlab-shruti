@@ -1,17 +1,17 @@
 /**
  * The local model, alone: the hearing worker loads sherpa-onnx and Zipformer from their publishers, checks them, and
- * hears a prepared clip in headless Chromium.
+ * hears the synthesized sample of Anna in headless Chromium.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openLab, serveSite } from "./helpers.mjs";
 
-test("the hearing worker hears a prepared clip with the local model", { timeout: 240_000 }, async () => {
+test("the hearing worker hears the synthesized sample with the local model", { timeout: 240_000 }, async () => {
   const server = await serveSite();
   const lab = await openLab(server.origin, "/blank");
   try {
     const text = await lab.page.evaluate(async () => {
-      const { runtime, models, clips } = await import("./sources.js");
+      const { runtime, models } = await import("./sources.js");
       const worker = new Worker("./hearing-worker.js");
       const answer = (type) =>
         new Promise((resolve, reject) => {
@@ -29,7 +29,7 @@ test("the hearing worker hears a prepared clip with the local model", { timeout:
         recognisers: [{ name: "greedy", decoding: "greedy_search" }],
       });
       await ready;
-      const bytes = await (await fetch(clips[1].url)).arrayBuffer();
+      const bytes = await (await fetch("./samples/anna.mp3")).arrayBuffer();
       const context = new OfflineAudioContext(1, 16_000 * 10, 16_000);
       const audio = await context.decodeAudioData(bytes);
       const floats = audio.getChannelData(0);
@@ -39,8 +39,8 @@ test("the hearing worker hears a prepared clip with the local model", { timeout:
       worker.postMessage({ type: "hear", job: 1, name: "greedy", pcm, sampleRate: 16_000 });
       return (await heard).text;
     });
-    assert.match(text.toLowerCase(), /thoughts/);
-    assert.match(text.toLowerCase(), /apprehension/);
+    assert.match(text.toLowerCase(), /my name is anna/);
+    assert.match(text.toLowerCase(), /calm year/);
     assert.deepEqual(lab.problems, []);
   } finally {
     await lab.close();

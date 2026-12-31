@@ -1,117 +1,85 @@
 /**
- * A small rule placer, written for this page while shruti-place's rules are not yet in WebAssembly. It reads the
- * heard words in spoken order and proposes where they go, as spans of heard words only: it never writes a word.
- * The engine checks every proposal as a whole and refuses what breaks a rule, such as a "no" cut from its word.
+ * The card's placer, written for this page. It reads the heard words in spoken order and proposes where they go, as
+ * spans of heard words only: it never writes a word. The engine checks every proposal as a whole and refuses one that
+ * drops a word, doubles one, or cuts a "no" from the word it negates.
  *
- * Rules, in order:
- * 1. A cursor set to "only here" takes everything.
- * 2. A field's heading, said anywhere, makes that field the current one. The heading's own words are not placed:
- *    a heading is a command. A heading that starts a row ("item") opens the next row once the row has words.
- * 3. While a field is current, words go there.
- * 4. Before any heading, a sentence (up to a full stop, or a pause between parts) goes to the field whose terms it holds most often (ties: first on the page).
- * 5. Otherwise it goes to the cursor's field, to be confirmed; with no cursor it is not placed.
- *
- * In a field that asks for it, the placer also names the engine's rules of form for runs of number words and for
- * unit words. It names a rule and a span; the engine writes the digits, and keeps the words heard behind them.
+ * The rules, for each part (a stretch of speech between pauses):
+ * 1. A part starts in the field the page gave it when it was cut: the name while the name is empty, then the wish.
+ * 2. "My name is", "my wish is", "wish" and the like move to that field. They are heard and shown, not written.
+ * 3. "I wish", "I hope" and the like move to the wish and stay in it: they belong to the wish.
+ * 4. At the start of a part that goes to the name, a greeting ("hi, I'm") is heard and shown, not written.
+ * 5. A part that goes to the name but holds more words than a name has, and no "my name is", is a wish said first:
+ *    all of it goes to the wish, and the name waits for the next part.
+ * Every word lands somewhere: in a field, or among the words heard as instructions.
  */
-import { english, leafFields } from "./layouts.js";
-
-const NUMBER_WORDS = new Set(english.numberWords.map((entry) => entry.word));
-const JOINERS = new Set(english.numberJoiners);
-const UNIT_WORDS = new Set(english.units.map((entry) => entry.word));
+import { card } from "./layouts.js";
 
 /** Lower case, without the punctuation around it: how the engine compares words. */
-export const normalForm = (word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").toLowerCase();
+export const normalForm = (word) =>
+  word
+    .replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "")
+    .replace(/’/g, "'")
+    .toLowerCase();
 
-const endsSentence = (word) => /[.?!;:]$/.test(word);
+const phrases = (list) => list.map((said) => said.split(" ")).sort((a, b) => b.length - a.length);
 
-/** Every heading of every field, longest first, as lists of normal words. */
-function headingsOf(layout) {
-  const headings = [];
-  for (const field of leafFields(layout)) {
-    for (const said of [field.heading, ...field.names]) headings.push({ field, words: said.split(" ") });
-  }
-  return headings.sort((a, b) => b.words.length - a.words.length);
+function phrasesOf(form) {
+  const commands = [];
+  for (const field of form.fields) for (const words of phrases(field.commands)) commands.push({ field: field.id, words });
+  commands.sort((a, b) => b.words.length - a.words.length);
+  const openings = [];
+  for (const field of form.fields) for (const words of phrases(field.openings ?? [])) openings.push({ field: field.id, words });
+  const greetings = phrases(form.fields.find((field) => field.id === "name")?.greetings ?? []);
+  return { commands, openings, greetings };
 }
 
-function headingAt(words, at, headings) {
-  return headings.find(({ words: heading }) =>
-    heading.every((part, offset) => words[at + offset]?.normal === part),
-  );
-}
+const matchAt = (words, at, phrase) => phrase.every((part, offset) => words[at + offset]?.normal === part);
 
-/** The field whose terms the words hold most often. */
-function byTerms(words, fields) {
-  let best;
-  for (const field of fields) {
-    const hits = words.filter((word) => field.terms.includes(word.normal)).length;
-    if (hits > 0 && (!best || hits > best.hits)) best = { field, hits };
-  }
-  return best?.field;
-}
-
-/** Where words go, given the current field and the rows of each group. */
-function placeOf(field, rows) {
-  if (!field) return { kind: "notPlaced" };
-  return { kind: "field", field: field.id, row: field.group ? rows.get(field.group.id) ?? 1 : 0 };
-}
-
-/** A sentence of words with no heading before it: by terms, then by the cursor. */
-function looseSentence(sentence, context) {
-  const field = byTerms(sentence, context.fields);
-  if (field) return { place: placeOf(field, context.rows), certainty: "certain" };
-  const cursor = context.fields.find((candidate) => candidate.id === context.focus.field);
-  if (cursor) return { place: placeOf(cursor, context.rows), certainty: "toConfirm" };
-  return { place: { kind: "notPlaced" }, certainty: "toConfirm" };
-}
-
-/** Opens the next row of a group when the heading starts rows and the current row already has words. */
-function openRow(field, context) {
-  if (!field.group) return;
-  const group = field.group.id;
-  const row = context.rows.get(group) ?? 1;
-  if (field.startsRow && context.filled.has(`${group}:${row}`)) {
-    context.rows.set(group, Math.min(row + 1, field.group.rows ?? row + 1));
-  } else if (!context.rows.has(group)) {
-    context.rows.set(group, row);
-  }
-}
-
-function routeWords(words, context) {
+/** Routes the words of one part, starting in `start`. */
+function routePart(words, start, said, { greet }) {
   const routed = [];
-  let current;
-  let loose = [];
-  const flushLoose = () => {
-    if (loose.length === 0) return;
-    const { place, certainty } = looseSentence(loose, context);
-    for (const word of loose) routed.push({ word, place, certainty });
-    loose = [];
-  };
-  for (let at = 0; at < words.length; ) {
-    const heading = headingAt(words, at, context.headings);
-    if (heading) {
-      flushLoose();
-      current = heading.field;
-      openRow(current, context);
-      for (const word of words.slice(at, at + heading.words.length)) {
-        routed.push({ word, place: { kind: "instruction" }, certainty: "certain" });
-      }
-      at += heading.words.length;
+  let current = start;
+  let at = 0;
+  let named = false;
+  if (greet && start === "name") {
+    const greeting = said.greetings.find((phrase) => matchAt(words, 0, phrase));
+    if (greeting) {
+      for (const word of words.slice(0, greeting.length)) routed.push({ word, place: { kind: "instruction" } });
+      at = greeting.length;
+    }
+  }
+  while (at < words.length) {
+    const command = said.commands.find((phrase) => matchAt(words, at, phrase.words));
+    if (command) {
+      for (const word of words.slice(at, at + command.words.length)) routed.push({ word, place: { kind: "instruction" } });
+      current = command.field;
+      named ||= command.field === "name";
+      at += command.words.length;
       continue;
     }
-    const word = words[at];
-    if (current) {
-      const place = placeOf(current, context.rows);
-      if (current.group) context.filled.add(`${current.group.id}:${place.row}`);
-      routed.push({ word, place, certainty: "certain" });
-    } else {
-      loose.push(word);
-      if (word.endsSentence) flushLoose();
+    const opening = said.openings.find((phrase) => matchAt(words, at, phrase.words));
+    if (opening) {
+      current = opening.field;
+      for (const word of words.slice(at, at + opening.words.length)) routed.push({ word, place: field(current) });
+      at += opening.words.length;
+      continue;
     }
+    routed.push({ word: words[at], place: field(current) });
     at += 1;
   }
-  flushLoose();
-  return routed;
+  return { routed, named, end: current };
+}
+
+const field = (id) => ({ kind: "field", field: id, row: 0 });
+
+/** One part's words, with rule 5. */
+function placePart(words, start, said, form) {
+  const first = routePart(words, start, said, { greet: true });
+  const nameWords = first.routed.filter(({ place }) => place.field === "name").length;
+  if (start === "name" && !first.named && nameWords > form.nameWordsMax) {
+    return routePart(words, "wish", said, { greet: false });
+  }
+  return first;
 }
 
 const samePlace = (a, b) => a.kind === b.kind && a.field === b.field && a.row === b.row;
@@ -121,18 +89,13 @@ const sourceKey = (source) => JSON.stringify(source);
 /** Routed words to proposed items: neighbours going to one place become one item, runs of one source one span. */
 function assemble(routed, engineItems) {
   const items = [];
-  for (const { word, place, certainty } of routed) {
+  for (const { word, place } of routed) {
     const last = items.at(-1);
-    if (!last || !samePlace(last.place, place) || last.certainty !== certainty) {
-      items.push({ keep: null, place, certainty, spans: [] });
-    }
+    if (!last || !samePlace(last.place, place)) items.push({ keep: null, place, certainty: "certain", spans: [] });
     const item = items.at(-1);
     const span = item.spans.at(-1);
-    if (span && sourceKey(span.source) === sourceKey(word.source) && span.words.end === word.index) {
-      span.words.end += 1;
-    } else {
-      item.spans.push({ source: word.source, words: { start: word.index, end: word.index + 1 } });
-    }
+    if (span && sourceKey(span.source) === sourceKey(word.source) && span.words.end === word.index) span.words.end += 1;
+    else item.spans.push({ source: word.source, words: { start: word.index, end: word.index + 1 } });
   }
   const keepable = new Map();
   for (const item of engineItems) {
@@ -150,67 +113,40 @@ function assemble(routed, engineItems) {
   return items;
 }
 
-/** Runs of number words (joined by "and") and single unit words inside one span, as rules for the engine. */
-function formsOf(items, normals, fields) {
-  const forms = [];
-  const asks = new Set(fields.filter((field) => field.forms).map((field) => field.id));
-  items.forEach((item, position) => {
-    if (item.place.kind !== "field" || !asks.has(item.place.field)) return;
-    for (const span of item.spans) {
-      const key = (index) => `${sourceKey(span.source)}#${index}`;
-      let run;
-      const close = () => {
-        while (run && JOINERS.has(normals.get(key(run.end - 1)))) run.end -= 1;
-        if (run) forms.push({ item: position, rule: "number", span: { source: span.source, words: { ...run } } });
-        run = undefined;
-      };
-      for (let index = span.words.start; index < span.words.end; index++) {
-        const normal = normals.get(key(index));
-        if (NUMBER_WORDS.has(normal)) {
-          run ??= { start: index, end: index };
-          run.end = index + 1;
-        } else if (run && JOINERS.has(normal)) {
-          run.end = index + 1;
-        } else {
-          close();
-          if (UNIT_WORDS.has(normal)) {
-            forms.push({ item: position, rule: "unit", span: { source: span.source, words: { start: index, end: index + 1 } } });
-          }
-        }
-      }
-      close();
-    }
-  });
-  return forms;
-}
-
 /**
  * A proposal for the whole board as it stands.
  * @param {{words: {source, index, text, persons: boolean}[], items: {id, owner, place, spans}[]}} board
  *        `words` in spoken order; `persons` marks words the person holds, which a placer must leave alone.
- * @param {{field: string|null, row: number, only: boolean}} focus
- * @param {object} layout one of `layouts`
+ * @param {Map<number, string>} assigned the field each part started in, as the page chose it when the part was cut
+ * @param {object} [form] the card
+ * @returns {{items: object[]}}
  */
-export function propose(board, focus, layout) {
+export function propose(board, assigned, form = card) {
+  const said = phrasesOf(form);
   const words = board.words
     .filter((word) => !word.persons)
-    .map((word) => ({ ...word, normal: normalForm(word.text), endsSentence: endsSentence(word.text) }))
-    .filter((word) => word.normal !== "" || word.text !== "");
-  // A pause ends a sentence too: the last word of each part does, whatever its punctuation.
-  words.forEach((word, at) => {
-    const next = words[at + 1];
-    if (!next || sourceKey(next.source) !== sourceKey(word.source)) word.endsSentence = true;
-  });
-  const fields = leafFields(layout);
-  const context = { fields, headings: headingsOf(layout), focus, rows: new Map(), filled: new Set() };
-  const focused = fields.find((field) => field.id === focus.field);
-  if (focused?.group) context.rows.set(focused.group.id, Math.max(1, focus.row));
+    .map((word) => ({ ...word, normal: normalForm(word.text) }));
+  const routed = [];
+  let previous;
+  for (let at = 0; at < words.length; ) {
+    const key = sourceKey(words[at].source);
+    let end = at;
+    while (end < words.length && sourceKey(words[end].source) === key) end += 1;
+    const source = words[at].source;
+    // A part starts where the page put it; words the person added later follow the field before them.
+    const start = (source.kind === "part" ? assigned.get(source.part) : undefined) ?? previous ?? form.fields[0].id;
+    const part = placePart(words.slice(at, end), start, said, form);
+    routed.push(...part.routed);
+    previous = part.end;
+    at = end;
+  }
   const engineItems = board.items.filter((item) => item.owner === "engine");
-  const normals = new Map(words.map((word) => [`${sourceKey(word.source)}#${word.index}`, word.normal]));
-  const routed =
-    focus.only && focused
-      ? words.map((word) => ({ word, place: placeOf(focused, context.rows), certainty: "certain" }))
-      : routeWords(words, context);
-  const items = assemble(routed, engineItems);
-  return { items, forms: formsOf(items, normals, fields) };
+  return { items: assemble(routed, engineItems) };
+}
+
+/** Where the next part goes when nothing is chosen: the name while it holds nothing, then the wish. */
+export function nextField(board, pending) {
+  const holds = (id) => board.items.some((item) => item.place.kind === "field" && item.place.field === id && item.text.trim());
+  if (holds("name") || pending.has("name")) return "wish";
+  return "name";
 }

@@ -89,7 +89,8 @@ word went, what you changed and when, and which questions you answered.
 
 ## See it
 
-The demo runs entirely in your browser: a small speech model, Shruti, and three forms to dictate into. Nothing you
+The demo runs entirely in your browser: say your name and your New Year wish, and watch a small speech model and
+Shruti write them onto a card. No microphone? Type, or play a synthesized sample. Nothing you
 say leaves your computer.
 
 **[Open the demo →](https://fahara02.github.io/symlab-shruti/)**

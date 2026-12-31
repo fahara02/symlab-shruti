@@ -2,7 +2,7 @@
  * The engine's word on whether a dictation is ready to sign, and its record read as a history. Both come from the
  * engine itself (`readiness()` and `history()`); this file only shows them.
  */
-import { el } from "./form.js";
+import { el } from "./card.js";
 
 const byId = (id) => document.getElementById(id);
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;

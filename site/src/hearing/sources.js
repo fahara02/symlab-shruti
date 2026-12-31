@@ -12,11 +12,6 @@ const ZIPFORMER_BASE =
   "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/" +
   "e8add5377a6cb7b629b5a0e08d6afe7a73442814/";
 
-/** Only its test recording is used: the model itself is far too large for a page. */
-const PARAKEET_BASE =
-  "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/" +
-  "c71fb9dd741f3f98f5149db796c59affd29341f3/";
-
 const MOONSHINE_BASE =
   "https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/" +
   "bf2b762c076d8ea61e2af0b3851c9564fb77552e/";
@@ -106,25 +101,3 @@ export const models = {
   },
 };
 
-/**
- * Prepared clips for the page without a microphone: test recordings that sherpa-onnx ships with its models, read
- * from LibriSpeech (CC BY 4.0). They are played through the same capture path as a microphone.
- */
-export const clips = [
-  {
-    id: "portrait",
-    title: "Clip 1, 7.4 s",
-    said: "well, I don't wish to see it any more …",
-    url: `${PARAKEET_BASE}test_wavs/0.wav`,
-    sha256: "5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150",
-    size: 237_964,
-  },
-  {
-    id: "thoughts",
-    title: "Clip 2, 4.8 s",
-    said: "yet these thoughts affected Hester Prynne less with hope than apprehension",
-    url: `${ZIPFORMER_BASE}test_wavs/8k.wav`,
-    sha256: "f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e",
-    size: 77_244,
-  },
-];

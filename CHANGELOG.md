@@ -358,6 +358,18 @@ All notable changes to Symlab Shruti are documented here. The format follows
   import.meta.url), …)` and `new Worker(new URL(…, import.meta.url), …)`, where Vite and webpack 5 look for workers.
   Before, it was held in a variable first, so a production build copied `src/worker.js` as a plain file and its
   imports did not resolve. `workerUrl` works as before; the shared worker keeps its name, `symlab-shruti-v1`.
+- The demo page (https://fahara02.github.io/symlab-shruti/) is rebuilt around one idea: a New Year card with a name
+  and a wish, and one button. Say your name, pause, say your wish; the words write themselves onto the card, and a
+  finished card can be kept as a picture drawn in the browser. The other options sit behind a quiet `more` link.
+  Starting the microphone is fixed where it went wrong: the page made Ison's audio context at load, before any press,
+  and resumed it only after the model download (Firefox warned that it was prevented from starting; Safari refuses
+  such a context), and it asked for a 16 kHz context, which a browser may refuse to connect to a microphone of
+  another rate (Ison 1.4 makes the device rate its default for that reason).
+  The context is now made inside the press at the device's own rate (Ison's worklet converts to 16 kHz), the capture
+  starts as soon as the microphone is allowed, and every failure (refused, blocked, busy or missing microphone, no
+  AudioWorklet, a model that does not download, a start that times out) is said in plain words with what to do.
+  The prepared clips (passages of a novel) are replaced by two synthesized samples that say a name and a wish
+  (`site/tools/make-samples.sh`, Piper).
 - `shruti-serve`: P13 (restart to the first resumed frame) is timed only for the dictations the hub rebuilt from its
   journal at its start, each once, by its own first resumed frame. Before, the first resumed frame of any dictation
   took it: a speaker attaching again after a takeover or a tab handing over, long after a start that had rebuilt some

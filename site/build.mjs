@@ -5,7 +5,8 @@
  *
  * The page's own code is bundled with esbuild. Ison's worklet and worker are copied beside it, because Ison loads them
  * by URL. The Shruti engine comes from @fhr-den/symlab-shruti; its WebAssembly file is copied beside the bundle.
- * No model, recording or runtime of a third party is copied: the page fetches those from their publishers.
+ * No model or runtime of a third party is copied: the page fetches those from their publishers. The two sample clips
+ * (src/samples/) are synthesized by tools/make-samples.sh and served by the site.
  */
 import { cp, mkdir, rm, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -73,7 +74,7 @@ await build({
 await build({ ...common, entryPoints: [join(source, "hearing", "sources.js")], outfile: join(out, "sources.js"), format: "esm" });
 
 if (engine) await copyEngineWasm(engine);
-for (const file of ["index.html", "styles.css", "fonts", "assets"]) {
+for (const file of ["index.html", "styles.css", "fonts", "assets", "samples"]) {
   if (existsSync(join(source, file))) await cp(join(source, file), join(out, file), { recursive: true });
 }
 // The documentation pages, written by build-docs.mjs into site/docs/, are served under docs/.
