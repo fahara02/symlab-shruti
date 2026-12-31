@@ -265,6 +265,16 @@ impl Hub {
         self.open_joining(caller, profile, (role, false))
     }
 
+    /// Whether the caller may open a dictation of the profile in the role: it may act for whom it
+    /// names, and the host's authorise hook allows the open.
+    fn may_open(&self, caller: &Caller, profile: &str, role: Role) -> bool {
+        self.may_delegate(caller)
+            && self
+                .shared
+                .authorise
+                .allows(caller, &Ask::Open { profile, role })
+    }
+
     /// Opens a dictation and attaches the caller with a role, saying whether it hands over.
     fn open_joining(
         &self,
@@ -273,14 +283,10 @@ impl Hub {
         (role, hands_over): (Role, bool),
     ) -> Result<Session, Refusal> {
         self.refuse_while_draining()?;
-        let shared = &self.shared;
-        if !self.may_delegate(caller)
-            || !shared
-                .authorise
-                .allows(caller, &Ask::Open { profile, role })
-        {
+        if !self.may_open(caller, profile, role) {
             return Err(Refusal::NotAllowed);
         }
+        let shared = &self.shared;
         let found = shared.settings.profiles.get(profile);
         let settings = found.ok_or(Refusal::UnknownProfile)?.settings().clone();
         let sound_ms = settings.limits().kept_sound_ms_max;
