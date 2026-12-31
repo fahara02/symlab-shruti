@@ -111,10 +111,75 @@ grows (nothing is sent live), encoded whole at its cut by Ison's worker, kept be
 and sent whole before its cut. If Ison cannot encode in time, or the hub answers `sankshep not decoded`, the part's
 PCM goes instead. A part is never sent both ways, and a re-home moves its packets like any row.
 
+## Bundlers and Content-Security-Policy
+
+The package works in a bundler's production build and under a strict Content-Security-Policy with no settings. It has
+no inline scripts, no `blob:` or `data:` workers and no `eval`. The test in `test/vite-csp/` checks this: it builds a
+page with this package and Ison using `vite build`, serves it under the policy below, and records through the shared
+and the dedicated worker in headless Chromium. It sees zero violations.
+
+**The policy**, for a page and a hub on your own origin (the hub behind your proxy at `/v1/`):
+
+```text
+default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self' wss://app.example
+```
+
+- `default-src 'self'`: anything not named below comes from your origin only.
+- `script-src 'self'`: the page's modules, and Ison's worklet (`audioWorklet.addModule` is checked against
+  `script-src`).
+- `worker-src 'self'`: the shared worker (or the dedicated one), and Ison's capture worker. Say it outright: without
+  it the browser falls back to `child-src`, then `script-src`. A worker is governed by the policy sent with its own
+  file, so serve the worker files with the same header as the page.
+- `connect-src`: the hub. The worker talks to it over WebSocket, and over HTTP for server-sent events, long polling and
+  the session's end. `'self'` covers HTTP to your origin and, in current browsers, `ws:`/`wss:` to the same host. Add
+  `wss://` with your host for older Safari. A hub on another origin needs its own two: `https://hub.example
+  wss://hub.example`. `ws: wss:` (any host, as in the test) works, but name the hub when you can.
+- No `media-src` for recording: the microphone is not a media load. Add `media-src 'self' blob:` only if the page
+  plays recordings back from object URLs. The test keeps it, to show it does no harm.
+- Never needed: `'unsafe-inline'`, `'unsafe-eval'`, `'wasm-unsafe-eval'`, `blob:` or `data:` in `script-src` or
+  `worker-src`.
+- **Cross-origin isolation is not needed.** Nothing shares memory between threads (no `SharedArrayBuffer`); sound
+  goes over `MessagePort`s. If your app sets `Cross-Origin-Embedder-Policy: require-corp` for its own reasons, the
+  workers still load (they are same-origin), and a hub on another origin must answer CORS, as it already does.
+
+**Vite.** Nothing to set for `vite build`. The default worker URL is written as
+`new SharedWorker(new URL("./src/worker.js", import.meta.url), { type: "module", name: "symlab-shruti-v1" })` (and
+`new Worker(…)` where there is no SharedWorker), so Vite bundles the worker with its imports, Ison's included, and
+emits it as a file of its own. For `vite dev`, keep both packages out of dependency pre-bundling, which moves files
+and breaks `import.meta.url`:
+
+```js
+// vite.config.js
+export default { optimizeDeps: { exclude: ["@fhr-den/symlab-shruti-browser", "@fhr-den/symlab-ison"] } };
+```
+
+**webpack 5.** Nothing to set. It bundles `new SharedWorker(new URL(…))` and `new Worker(new URL(…))` as worker
+chunks, and emits Ison's worklet as an asset. Ison's README has the setting that makes the worklet a worker entry
+instead, if you want that.
+
+**Deploys.** The shared worker's name, `symlab-shruti-v1`, never changes with a build. It changes only with the
+journal's schema. Its file name carries the build's hash, and a browser keys a shared worker by its URL and name. So
+for a while after a deploy, a tab still on the old build and a tab on the new one each have their own worker. Both
+read and write the same journal, and Web Locks still allow one speaker per dictation and one microphone per device
+across them, as with the dedicated worker. Old tabs move over when they reload.
+
+**Serving the worker yourself.** The worker imports this package's files, the client and Ison, so it must be bundled.
+With Vite:
+
+```js
+import workerUrl from "@fhr-den/symlab-shruti-browser/worker?worker&url";
+const shruti = await openShrutiBrowser({ url, cutting, journal, workerUrl });
+```
+
+With another bundler, make `@fhr-den/symlab-shruti-browser/worker` an entry of its own (ES module output), put it at
+a path that carries the version, and pass that path as `workerUrl`. Ison's worker and worklet need no bundling: they
+are single files, `@fhr-den/symlab-ison/worker` and `@fhr-den/symlab-ison/worklet`; copy them and pass `workerUrl`
+and `workletUrl` to Ison's `startCapture` (see Ison's README).
+
 ## Notes
 
-- The worker is `@fhr-den/symlab-shruti-browser/worker.js`. Serve it with a bundler that resolves its imports, and
-  pass `workerUrl` if it does not sit beside the package.
+- The worker is `@fhr-den/symlab-shruti-browser/worker`. A bundler finds it by itself (below); pass `workerUrl` only
+  when you serve it yourself.
 - `decodeToPcm16(file)` decodes a recording on the page (workers cannot decode m4a or mp4). `dictation.feed(pcm)`
   then sends it exactly like live sound.
 - `stats()` gives counters only, never sound or text: parts sent, kept, resent and dropped, bytes kept, reconnects.

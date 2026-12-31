@@ -260,9 +260,18 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `Served::device_lost`, `duplex::Read::Reply` and `pump::Control::Reply`.
 
 - `shruti-browser`: option `discardRanges` (default true), the bridge for hubs before 1.1.0-rc.8 (see Upgrading).
+- `shruti-browser`: the subpath export `@fhr-den/symlab-shruti-browser/worker` (the worker file; `./worker.js` stays),
+  and the README section "Bundlers and Content-Security-Policy": the directives a host needs and why, Vite and
+  webpack notes, how to serve the worker yourself, and why no cross-origin isolation is needed. A Vite production
+  test (`test/vite-csp/`, run with `SHRUTI_VITE_CSP=1`) builds a page with this package and Ison, serves it under a
+  strict policy and records in headless Chromium through the shared and the dedicated worker, with zero violations.
 
 ### Fixed
 
+- `shruti-browser`: bundlers. The default worker URL is now written inside `new SharedWorker(new URL(…,
+  import.meta.url), …)` and `new Worker(new URL(…, import.meta.url), …)`, where Vite and webpack 5 look for workers.
+  Before, it was held in a variable first, so a production build copied `src/worker.js` as a plain file and its
+  imports did not resolve. `workerUrl` works as before; the shared worker keeps its name, `symlab-shruti-v1`.
 - `shruti-serve`: P13 (restart to the first resumed frame) is timed only for the dictations the hub rebuilt from its
   journal at its start, each once, by its own first resumed frame. Before, the first resumed frame of any dictation
   took it: a speaker attaching again after a takeover or a tab handing over, long after a start that had rebuilt some
