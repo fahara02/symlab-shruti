@@ -659,7 +659,8 @@ async fn a_waiting_pull_gets_the_first_phrase_at_once_while_the_next_part_is_hea
     };
     assert!(
         pulled_at < Duration::from_millis(2_300),
-        "the first phrase (heard after 1.5 s) was pulled after {pulled_at:?}, behind part 1's hearing"
+        "the first phrase (heard after 1.5 s) was pulled after {pulled_at:?}, \
+         behind part 1's hearing"
     );
     let _spoken = speaking.await.unwrap();
     let _left = std::fs::remove_dir_all(&folder);

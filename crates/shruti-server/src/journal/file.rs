@@ -297,7 +297,8 @@ fn open_for_append(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-/// Opens a file kept beside a journal to write it whole, emptied first; private to its owner on Unix.
+/// Opens a file kept beside a journal to write it whole, emptied first; private to its owner
+/// on Unix.
 fn open_new(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     let _options = options.create(true).write(true).truncate(true);
