@@ -310,16 +310,18 @@ fn is_quiet(error: &io::Error) -> bool {
     )
 }
 
-/// The failure a socket error stands for.
+/// The failure a socket error stands for: the handshake's HTTP status (with its
+/// `Retry-After`) as [`HearFailure::of_http_status`] reads it, a failed TLS handshake as `Tls`.
 fn failure_of(error: &tungstenite::Error) -> HearFailure {
     match error {
+        tungstenite::Error::Io(io) if crate::failure::is_tls(io) => HearFailure::Tls,
         tungstenite::Error::Io(io) if io.kind() == io::ErrorKind::TimedOut => HearFailure::TimedOut,
-        tungstenite::Error::Http(response) => failure_of_status(response.status().as_u16()),
+        tungstenite::Error::Http(response) => crate::failure::failure_of_response(&**response),
         tungstenite::Error::Io(_)
         | tungstenite::Error::ConnectionClosed
         | tungstenite::Error::AlreadyClosed => HearFailure::Unavailable,
-        tungstenite::Error::Tls(_)
-        | tungstenite::Error::Capacity(_)
+        tungstenite::Error::Tls(_) => HearFailure::Tls,
+        tungstenite::Error::Capacity(_)
         | tungstenite::Error::Protocol(_)
         | tungstenite::Error::WriteBufferFull(_)
         | tungstenite::Error::Utf8(_)
@@ -329,15 +331,9 @@ fn failure_of(error: &tungstenite::Error) -> HearFailure {
     }
 }
 
-/// The failure an HTTP status of the handshake, or a service's error code, stands for.
-pub(crate) const fn failure_of_status(status: u16) -> HearFailure {
-    match status {
-        401 | 403 | 404 | 429 => HearFailure::Unavailable,
-        408 => HearFailure::TimedOut,
-        400..=499 => HearFailure::Refused,
-        500..=599 => HearFailure::Unavailable,
-        _ => HearFailure::Broken,
-    }
+/// The failure a service's error code (an HTTP status in a message) stands for.
+pub(crate) fn failure_of_status(status: u16) -> HearFailure {
+    HearFailure::of_http_status(status, None)
 }
 
 /// Connects, with TLS for `wss://`, and does the WebSocket handshake.

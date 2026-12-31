@@ -141,3 +141,15 @@ test("S17, S18 and S19 account for Ison's marks on the fake hub: cut at the mark
   assert.ok(s19.checks.some((c) => c.name === "the gap is reported missing, with where it ends" && c.ok === true));
   assert.ok(s19.checks.some((c) => c.name === "sample accounting (loss only where reported)" && c.ok === true));
 });
+
+// covers: REQ-SPEAKERS-012, REQ-SPEAKERS-011
+test("S21 on the fake hub: every phrase has its speakers after it, labels win, nothing waits", async () => {
+  const s21 = SCENARIOS.find((s) => s.id === "S21");
+  const result = await runScenario(s21, { hub: "fake", seed: 2 });
+  for (const recount of recounts.splice(0)) await recount.close();
+  const red = result.checks.filter((c) => c.ok === false);
+  assert.equal(result.status, "ok", JSON.stringify(red));
+  for (const prefix of ["every phrase has its speakers", "speakers reach the page", "a part's speakers come after", "a label is one speaker", "no phrase waits", "a viewer attaching later"]) {
+    assert.ok(result.checks.some((c) => c.name.startsWith(prefix) && c.ok === true), prefix);
+  }
+});

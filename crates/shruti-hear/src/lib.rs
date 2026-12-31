@@ -33,6 +33,8 @@ mod http;
 mod listen;
 mod place;
 mod recognise;
+mod retry_after;
+mod turns;
 
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use driver::{Driver, WISHES_PER_CALL_MAX, World};
@@ -49,4 +51,7 @@ pub use place::{Place, RulePlace};
 pub use recognise::{
     Compressed, HearFailure, HearUnvoiced, Heard, HeardTimed, Recognise, Request, SoundFormat,
     refuse_empty,
+};
+pub use turns::{
+    Diarized, SpeakerTurn, TURN_LABEL_BYTES_MAX, label_fits, turns_fit, turns_of_labels,
 };

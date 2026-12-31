@@ -8,6 +8,18 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Upgrading
 
+- Speaker turns are new and off: nothing changes unless a hub built with the cargo feature `kantha` has `[kantha]` in
+  its config. Then every session gets a new message, `speakers`, after each phrase. Clients of this release keep it
+  (`Session.speakers`, the browser package's `onSpeakers`); an older client hands it to `onMessage` like any message
+  it does not know, so a page that refuses unknown kinds must be updated first. A recogniser's `diarize` (and an
+  `http-json` recogniser's `answer.word_speaker`) needs `[kantha]`.
+- `shruti_server::ServerMessage` gained `Speakers` (it is `#[non_exhaustive]`), `shruti_hear::Recognise` gained
+  `hear_diarized` with a default that gives no turns, and `ScribeSettings`, `DeepgramSettings` and `HttpJsonSettings`
+  gained builders (`with_diarize`, `with_diarize_model`, `with_word_speaker`); nothing existing changed.
+- The cargo features `kantha` of `shruti-serve` and `shruti-tula` take Kantha 1 from crates.io (`kantha-core`,
+  `kantha-client`), built with its 1.0 builders (`Evidence::new().with_…`, `MergeSettings::default().with_…`,
+  `DerSettings::default().with_…`).
+
 - Sankshep, the compressed sound path, is new in this release. It uses the Opus codec. It is
   **off by default everywhere and gated**: leave it off until the gate in `docs/sankshep.md` has
   passed with real recognisers (Tula on the benchmark clips at 24 and 32 kbit/s, a WER rise of at
@@ -90,6 +102,36 @@ All notable changes to Symlab Shruti are documented here. The format follows
   (`"policy": {..}`), five cases under `"share"` and two under `"any"` (REQ-CUT-004, REQ-CUT-005).
 
 ### Added
+
+- **Speaker turns** (`docs/protocol.md`, "Speakers"), with Kantha, the family's speaker separation library, at the
+  hub's edge (shruti-core never sees them; cargo feature `kantha`, off by default; `[kantha]` in the config):
+  - After each phrase, every session gets `{ kind: "speakers", speakers: { part, speaker, turns: [{ fromWord, toWord,
+    speaker, confidence }], people: [{ speaker, role, enrolled }] } }`, worked out by the dictation's Kantha resolver
+    from the cut's `label` (the host's button, which wins), the recogniser's own speaker turns and, with
+    `[kantha] command`, Kantha's supervised sidecar. Speaker numbers never change within a dictation. Not numbered
+    and not journalled; the hub keeps the last of each part (4096 at most) for a session that attaches. gRPC leaves
+    it out for now.
+  - A phrase never waits for its speakers: the hub's watcher only queues each phrase for the speakers' desk, a part's
+    sound goes to the sidecar's bounded queue or nowhere, and a sidecar that is missing, busy or failing gives no
+    turns at once; the desk waits for a sidecar's answer at most `budget_ms`.
+  - Recognisers' own speaker labels, passed through, off unless asked for per recogniser: `scribe` with
+    `diarize = true` (`diarize=true`, each word's `speaker_id`), `deepgram` with `diarize = true` and
+    `diarize_model` (`latest` by default; each word's `speaker` and `speaker_confidence`), `http-json` with
+    `answer.word_speaker`; Setu's router passes the answering member's turns through. New in shruti-hear:
+    `SpeakerTurn`, `Diarized`, `Recognise::hear_diarized`, `turns_of_labels`, `turns_fit`.
+  - In shruti-server: `ServerMessage::Speakers`, `Speakers`, `WordTurn`, `Person`, `Hub::speakers` (never waits:
+    `Delivered::Busy` for a dictation busy hearing) and `Hub::downgrade` (`WeakHub`).
+  - The client keeps the last speakers of each part (`Session.speakers`, with typings); the browser package passes
+    them to the page (`DictationHandle.onSpeakers`, `speakers()`), and a tab that attaches gets those its worker kept.
+  - Tula scores diarization: `shruti_tula::diarization` (cargo feature `kantha`) is kantha-core's DER and RTTM
+    (`der_of_rttm`), and its JavaScript port (`parseRttm`, `der`, `derPermille`, `derPlus` in `npm/shruti-tula`) gives
+    the same numbers on the same RTTM files and vectors (`crates/shruti-tula/tests/der`).
+  - Maya's scenario S21 (on both hubs): the scripted recogniser says who spoke each word, the page labels some parts,
+    and the real hub's sidecar fails at once with a 30 s budget; every phrase has its speakers after it, a label is
+    one speaker everywhere, numbers never change, a viewer attaching later gets them, and nothing waits. The real hub
+    for Maya is built with `--features kantha` (a hub without it skips S21).
+  - `cargo xtask check` lints and tests the code behind the feature (`kantha clippy`, `kantha serve tests`,
+    `kantha tula tests`).
 
 - Sankshep (gated, off by default; `docs/sankshep.md`). On a weak link, or when unconfirmed sound
   piles up, a browser may send a whole part as Opus packets that Ison encoded once on the device.
@@ -266,6 +308,11 @@ All notable changes to Symlab Shruti are documented here. The format follows
   `Served::device_lost`, `duplex::Read::Reply` and `pump::Control::Reply`.
 
 - `shruti-browser`: option `discardRanges` (default true), the bridge for hubs before 1.1.0-rc.8 (see Upgrading).
+- `shruti-browser`: the subpath export `@fhr-den/symlab-shruti-browser/worker` (the worker file; `./worker.js` stays),
+  and the README section "Bundlers and Content-Security-Policy": the directives a host needs and why, Vite and
+  webpack notes, how to serve the worker yourself, and why no cross-origin isolation is needed. A Vite production
+  test (`test/vite-csp/`, run with `SHRUTI_VITE_CSP=1`) builds a page with this package and Ison, serves it under a
+  strict policy and records in headless Chromium through the shared and the dedicated worker, with zero violations.
 
 ### Fixed
 
@@ -288,6 +335,29 @@ All notable changes to Symlab Shruti are documented here. The format follows
   list show every field again, the pull goes on after the last ack (unacked events come again, acked ones never), and
   the grants answer before the authorise hook again. The journal's records are unchanged.
 
+- `shruti-hear`, `shruti-setu`, `shruti-serve`: a recogniser provider's refusal of its key can be told apart from an
+  outage. A 401 or 403 was filed as `unavailable`, the same as no connection, with nothing logged, so a host could not
+  tell a bad or expired key from a network failure. `HearFailure` (non-exhaustive) gains `Auth { status }` (401, 403),
+  `Quota { status, retry_after_s }` (402, 429, with the provider's `Retry-After`), `Rejected { status }` (any other
+  4xx) and `Tls` (a TLS handshake that failed); only no connection, a name not found, a time-out and 5xx stay
+  `Unavailable`. One reading for every maker, `HearFailure::of_http_status`: the HTTP and JSON recognisers, Scribe,
+  Deepgram, OpenRouter, and the Scribe Realtime and Soniox handshakes and messages. The core sees `Auth`, `Quota` and
+  `Rejected` as `refused`, `Tls` as `unavailable`; no part is dropped for any of them.
+  The hub counts `shruti_hearings_total{outcome="refused"}`, the engine's fault as
+  `shruti_recogniser_faults_total{kind="hearingFailed",why="auth"}` (or `quota`, `tls`, `rejected`), and every failure,
+  a router's members under their own names, in the new `shruti_recogniser_failures_total{recogniser,why,status}`. It
+  logs one `recogniser-failing` line per recogniser and reason (the first at once, then at most one a minute with the
+  count), never a key, header, address or sound, and raises a Nadi alert (`budget: "recogniserAuth"`, `why: "auth"`)
+  while a recogniser fails on its key. A `setu` router sets a member that refused its key aside at once for
+  `auth_cool_down_seconds` (600 by default; `RouterSettings::setting_aside_on_auth`) and one whose quota is used up for
+  its `Retry-After` (at most an hour), for every dictation's router through the shared spend book
+  (`SpendBook::set_aside`, `aside`, `take_back`; `Health::aside_for`), and asks the next member. `docs/server.md`
+  says the binary checks certificates against the system's CA store, so a slim container image must install
+  `ca-certificates` (without it every provider fails as `why="tls"`).
+- `shruti-browser`: bundlers. The default worker URL is now written inside `new SharedWorker(new URL(…,
+  import.meta.url), …)` and `new Worker(new URL(…, import.meta.url), …)`, where Vite and webpack 5 look for workers.
+  Before, it was held in a variable first, so a production build copied `src/worker.js` as a plain file and its
+  imports did not resolve. `workerUrl` works as before; the shared worker keeps its name, `symlab-shruti-v1`.
 - `shruti-serve`: P13 (restart to the first resumed frame) is timed only for the dictations the hub rebuilt from its
   journal at its start, each once, by its own first resumed frame. Before, the first resumed frame of any dictation
   took it: a speaker attaching again after a takeover or a tab handing over, long after a start that had rebuilt some

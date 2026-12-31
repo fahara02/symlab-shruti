@@ -2,13 +2,12 @@
 //! terms as they are sent, the status and errors of the exchange as a [`HearFailure`], and the
 //! JSON answer as text, confidence and word times. Nothing of it is logged.
 
-use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 use shruti_core::{Permille, SampleRate, Spoken, WordTime};
-use shruti_hear::{HearFailure, Heard, HeardTimed};
+use shruti_hear::{Diarized, HearFailure, Heard, HeardTimed, turns_of_labels};
 
 /// Bytes of a WAV header for 16-bit mono PCM.
 const WAV_HEADER_BYTES: u32 = 44;
@@ -87,82 +86,14 @@ pub(super) fn keyterms(words: &[String], count: usize, chars_max: usize) -> Vec<
     out
 }
 
-/// The failure a status other than success stands for.
-///
-/// A request Deepgram cannot take (400, 413, 415, 422 and other refusals) is refused; a key it
-/// does not take, an account out of credit or a server that asks to slow down or fails is out
-/// of reach.
-pub(super) const fn failure_of_status(status: u16) -> HearFailure {
-    match status {
-        401..=404 | 429 => HearFailure::Unavailable,
-        408 => HearFailure::TimedOut,
-        400..=499 => HearFailure::Refused,
-        500..=599 => HearFailure::Unavailable,
-        _ => HearFailure::Broken,
-    }
-}
-
-/// The failure an error of the exchange stands for.
-pub(super) fn failure_of_error(error: &ureq::Error) -> HearFailure {
-    match error {
-        ureq::Error::Timeout(_) => HearFailure::TimedOut,
-        ureq::Error::Io(io) => failure_of_io(io.kind()),
-        ureq::Error::HostNotFound
-        | ureq::Error::ConnectionFailed
-        | ureq::Error::Tls(_)
-        | ureq::Error::Rustls(_) => HearFailure::Unavailable,
-        ureq::Error::Protocol(_)
-        | ureq::Error::BodyExceedsLimit(_)
-        | ureq::Error::LargeResponseHeader(..)
-        | ureq::Error::TooManyRedirects
-        | ureq::Error::RedirectFailed => HearFailure::Broken,
-        ureq::Error::StatusCode(_)
-        | ureq::Error::Http(_)
-        | ureq::Error::BadUri(_)
-        | ureq::Error::InvalidProxyUrl
-        | ureq::Error::Pem(_)
-        | ureq::Error::RequireHttpsOnly(_)
-        | ureq::Error::ConnectProxyFailed(_)
-        | ureq::Error::TlsRequired
-        | ureq::Error::Other(_)
-        | _ => HearFailure::Error,
-    }
-}
-
-/// Input and output errors that mean the time ran out.
-const TIME_RAN_OUT: [ErrorKind; 2] = [ErrorKind::TimedOut, ErrorKind::WouldBlock];
-
-/// Input and output errors that mean the server is not there, or went away.
-const SERVER_GONE: [ErrorKind; 9] = [
-    ErrorKind::ConnectionRefused,
-    ErrorKind::ConnectionReset,
-    ErrorKind::ConnectionAborted,
-    ErrorKind::NotConnected,
-    ErrorKind::AddrNotAvailable,
-    ErrorKind::BrokenPipe,
-    ErrorKind::UnexpectedEof,
-    ErrorKind::HostUnreachable,
-    ErrorKind::NetworkUnreachable,
-];
-
-/// The failure an input or output error stands for.
-fn failure_of_io(kind: ErrorKind) -> HearFailure {
-    if TIME_RAN_OUT.contains(&kind) {
-        HearFailure::TimedOut
-    } else if SERVER_GONE.contains(&kind) {
-        HearFailure::Unavailable
-    } else {
-        HearFailure::Error
-    }
-}
-
 /// The first alternative of the first channel: its transcript, its confidence when readable,
-/// and its word times when every word has one.
+/// its word times when every word has one, and each word's speaker (`speaker`, a number from 0,
+/// with `speaker_confidence`; given when diarization was asked for) as speaker turns.
 ///
 /// # Errors
 ///
 /// [`HearFailure::Broken`] when the answer is not JSON or has no such transcript.
-pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
+pub(super) fn heard_of(body: &[u8]) -> Result<Diarized, HearFailure> {
     let value: Value = serde_json::from_slice(body).map_err(|_| HearFailure::Broken)?;
     let first = value
         .pointer("/results/channels/0/alternatives/0")
@@ -172,19 +103,31 @@ pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
         .and_then(Value::as_str)
         .ok_or(HearFailure::Broken)?;
     let confidence = first.get("confidence").and_then(confidence_of);
-    let times = first
-        .get("words")
-        .and_then(Value::as_array)
-        .map(|words| word_times(words))
-        .unwrap_or_default();
-    Ok(HeardTimed {
+    let words = first.get("words").and_then(Value::as_array);
+    let times = words.map(|words| word_times(words)).unwrap_or_default();
+    let timed = HeardTimed {
         heard: Heard {
             text: Spoken::new(text.trim().to_owned()),
             confidence,
         },
         times,
         provisional: false,
-    })
+    };
+    let labels: Vec<Option<(String, Option<Permille>)>> = words
+        .map(|words| words.iter().map(speaker_of).collect())
+        .unwrap_or_default();
+    let labels: Vec<Option<(&str, Option<Permille>)>> = labels
+        .iter()
+        .map(|label| label.as_ref().map(|(text, sure)| (text.as_str(), *sure)))
+        .collect();
+    Ok(Diarized::new(timed).with_turns(turns_of_labels(&labels)))
+}
+
+/// A word's speaker as a label (`0`, `1`), with its confidence when readable.
+fn speaker_of(word: &Value) -> Option<(String, Option<Permille>)> {
+    let speaker = word.get("speaker")?.as_u64()?;
+    let confidence = word.get("speaker_confidence").and_then(confidence_of);
+    Some((speaker.to_string(), confidence))
 }
 
 /// A confidence from 0 to 1 as a permille, rounded down; above 1 is 1.

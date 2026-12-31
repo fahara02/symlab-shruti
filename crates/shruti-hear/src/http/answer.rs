@@ -11,30 +11,31 @@ use crate::recognise::{HearFailure, Heard, HeardTimed};
 /// Milliseconds in a second, as a power of ten.
 const MILLISECOND_DIGITS: i32 = 3;
 
-/// The failure a status other than success stands for.
-///
-/// A key or address the server does not take, or a server that asks to slow down, is a
-/// recogniser out of reach; any other refusal is of this request; a server error is a server
-/// out of reach.
-pub(crate) const fn failure_of_status(status: u16) -> HearFailure {
-    match status {
-        401 | 403 | 404 | 429 => HearFailure::Unavailable,
-        408 => HearFailure::TimedOut,
-        400..=499 => HearFailure::Refused,
-        500..=599 => HearFailure::Unavailable,
-        _ => HearFailure::Broken,
-    }
+/// The failure a status other than success stands for: [`HearFailure::of_http_status`].
+#[cfg(test)]
+fn failure_of_status(status: u16) -> HearFailure {
+    HearFailure::of_http_status(status, None)
 }
 
-/// The failure an error of the exchange stands for.
+/// The failure a response other than success stands for: its status, with its `Retry-After`.
+pub(crate) fn failure_of_response<Body>(response: &ureq::http::Response<Body>) -> HearFailure {
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok());
+    HearFailure::of_http_status(response.status().as_u16(), retry_after)
+}
+
+/// The failure an error of the exchange stands for. A failed TLS handshake (a certificate the
+/// trusted roots do not vouch for, or no trusted roots) is [`HearFailure::Tls`], apart from a
+/// server out of reach.
 pub(crate) fn failure_of_error(error: &ureq::Error) -> HearFailure {
     match error {
         ureq::Error::Timeout(_) => HearFailure::TimedOut,
+        ureq::Error::Io(io) if is_tls(io) => HearFailure::Tls,
         ureq::Error::Io(io) => failure_of_io(io.kind()),
-        ureq::Error::HostNotFound
-        | ureq::Error::ConnectionFailed
-        | ureq::Error::Tls(_)
-        | ureq::Error::Rustls(_) => HearFailure::Unavailable,
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) | ureq::Error::Pem(_) => HearFailure::Tls,
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => HearFailure::Unavailable,
         ureq::Error::Protocol(_)
         | ureq::Error::BodyExceedsLimit(_)
         | ureq::Error::LargeResponseHeader(..)
@@ -44,13 +45,19 @@ pub(crate) fn failure_of_error(error: &ureq::Error) -> HearFailure {
         | ureq::Error::Http(_)
         | ureq::Error::BadUri(_)
         | ureq::Error::InvalidProxyUrl
-        | ureq::Error::Pem(_)
         | ureq::Error::RequireHttpsOnly(_)
         | ureq::Error::ConnectProxyFailed(_)
         | ureq::Error::TlsRequired
         | ureq::Error::Other(_)
         | _ => HearFailure::Error,
     }
+}
+
+/// True for an input or output error that carries a TLS error: a handshake that failed.
+pub(crate) fn is_tls(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<rustls::Error>())
 }
 
 /// Input and output errors that mean the time ran out.
@@ -182,10 +189,25 @@ mod tests {
 
     #[test]
     fn statuses_say_where_it_went_wrong() {
-        assert_eq!(failure_of_status(400), HearFailure::Refused);
-        assert_eq!(failure_of_status(413), HearFailure::Refused);
-        assert_eq!(failure_of_status(401), HearFailure::Unavailable);
-        assert_eq!(failure_of_status(429), HearFailure::Unavailable);
+        assert_eq!(
+            failure_of_status(400),
+            HearFailure::Rejected { status: 400 }
+        );
+        assert_eq!(
+            failure_of_status(413),
+            HearFailure::Rejected { status: 413 }
+        );
+        assert_eq!(
+            failure_of_status(401),
+            HearFailure::Auth { status: Some(401) }
+        );
+        assert_eq!(
+            failure_of_status(429),
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: None
+            }
+        );
         assert_eq!(failure_of_status(503), HearFailure::Unavailable);
         assert_eq!(failure_of_status(408), HearFailure::TimedOut);
         assert_eq!(failure_of_status(302), HearFailure::Broken);

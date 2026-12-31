@@ -311,16 +311,16 @@ impl Wire for ScribeWire {
     }
 }
 
-/// The failure an error message of the service stands for; `None` for any other message.
+/// The failure an error message of the service stands for; `None` for any other message. A
+/// key or account the service does not take is `Auth`, a quota or rate used up is `Quota`.
 fn failure_of_kind(kind: &str) -> Option<HearFailure> {
     match kind {
-        "auth_error"
-        | "quota_exceeded"
-        | "rate_limited"
-        | "unaccepted_terms"
-        | "resource_exhausted"
-        | "queue_overflow"
-        | "session_time_limit_exceeded" => Some(HearFailure::Unavailable),
+        "auth_error" | "unaccepted_terms" => Some(HearFailure::Auth { status: None }),
+        "quota_exceeded" | "rate_limited" | "resource_exhausted" => Some(HearFailure::Quota {
+            status: None,
+            retry_after_s: None,
+        }),
+        "queue_overflow" | "session_time_limit_exceeded" => Some(HearFailure::Unavailable),
         "input_error"
         | "invalid_request"
         | "chunk_size_exceeded"

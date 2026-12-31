@@ -148,8 +148,9 @@ fn an_error_of_the_service_fails_the_stream_and_a_language_or_rate_it_lacks_is_r
     let (address, _seen) = serve(1, refusing_the_key);
     let mut stream = scribe(&address).open("en", RATE, &[]).unwrap();
     assert!(eventually(3_000, || stream.failure().is_some()));
-    assert_eq!(stream.failure(), Some(HearFailure::Unavailable));
-    assert_eq!(stream.push(&SOUND), Err(HearFailure::Unavailable));
+    let refused = HearFailure::Auth { status: None };
+    assert_eq!(stream.failure(), Some(refused));
+    assert_eq!(stream.push(&SOUND), Err(refused));
     let mut streamer = scribe(&address);
     assert_eq!(
         streamer.open("english", RATE, &[]).err(),

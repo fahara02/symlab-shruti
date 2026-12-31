@@ -1,6 +1,7 @@
 //! Reading a JSON answer by the paths of [`AnswerPaths`]: the text, the flags, and the words
-//! with their times and confidences. Words are kept only when they are the text's words one by
-//! one; otherwise the text stands alone. Nothing of the answer is logged.
+//! with their times, confidences and, when a speaker path is set, speaker labels (turned into
+//! speaker turns). Words are kept only when they are the text's words one by one; otherwise the
+//! text stands alone. Nothing of the answer is logged.
 
 use serde_json::Value;
 use shruti_core::{Permille, Spoken, WordTime};
@@ -8,6 +9,7 @@ use shruti_core::{Permille, Spoken, WordTime};
 use super::settings::AnswerPaths;
 use crate::http::answer::milliseconds;
 use crate::recognise::{HearFailure, Heard, HeardTimed};
+use crate::turns::{Diarized, turns_of_labels};
 
 /// One word as the answer gives it, its pieces joined.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -16,6 +18,7 @@ struct Word {
     start_ms: Option<u32>,
     end_ms: Option<u32>,
     confidence: Option<Permille>,
+    speaker: Option<String>,
 }
 
 /// What an element of the words array is.
@@ -33,27 +36,49 @@ enum Piece {
 /// # Errors
 ///
 /// [`HearFailure::Broken`] when the answer is not JSON, or has no text and is not marked silent.
-pub(crate) fn heard_of(body: &[u8], paths: &AnswerPaths) -> Result<HeardTimed, HearFailure> {
+pub(crate) fn heard_of(
+    body: &[u8],
+    paths: &AnswerPaths,
+    speaker: Option<&str>,
+) -> Result<Diarized, HearFailure> {
     let value: Value = serde_json::from_slice(body).map_err(|_| HearFailure::Broken)?;
     if flag(&value, paths.silence.as_deref()) {
-        return Ok(silence());
+        return Ok(Diarized::new(silence()));
     }
     let text = at(&value, &paths.text)
         .and_then(Value::as_str)
         .ok_or(HearFailure::Broken)?
         .trim();
     if text.is_empty() {
-        return Ok(silence());
+        return Ok(Diarized::new(silence()));
     }
     let words = paths
         .words
         .as_deref()
         .and_then(|path| at(&value, path))
         .and_then(Value::as_array)
-        .and_then(|elements| joined(elements, paths))
+        .and_then(|elements| joined(elements, (paths, speaker)))
         .filter(|words| same_words(words, text))
         .unwrap_or_default();
-    let times = words
+    let confidence = words.iter().filter_map(|word| word.confidence).min();
+    let labels: Vec<Option<(&str, Option<Permille>)>> = words
+        .iter()
+        .map(|word| word.speaker.as_deref().map(|label| (label, None)))
+        .collect();
+    let timed = HeardTimed {
+        heard: Heard {
+            text: Spoken::new(text.to_owned()),
+            confidence,
+        },
+        times: times_of(&words),
+        provisional: flag(&value, paths.provisional.as_deref()),
+    };
+    Ok(Diarized::new(timed).with_turns(turns_of_labels(&labels)))
+}
+
+/// The time of every word, or none when one of them has no time.
+fn times_of(words: &[Word]) -> Vec<WordTime> {
+    words
         .iter()
         .map(|word| {
             Some(WordTime {
@@ -62,16 +87,7 @@ pub(crate) fn heard_of(body: &[u8], paths: &AnswerPaths) -> Result<HeardTimed, H
             })
         })
         .collect::<Option<Vec<WordTime>>>()
-        .unwrap_or_default();
-    let confidence = words.iter().filter_map(|word| word.confidence).min();
-    Ok(HeardTimed {
-        heard: Heard {
-            text: Spoken::new(text.to_owned()),
-            confidence,
-        },
-        times,
-        provisional: flag(&value, paths.provisional.as_deref()),
-    })
+        .unwrap_or_default()
 }
 
 /// Nothing heard: empty text, no times, no confidence.
@@ -97,13 +113,13 @@ fn same_words(words: &[Word], text: &str) -> bool {
 
 /// The words of the array, pieces between spacings joined; `None` when an element that counts
 /// as a word has no readable text, so that the list is dropped as a whole.
-fn joined(elements: &[Value], paths: &AnswerPaths) -> Option<Vec<Word>> {
+fn joined(elements: &[Value], (paths, speaker): (&AnswerPaths, Option<&str>)) -> Option<Vec<Word>> {
     let mut words = Vec::new();
     let mut open: Option<Word> = None;
     for element in elements {
         match piece_of(element, paths) {
             Piece::Word => {
-                let piece = word_of(element, paths)?;
+                let piece = word_of(element, (paths, speaker))?;
                 let word = open
                     .take()
                     .map_or(piece.clone(), |word| merged(word, piece));
@@ -137,7 +153,7 @@ fn piece_of(element: &Value, paths: &AnswerPaths) -> Piece {
 }
 
 /// One word element: its text, and its times and confidence when readable.
-fn word_of(element: &Value, paths: &AnswerPaths) -> Option<Word> {
+fn word_of(element: &Value, (paths, speaker): (&AnswerPaths, Option<&str>)) -> Option<Word> {
     let text = at(element, &paths.word_text)?.as_str()?.to_owned();
     let seconds = |path: Option<&str>| {
         let number = at(element, path?)?.as_number()?.to_string();
@@ -153,7 +169,17 @@ fn word_of(element: &Value, paths: &AnswerPaths) -> Option<Word> {
         start_ms: seconds(paths.word_start.as_deref()),
         end_ms: seconds(paths.word_end.as_deref()),
         confidence,
+        speaker: speaker.and_then(|path| label_at(element, path)),
     })
+}
+
+/// A speaker label at a path: a string, or a whole number written as one (`0`, `1`).
+fn label_at(element: &Value, path: &str) -> Option<String> {
+    match at(element, path)? {
+        Value::String(label) => Some(label.clone()),
+        Value::Number(number) => number.as_u64().map(|number| number.to_string()),
+        Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => None,
+    }
 }
 
 /// Two pieces of one word as one: the text joined, from the first's start to the second's
@@ -168,6 +194,7 @@ fn merged(first: Word, second: Word) -> Word {
         start_ms: first.start_ms.or(second.start_ms),
         end_ms: second.end_ms.or(first.end_ms),
         confidence,
+        speaker: first.speaker.or(second.speaker),
     }
 }
 

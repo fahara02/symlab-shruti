@@ -49,7 +49,10 @@ export interface SoundFrame {
   pcm: Int16Array;
 }
 
-/** A message of the hub: welcome, event, snapshot, live, note, failure, readiness, closed … */
+/**
+ * A message of the hub: welcome, event, snapshot, live, note, failure, readiness, speakers
+ * ({@link SpeakersMessage}), closed …
+ */
 export interface ServerMessage {
   kind: string;
   [key: string]: unknown;
@@ -90,6 +93,54 @@ export interface Readiness {
   /** Parts not written yet that the dictation awaits; `null`: none. */
   awaited: PartRun | null;
 }
+
+/**
+ * Words of one speaker in a row: `fromWord` to `toWord` (both included) of the part's phrase,
+ * its words parted by spaces.
+ */
+export interface SpeakerTurn {
+  fromWord: number;
+  toWord: number;
+  /** The speaker: a number for this dictation from 1, never reused, never changed. */
+  speaker: number;
+  /** How sure the evidence was, in thousandths; `null` when it did not say. */
+  confidence: number | null;
+}
+
+/**
+ * What is known of a speaker: the role a host label gave it (your own `label`), and the enrolled
+ * id its voice matched. Map a speaker to a person through these, never through the hub.
+ */
+export interface SpeakerPerson {
+  speaker: number;
+  role: string | null;
+  enrolled: string | null;
+}
+
+/**
+ * Who spoke the words of a part (`[kantha]` on the hub): from the host's labels, the
+ * recognisers' own speaker turns and Kantha's sidecar, a host label winning. It comes after the
+ * part's phrase, later or not at all, never holding the phrase back; it is not numbered and not
+ * journalled, and a session that attaches gets the last of each part again after its events.
+ */
+export interface Speakers {
+  part: number;
+  /** The speaker of most of the part; `null` when nothing says. */
+  speaker: number | null;
+  /** Runs of the phrase's words; a word in no run takes `speaker`. Empty without word times. */
+  turns: SpeakerTurn[];
+  /** Every speaker of the dictation known so far, by number. */
+  people: SpeakerPerson[];
+}
+
+/** `{ kind: "speakers", speakers }`. */
+export interface SpeakersMessage {
+  kind: "speakers";
+  speakers: Speakers;
+}
+
+/** The most parts whose speakers a session keeps (`Session.speakers`), as the hub does. */
+export const SPEAKERS_PARTS_MAX: number;
 
 /** The core's answer to a command: `{ kind: "taken" }`, `{ kind: "refused", why }` … */
 export interface Answer {
@@ -151,6 +202,8 @@ export interface Session {
   readonly lastSeq: number;
   /** The last readiness the hub sent; `null` before the first. */
   readonly readiness: Readiness | null;
+  /** The last speakers of each part the hub sent (`speakers` messages), by part. */
+  readonly speakers: ReadonlyMap<number, Speakers>;
   /** Failed attempts since the last welcome; a `goAway` or a `draining` refusal is not one. */
   readonly failures: number;
   /**

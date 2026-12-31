@@ -1,6 +1,8 @@
 //! The ElevenLabs Speech to Text provider against a fake server on this computer: what it
 //! sends, what it makes of each answer, and that it keeps the recogniser contract.
 #![allow(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
@@ -233,11 +235,17 @@ fn a_sankshep_part_goes_as_its_ogg_file_only_where_ogg_opus_is_accepted() {
 fn statuses_say_where_it_went_wrong() {
     let detail = r#"{"detail":{"status":"x","message":"no"}}"#;
     for (status, wanted) in [
-        (401, HearFailure::Unavailable),
-        (403, HearFailure::Unavailable),
-        (422, HearFailure::Refused),
-        (400, HearFailure::Refused),
-        (429, HearFailure::Unavailable),
+        (401, HearFailure::Auth { status: Some(401) }),
+        (403, HearFailure::Auth { status: Some(403) }),
+        (422, HearFailure::Rejected { status: 422 }),
+        (400, HearFailure::Rejected { status: 400 }),
+        (
+            429,
+            HearFailure::Quota {
+                status: Some(429),
+                retry_after_s: None,
+            },
+        ),
         (500, HearFailure::Unavailable),
         (503, HearFailure::Unavailable),
     ] {
@@ -307,4 +315,34 @@ fn the_name_and_limit_are_set_and_no_key_or_word_shows() {
         .with_name("scribe-eu")
         .unwrap();
     assert_eq!(ScribeProvider::new(named).name(), "scribe-eu");
+}
+
+// covers: REQ-SPEAKERS-002
+#[test]
+fn diarization_is_asked_for_only_when_set_and_its_speakers_pass_through() {
+    const SPOKEN: &str = r#"{"text":"No water seen","words":[
+      {"text":"No","type":"word","start":0.0,"end":0.25,"speaker_id":"speaker_0"},
+      {"text":" ","type":"spacing","start":0.25,"end":0.25,"speaker_id":"speaker_0"},
+      {"text":"water","type":"word","start":0.25,"end":0.6,"speaker_id":"speaker_1"},
+      {"text":" ","type":"spacing","start":0.6,"end":0.6,"speaker_id":"speaker_1"},
+      {"text":"seen","type":"word","start":0.6,"end":0.9,"speaker_id":"speaker_1"}]}"#;
+    let server = Server::start(200, SPOKEN, Duration::ZERO);
+    let sound = vec![300_i16; 16_000];
+    let request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(5_000));
+    let mut plain = provider(&server.address);
+    assert!(!plain.settings().diarize());
+    let unasked = plain.hear_diarized(&request, 7).unwrap();
+    assert!(unasked.turns.is_empty(), "no turns unless asked");
+    assert!(server.seen()[0].fields("diarize").is_empty());
+    let settings = plain.settings().clone().with_diarize(true);
+    let mut asked = ScribeProvider::new(settings);
+    let heard = asked.hear_diarized(&request, 7).unwrap();
+    assert_eq!(server.seen()[1].fields("diarize"), ["true"]);
+    let turns: Vec<(u32, u32, &str)> = heard
+        .turns
+        .iter()
+        .map(|turn| (turn.from_word, turn.to_word, turn.label.as_str()))
+        .collect();
+    assert_eq!(turns, vec![(0, 0, "speaker_0"), (1, 2, "speaker_1")]);
+    assert_eq!(heard.timed.heard.text.as_str(), "No water seen");
 }

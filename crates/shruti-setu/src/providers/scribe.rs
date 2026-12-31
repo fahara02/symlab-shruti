@@ -15,17 +15,17 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty};
+use shruti_hear::{
+    Diarized, HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty,
+};
 
+use crate::failure::{failure_of_error, failure_of_response};
 use crate::provider::Provider;
 pub use settings::{
     SCRIBE_ACCEPTS, SCRIBE_ADDRESS, SCRIBE_KEYTERMS_DEFAULT, SCRIBE_KEYTERMS_MAX,
     SCRIBE_MODEL_DEFAULT, SCRIBE_NAME_DEFAULT, SCRIBE_PATH, ScribeSettings,
 };
-use wire::{
-    SoundFile, failure_of_error, failure_of_status, heard_of, keyterms, language_code, multipart,
-    wav,
-};
+use wire::{SoundFile, heard_of, keyterms, language_code, multipart, wav};
 
 /// Bytes of one sample in the WAV file sent.
 const SAMPLE_BYTES: u64 = 2;
@@ -67,7 +67,7 @@ impl ScribeProvider {
     }
 
     /// Hears one clip, with the word times the service gives.
-    fn hear_timed(&self, request: &Request<'_>) -> Result<HeardTimed, HearFailure> {
+    fn hear_timed(&self, request: &Request<'_>) -> Result<Diarized, HearFailure> {
         refuse_empty(request)?;
         let deadline = Instant::now()
             .checked_add(Duration::from_millis(request.budget.0))
@@ -96,21 +96,31 @@ impl ScribeProvider {
                 bytes: &wav_bytes,
             }
         };
-        let mut texts = vec![
-            ("model_id", self.settings.model.as_str()),
-            ("language_code", language.as_str()),
-            ("timestamps_granularity", "word"),
-            ("tag_audio_events", "false"),
-        ];
-        for term in keyterms(request.words, self.settings.keyterms_max) {
-            texts.push(("keyterms", term));
-        }
+        let texts = self.texts(&language, request.words);
         let form = multipart(&texts, &file).ok_or(HearFailure::Error)?;
         self.send(&form, deadline)
     }
 
+    /// The form's text fields: the model, the language, word times, no sound events, speakers
+    /// when asked for, and the key terms.
+    fn texts<'a>(&'a self, language: &'a str, words: &'a [String]) -> Vec<(&'a str, &'a str)> {
+        let mut texts = vec![
+            ("model_id", self.settings.model.as_str()),
+            ("language_code", language),
+            ("timestamps_granularity", "word"),
+            ("tag_audio_events", "false"),
+        ];
+        if self.settings.diarize {
+            texts.push(("diarize", "true"));
+        }
+        for term in keyterms(words, self.settings.keyterms_max) {
+            texts.push(("keyterms", term));
+        }
+        texts
+    }
+
     /// One exchange with the service, ended by the deadline.
-    fn send(&self, form: &wire::Form, deadline: Instant) -> Result<HeardTimed, HearFailure> {
+    fn send(&self, form: &wire::Form, deadline: Instant) -> Result<Diarized, HearFailure> {
         let left = deadline
             .checked_duration_since(Instant::now())
             .filter(|left| !left.is_zero())
@@ -130,7 +140,7 @@ impl ScribeProvider {
             .map_err(|error| failure_of_error(&error))?;
         let status = response.status().as_u16();
         if status != 200 {
-            return Err(failure_of_status(status));
+            return Err(failure_of_response(&response));
         }
         let body = response
             .body_mut()
@@ -138,13 +148,18 @@ impl ScribeProvider {
             .limit(self.settings.answer_bytes_max)
             .read_to_vec()
             .map_err(|error| failure_of_error(&error))?;
-        heard_of(&body)
+        let heard = heard_of(&body)?;
+        Ok(if self.settings.diarize {
+            heard
+        } else {
+            Diarized::new(heard.timed)
+        })
     }
 }
 
 impl Recognise for ScribeProvider {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        self.hear_timed(request).map(|timed| timed.heard)
+        self.hear_timed(request).map(|heard| heard.timed.heard)
     }
 
     fn hear_keyed(
@@ -152,6 +167,15 @@ impl Recognise for ScribeProvider {
         request: &Request<'_>,
         request_key: u64,
     ) -> Result<HeardTimed, HearFailure> {
+        let _unsent = request_key;
+        self.hear_timed(request).map(|heard| heard.timed)
+    }
+
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
         let _unsent = request_key;
         self.hear_timed(request)
     }

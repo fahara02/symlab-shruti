@@ -150,6 +150,7 @@ impl Maker {
         &self,
         (dictation, tenant): Who<'_>,
         trace: Option<&TraceSource>,
+        metrics: &Arc<Metrics>,
     ) -> Box<dyn Recognise + Send> {
         match self {
             Maker::Native(shared) => Box::new(SharedNative(Arc::clone(shared))),
@@ -176,8 +177,16 @@ impl Maker {
             // A streamer hears no clip: it is for the live pass only.
             Maker::Streamer(_) => Box::new(Unavailable),
             Maker::Setu(router) => {
-                let each = |member: &Maker| member.make((dictation, tenant), trace);
-                crate::setu::make(router, tenant, &each).unwrap_or_else(|| Box::new(Unavailable))
+                // Each member's failures are counted and logged under its own name.
+                let each = |name: &str, member: &Maker| -> Box<dyn Recognise + Send> {
+                    Box::new(crate::setu::Watched::new(
+                        name,
+                        member.make((dictation, tenant), trace, metrics),
+                        Arc::clone(metrics),
+                    ))
+                };
+                crate::setu::make_named(router, tenant, &each)
+                    .unwrap_or_else(|| Box::new(Unavailable))
             }
         }
     }
@@ -208,6 +217,8 @@ pub struct ConfigWorlds {
     marks: Option<Arc<crate::marks::Marks>>,
     /// Sankshep's kept packets, when it is enabled.
     sankshep: Option<Arc<crate::sankshep::Sankshep>>,
+    /// The speakers' ears, when speakers are on.
+    ears: Option<Arc<crate::speakers::Ears>>,
 }
 
 impl ConfigWorlds {
@@ -243,7 +254,16 @@ impl ConfigWorlds {
             hooks: None,
             marks: None,
             sankshep: None,
+            ears: None,
         }
+    }
+
+    /// Tells the speakers of each heard part: its recogniser's speaker turns, and its sound
+    /// for their sidecar (`[kantha]`).
+    #[must_use]
+    pub fn with_ears(mut self, ears: Option<Arc<crate::speakers::Ears>>) -> ConfigWorlds {
+        self.ears = ears;
+        self
     }
 
     /// Adds each dictation's key terms from the host's vocabulary hook to the recognisers' word
@@ -311,13 +331,15 @@ impl ConfigWorlds {
             dictation.map(|dictation| crate::nadi::trace_source(&self.metrics, dictation.as_str()));
         Some(Box::new(Metered {
             name: name.to_owned(),
-            inner: maker.make(who, trace.as_ref()),
+            dictation: dictation.cloned(),
+            inner: maker.make(who, trace.as_ref(), &self.metrics),
             metrics: Arc::clone(&self.metrics),
             tee,
             vocabulary,
             sound,
             compressed: self.sankshep.clone().zip(dictation.cloned()),
             skip_silent: matches!(maker, Maker::Setu(router) if router.skip_silent),
+            speakers: self.ears.clone().zip(dictation.cloned()),
         }))
     }
 
@@ -452,6 +474,7 @@ mod tests {
         let calls = inner.calls();
         let mut metered = Metered {
             name: "accurate".to_owned(),
+            dictation: None,
             inner: Box::new(inner),
             metrics: Arc::new(Metrics::new()),
             tee: None,
@@ -459,6 +482,7 @@ mod tests {
             sound: None,
             compressed: None,
             skip_silent: true,
+            speakers: None,
         };
         // Room noise: a few frames over the level, far fewer than one in twenty.
         let mut room = vec![20_i16; 32_000];
@@ -500,6 +524,7 @@ mod tests {
         let lists = Arc::new(Mutex::new(Vec::new()));
         let mut metered = Metered {
             name: "accurate".to_owned(),
+            dictation: None,
             inner: Box::new(Lists(Arc::clone(&lists))),
             metrics: Arc::new(Metrics::new()),
             tee: None,
@@ -507,6 +532,7 @@ mod tests {
             sound: None,
             compressed: None,
             skip_silent: false,
+            speakers: None,
         };
         let words = vec!["turbine".to_owned(), "flange".to_owned()];
         let quiet_speech: Vec<i16> = (0..32_000)
@@ -633,6 +659,7 @@ mod tests {
         let sankshep = sankshep_with(sound);
         let metered = Metered {
             name: "accurate".to_owned(),
+            dictation: None,
             inner: Box::new(SeesCompressed(Arc::clone(&seen))),
             metrics: Arc::new(Metrics::new()),
             tee: Some((Arc::new(spool.unwrap()), dictation.clone(), plan)),
@@ -640,6 +667,7 @@ mod tests {
             sound: Some((Arc::clone(&marks), dictation.clone())),
             compressed: Some((Arc::clone(&sankshep), dictation)),
             skip_silent: false,
+            speakers: None,
         };
         Setup {
             metered,

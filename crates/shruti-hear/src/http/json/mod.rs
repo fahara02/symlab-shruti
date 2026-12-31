@@ -19,10 +19,11 @@ pub use settings::{
     AnswerPaths, Body, Field, HttpJsonSettings, Sent, WORD_LIST_DEFAULT, WORD_LIST_MAX,
 };
 
-use crate::http::answer::{failure_of_error, failure_of_status};
+use crate::http::answer::{failure_of_error, failure_of_response};
 use crate::http::form::{language_code, multipart, wav};
 use crate::http::settings::HttpSetupError;
 use crate::recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
+use crate::turns::Diarized;
 
 /// Bytes of one sample in the WAV file sent.
 const SAMPLE_BYTES: u64 = 2;
@@ -84,7 +85,7 @@ impl HttpJsonRecogniser {
     }
 
     /// Hears one clip: builds the request, sends it within the budget, reads the answer.
-    fn hear_timed(&self, request: &Request<'_>) -> Result<HeardTimed, HearFailure> {
+    fn hear_timed(&self, request: &Request<'_>) -> Result<Diarized, HearFailure> {
         refuse_empty(request)?;
         let deadline = Instant::now()
             .checked_add(Duration::from_millis(request.budget.0))
@@ -110,7 +111,7 @@ impl HttpJsonRecogniser {
         )?;
         let status = response.status().as_u16();
         if status != OK {
-            return Err(failure_of_status(status));
+            return Err(failure_of_response(&response));
         }
         let answer = response
             .body_mut()
@@ -118,7 +119,11 @@ impl HttpJsonRecogniser {
             .limit(self.settings.answer_bytes_max)
             .read_to_vec()
             .map_err(|error| failure_of_error(&error))?;
-        read::heard_of(&answer, &self.settings.answer)
+        read::heard_of(
+            &answer,
+            &self.settings.answer,
+            self.settings.word_speaker.as_deref(),
+        )
     }
 
     /// The values of one request, to the query and to the form: the language, the fixed fields
@@ -215,7 +220,8 @@ impl HttpJsonRecogniser {
 
 impl Recognise for HttpJsonRecogniser {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        self.hear_timed(request).map(|timed| timed.heard)
+        self.hear_timed(request)
+            .map(|diarized| diarized.timed.heard)
     }
 
     fn hear_keyed(
@@ -223,6 +229,15 @@ impl Recognise for HttpJsonRecogniser {
         request: &Request<'_>,
         request_key: u64,
     ) -> Result<HeardTimed, HearFailure> {
+        let _unused = request_key;
+        self.hear_timed(request).map(|diarized| diarized.timed)
+    }
+
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
         let _unused = request_key;
         self.hear_timed(request)
     }

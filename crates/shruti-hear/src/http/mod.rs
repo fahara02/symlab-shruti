@@ -26,7 +26,7 @@ pub use settings::{
 };
 
 use crate::recognise::{HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
-use answer::{failure_of_error, failure_of_status, heard_of};
+use answer::{failure_of_error, failure_of_response, heard_of};
 use form::{Fields, Format, form, language_code, prompt, wav};
 
 /// Gives the W3C `traceparent` header value for the next hearing, or `None` for no header: the
@@ -167,7 +167,7 @@ impl HttpRecogniser {
             if names_format(&mut response, status, format) {
                 return Err(Miss::Format);
             }
-            return Err(failure_of_status(status).into());
+            return Err(failure_of_response(&response).into());
         }
         let body = response
             .body_mut()

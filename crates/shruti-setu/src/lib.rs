@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+mod failure;
 mod feed;
 mod named;
 mod provider;
@@ -29,8 +30,8 @@ pub use feed::{BACKOFF_MAX_DEFAULT_MS, BACKOFF_MIN_DEFAULT_MS, FeedSettings, Fee
 pub use named::Named;
 pub use provider::Provider;
 pub use router::{
-    Answered, BUDGET_MIN_MS, COOL_DOWN_DEFAULT_MS, Health, OPEN_AFTER_DEFAULT, Router, RouterError,
-    RouterSettings,
+    AUTH_COOL_DOWN_DEFAULT_MS, Answered, BUDGET_MIN_MS, COOL_DOWN_DEFAULT_MS, Health,
+    OPEN_AFTER_DEFAULT, QUOTA_WAIT_MAX_MS, Router, RouterError, RouterSettings,
 };
 pub use socket::{STREAM_CONNECT_DEFAULT_MS, STREAM_QUEUE_DEFAULT, StreamSetupError};
 pub use spend::{SpendBook, SpendLimits};

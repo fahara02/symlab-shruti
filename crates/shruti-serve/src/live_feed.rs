@@ -6,7 +6,8 @@
 //! stream is let go at once (its last words are not waited for: the record path hears the part),
 //! and the next part opens a stream of its own. While the kill switch is on, or the dictation's
 //! budget is spent, nothing is sent and no live words are read; the record path never passes
-//! here. What the streams did (opened, failed, sound dropped) is counted in the metrics.
+//! here. What the streams did (opened, failed, sound dropped) is counted in the metrics, and the
+//! last failure since each count is counted and logged by its reason.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -140,6 +141,13 @@ impl FeedListen {
             now.failures.saturating_sub(before.failures),
             dropped_ms,
         ));
+        // The last failure since the last count, by its reason: a refused key or a quota used
+        // up on the live pass is logged as on the record path.
+        if now.failures > before.failures
+            && let Some(failure) = now.last_failure
+        {
+            self.metrics.recogniser_failed(&self.streamer.name, failure);
+        }
         open.counted = now;
     }
 

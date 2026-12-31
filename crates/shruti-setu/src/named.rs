@@ -1,7 +1,7 @@
 //! Any `Recognise` as a provider: a name and a key-term limit put on a recogniser that has
 //! neither, so the recognisers a hub already knows can stand behind the router.
 
-use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request};
+use shruti_hear::{Diarized, HearFailure, Heard, HeardTimed, Recognise, Request};
 
 use crate::provider::Provider;
 
@@ -45,6 +45,14 @@ impl Recognise for Named {
         request_key: u64,
     ) -> Result<HeardTimed, HearFailure> {
         self.inner.hear_keyed(request, request_key)
+    }
+
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
+        self.inner.hear_diarized(request, request_key)
     }
 }
 

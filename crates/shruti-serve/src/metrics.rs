@@ -18,6 +18,11 @@ use shruti_server::{DictationId, Observe, Observed, Role};
 
 use crate::histogram::Histogram;
 
+pub(crate) mod failures;
+
+pub(crate) use failures::outcome_of;
+use failures::{Details, FailureLog};
+
 /// Pending cuts and last live words kept at most: one entry per open part of every dictation of
 /// a large hub. Past it the oldest knowledge is dropped, never the counts.
 const REMEMBERED_MAX: usize = 4096;
@@ -31,6 +36,9 @@ pub(crate) struct Counts {
     pub(crate) not_heard: BTreeMap<&'static str, u64>,
     pub(crate) hearings: BTreeMap<(String, &'static str), u64>,
     pub(crate) recogniser_faults: BTreeMap<(String, &'static str, String), u64>,
+    /// Every failure of a recogniser (a router's members included), by name, reason and HTTP
+    /// status.
+    pub(crate) recogniser_failures: BTreeMap<(String, &'static str, Option<u16>), u64>,
     /// The spend books of Setu's routers, by router name: seconds of sound sent per member.
     pub(crate) spend_books: Vec<(String, shruti_setu::SpendBook)>,
     pub(crate) placements_taken: u64,
@@ -74,6 +82,10 @@ pub struct Metrics {
     pub(crate) phases: Mutex<crate::drain::Phases>,
     /// The telemetry of the budgets, traces, device stats and alerts ([`crate::nadi`]).
     nadi: crate::nadi::Nadi,
+    /// When each recogniser's failures of each reason were last logged.
+    failure_log: Mutex<FailureLog>,
+    /// The reasons of failures waiting for the engine's `hearingFailed` fault.
+    details: Mutex<Details>,
 }
 
 impl Metrics {
@@ -158,6 +170,44 @@ impl Metrics {
             .observe(took);
     }
 
+    /// One failure of the recogniser named `recogniser` (a router's member as well): counted
+    /// by its reason and HTTP status, and logged on one line per recogniser and reason, the
+    /// first at once and then at most one a minute with the count since the last. A key
+    /// refused (`auth`) also raises an alert ([`crate::nadi`]) with each line. The hub's own
+    /// failures (an empty clip, the budget spent) are counted but not logged.
+    pub fn recogniser_failed(&self, recogniser: &str, failure: shruti_hear::HearFailure) {
+        let key = (
+            recogniser.to_owned(),
+            failures::why_of(failure),
+            failure.status(),
+        );
+        add(&mut lock(&self.counts).recogniser_failures, key, 1);
+        if failures::is_hubs_own(failure) {
+            return;
+        }
+        let due = lock(&self.failure_log).note(recogniser, failure, Instant::now());
+        let Some(due) = due else {
+            return;
+        };
+        due.log();
+        if matches!(failure, shruti_hear::HearFailure::Auth { .. }) {
+            self.nadi.recogniser_failing(&due);
+        }
+    }
+
+    /// A record-path hearing of `recogniser` for `dictation` failed: the engine's
+    /// `hearingFailed` fault that follows is counted under the failure's reason when it says
+    /// more than the engine's own (`auth`, `quota`, `tls`, `rejected`).
+    pub fn hearing_failed(
+        &self,
+        dictation: Option<&DictationId>,
+        recogniser: &str,
+        failure: shruti_hear::HearFailure,
+    ) {
+        let dictation = dictation.map_or("", DictationId::as_str);
+        lock(&self.details).keep(dictation, recogniser, failure);
+    }
+
     /// The counts, for rendering.
     pub(crate) fn counts(&self) -> MutexGuard<'_, Counts> {
         lock(&self.counts)
@@ -171,9 +221,16 @@ impl Metrics {
             self.event(&mut counts, dictation, (event.seq.0, &event.kind));
             self.losses(dictation, &event.kind);
         }
+        let mut details = lock(&self.details);
         for failure in &step.failures {
-            failure_counts(&mut counts, settings, failure);
+            failure_counts(
+                &mut counts,
+                settings,
+                failure,
+                (&mut *details, dictation.as_str()),
+            );
         }
+        drop(details);
         for live in &step.live {
             let (flickered, emitted, rewritten) = self.churned(dictation, live);
             counts.live_updates = counts.live_updates.saturating_add(1);
@@ -330,8 +387,14 @@ fn gap_samples(gaps: &[Gap]) -> u64 {
     })
 }
 
-/// Counts a fault of the world met during a step.
-fn failure_counts(counts: &mut Counts, settings: &Settings, failure: &Failure) {
+/// Counts a fault of the world met during a step; a recogniser's `hearingFailed` is counted
+/// under the reason kept for it in `details` for the dictation, when one was.
+fn failure_counts(
+    counts: &mut Counts,
+    settings: &Settings,
+    failure: &Failure,
+    (details, dictation): (&mut Details, &str),
+) {
     let name_of = |number: RecogniserNo| {
         settings
             .recogniser(number)
@@ -341,9 +404,14 @@ fn failure_counts(counts: &mut Counts, settings: &Settings, failure: &Failure) {
         Failure::HearingFailed {
             recogniser, why, ..
         } => {
-            let why = shruti_json::command::wish_failed_json(*why);
-            let key = (name_of(*recogniser), "hearingFailed", text_of(&why));
-            add(&mut counts.recogniser_faults, key, 1);
+            let name = name_of(*recogniser);
+            let engine = text_of(&shruti_json::command::wish_failed_json(*why));
+            let why = details.take(dictation, &name, &engine);
+            add(
+                &mut counts.recogniser_faults,
+                (name, "hearingFailed", why),
+                1,
+            );
         }
         Failure::AnswerRefused {
             recogniser, why, ..
@@ -473,6 +541,61 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("# TYPE shruti_cut_to_phrase_ms histogram"));
+    }
+
+    // covers: REQ-FAIL-005
+    #[test]
+    #[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
+    fn a_refused_key_is_counted_as_refused_auth_with_its_status() {
+        use shruti_hear::HearFailure;
+        let profile = shruti_server::contract::fixture::profile().unwrap();
+        let settings = profile.settings().clone();
+        let number = RecogniserNo(0);
+        let name = settings.recogniser(number).unwrap().name().to_owned();
+        let (_dictation, mut step) =
+            shruti_core::Dictation::start(settings.clone(), shruti_core::TimeMs(0));
+        let metrics = Metrics::new();
+        let id = DictationId::parse("d-1").unwrap();
+        let auth = HearFailure::Auth { status: Some(401) };
+        // What the hub's recogniser does when a hearing fails: counted, logged, kept.
+        metrics.recogniser_failed(&name, auth);
+        metrics.heard(&name, outcome_of(auth), Duration::from_millis(5));
+        metrics.hearing_failed(Some(&id), &name, auth);
+        // What the engine then reports: the fault as it names it.
+        step.failures.push(Failure::HearingFailed {
+            part: PartNo(0),
+            recogniser: number,
+            why: shruti_core::WishFailed::Refused,
+        });
+        observe(&metrics, &id, &settings, step);
+        let snapshot = metrics.snapshot(None);
+        let hearing = format!("shruti_hearings_total{{recogniser=\"{name}\",outcome=\"refused\"}}");
+        assert_eq!(snapshot.get(&hearing), 1);
+        let fault = format!(
+            "shruti_recogniser_faults_total{{recogniser=\"{name}\",\
+             kind=\"hearingFailed\",why=\"auth\"}}"
+        );
+        assert_eq!(snapshot.get(&fault), 1);
+        let failure = format!(
+            "shruti_recogniser_failures_total{{recogniser=\"{name}\",why=\"auth\",status=\"401\"}}"
+        );
+        assert_eq!(snapshot.get(&failure), 1);
+        // A connection refused stays unavailable, with no status.
+        metrics.recogniser_failed(&name, HearFailure::Unavailable);
+        let text = metrics.render(None);
+        let unavailable = format!(
+            "shruti_recogniser_failures_total{{recogniser=\"{name}\",why=\"unavailable\"}} 1"
+        );
+        assert!(text.contains(&unavailable), "{text}");
+        assert!(
+            text.contains("shruti_alerts_total{budget=\"recogniserAuth\"} 1"),
+            "{text}"
+        );
+        let alerts = metrics.nadi().pull_alerts(None);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0]["why"], "auth");
+        assert_eq!(alerts[0]["status"], 401);
+        assert_eq!(alerts[0]["recogniser"], name.as_str());
     }
 
     fn observe(metrics: &Metrics, id: &DictationId, settings: &Settings, step: Step) {

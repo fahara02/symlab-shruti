@@ -24,6 +24,7 @@ use crate::settings::{HubSettings, Takeover};
 mod committed;
 mod handover;
 mod messages;
+mod speakers;
 
 pub(crate) use committed::SharedView;
 pub use handover::HANDOVER_WAIT_MS;
@@ -82,6 +83,8 @@ pub(crate) struct Room {
     details: Details,
     /// Its events after the host's ack, for the host to read without this room's lock.
     view: SharedView,
+    /// The last speakers of each part, sent again to a session that attaches.
+    speakers: speakers::Kept,
 }
 
 /// A client that asks to attach.
@@ -141,6 +144,7 @@ impl Room {
             open: (None, context.now),
             details: Details::default(),
             view: SharedView::default(),
+            speakers: speakers::Kept::default(),
         };
         room.resend = first
             .iter()

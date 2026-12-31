@@ -312,7 +312,8 @@ word_list_max = 100
 answer = { text = "text", words = "words", word_text = "text", word_type = "type",
            word_type_word = "word", word_type_spacing = "spacing", word_logprob = "logprob",
            word_start = "start", word_end = "end" }
-# answer may also name word_confidence (0 to 1), provisional and silence (flags)
+# answer may also name word_confidence (0 to 1), provisional and silence (flags), and
+# word_speaker (each word's speaker label: the server's own diarization, for [kantha])
 
 [recognisers.stand-in]       # scripted words, part after part: to try the server without a model
 kind = "scripted"
@@ -328,6 +329,13 @@ keyterms_max = 100           # the most key terms each stream is sent (the langu
 daily_seconds = 36000        # optional: seconds of sound a day it may be sent
 tenant_daily_seconds = 7200  # optional: seconds a day for one tenant
 skip_silent = true          # a part with no speech-like sound is answered empty, no member asked (off unless set)
+
+[kantha]                     # optional, cargo feature `kantha`: speakers on parts and words
+command = "/usr/local/bin/kantha-sidecar"   # optional: Kantha's sidecar; left out, none
+arguments = []               # its arguments
+budget_ms = 2000             # one part's diarization, 100 to 30000; a phrase never waits for it
+queue_max = 4                # parts waiting for the sidecar, 1 to 64; a part that finds it full has none
+join_gap_ms = 0              # one speaker's turns this close become one, up to 10000
 
 [profiles.inspection.settings]   # the settings of docs/javascript.md, in TOML
 language = "en"
@@ -357,6 +365,8 @@ fallback = "rules"               # the rule placer takes over when the model fai
   named by its key and never showing a secret. A recogniser's `shortestMs` in a profile's settings keeps parts shorter
   than that from it.
 - One recogniser may set `live = true`: it reads live words for profiles with `liveWords = true`.
+- A `setu` router sets a member whose key is refused aside for `auth_cool_down_seconds` (600 unless set), and one
+  whose quota is used up for its `Retry-After`, for every dictation; see [Why a recogniser fails](#why-a-recogniser-fails).
 - A streamer (`kind = "scribe-realtime"` or `"soniox"`) hears each open part's sound as it arrives, over one socket
   per part, and the hub reads its words at each reading of live words (settled and moving, as from any live
   recogniser). It must say `live = true`; no profile and no `setu` router may name it. Its pushes never wait: when the
@@ -373,6 +383,14 @@ fallback = "rules"               # the rule placer takes over when the model fai
   supervised sidecar (`decoder`, `pinned`, `timeout_ms`, `restarts_max`, `store_bytes_max`). A `scribe` or `deepgram`
   recogniser's `accepts` (`["pcm16", "ogg-opus"]` by default, from the providers' documentation) says whether it may be
   sent a part's Ogg file as it is. See [sankshep.md](sankshep.md) and [sankshep-providers.md](sankshep-providers.md).
+- `[kantha]` turns speakers on: after each phrase, every session gets the part's `speakers` (who spoke its words,
+  `docs/protocol.md`), worked out with Kantha's resolver from the cut's `label`, the recogniser's own speaker turns
+  (a recogniser with `diarize = true`, or an `http-json` one with `answer.word_speaker`, `docs/recognisers.md`) and,
+  with `command`, Kantha's sidecar, which is supervised (restarted with a growing pause) and fed through a bounded
+  queue: a sidecar that is missing, busy or failing gives no turns, at once. A phrase never waits for any of it.
+  Without the section no `speakers` message is sent, and a recogniser's `diarize` is refused. The binary is built
+  with the cargo feature `kantha` (off by default: `cargo build -p shruti-serve --features kantha`); one built without
+  it refuses the section. Kantha 1 comes from crates.io.
 
 ## The transports in detail
 
@@ -443,8 +461,9 @@ scraper on a private network.
 | `shruti_dictations_open`, `shruti_sessions{role}` | dictations held and sessions attached now |
 | `shruti_steps_total`, `shruti_events_total{kind}` | steps, events by kind |
 | `shruti_phrases_total`, `shruti_parts_not_heard_total{reason}` | phrases written, parts not heard |
-| `shruti_hearings_total{recogniser,outcome}` | every hearing: answered, timedOut, refused, unavailable, crashed, broken, error |
-| `shruti_recogniser_faults_total{recogniser,kind,why}` | what the engine met: hearingFailed, answerRefused (phantom, foreignScript …), timedOut |
+| `shruti_hearings_total{recogniser,outcome}` | every hearing: answered, timedOut, refused (a key, quota or request refused), unavailable (a TLS handshake failed too), crashed, broken, error |
+| `shruti_recogniser_faults_total{recogniser,kind,why}` | what the engine met: hearingFailed (why: auth, quota, tls, rejected, or the engine's refused, unavailable, error), answerRefused (phantom, foreignScript …), timedOut |
+| `shruti_recogniser_failures_total{recogniser,why,status}` | every failure of a recogniser, a router's members under their own names: why (auth, quota, tls, rejected, unavailable, timedOut …) and the HTTP status when there was one |
 | `shruti_placements_taken_total`, `shruti_placements_refused_total{why}`, `shruti_left_not_placed_total{why}`, `shruti_words_not_placed_total` | placement |
 | `shruti_questions_asked_total`, `shruti_questions_answered_total` | questions |
 | `shruti_sessions_too_slow_total{role}` | clients dropped for not reading fast enough |
@@ -453,6 +472,34 @@ scraper on a private network.
 | `shruti_live_streams_opened_total`, `shruti_live_stream_failures_total`, `shruti_live_dropped_ms_total` | a streamer's live pass: streams opened, streams failed, sound dropped from it |
 | `shruti_cut_to_phrase_ms`, `shruti_hearing_ms{recogniser}` | latency histograms, 10 ms to 30 s |
 | `shruti_draining`, `shruti_drain_seconds`, `shruti_ready_seconds` | 1 while the server drains; the last drain's time, from its start to the end of the server; the time from the start to ready (journals rebuilt, listening, models loaded) |
+
+### Why a recogniser fails
+
+A provider's refusal of its key is not an outage, and the hub keeps them apart:
+
+| What the provider did | `why` | `outcome` | What the hub does |
+|---|---|---|---|
+| 401, 403: the key refused (wrong, expired, not allowed the model) | `auth` | `refused` | a `setu` router sets the member aside for `auth_cool_down_seconds` (600 by default) and asks the next; a Nadi alert |
+| 402, 429: a quota, rate or credit used up | `quota` | `refused` | a `setu` router sets the member aside for the provider's `Retry-After` (at most an hour), else `cool_down_seconds` |
+| Any other 4xx: a bad request or sound | `rejected` | `refused` | the next recogniser is asked; the member is not held to blame |
+| The TLS handshake failed: a certificate the trusted roots do not vouch for, or no trusted roots at all | `tls` | `unavailable` | as an outage; see [Containers](#containers) |
+| No connection, a name not found, a time-out, 5xx | `unavailable` (`timedOut`) | `unavailable` (`timedOut`) | as today |
+
+The status is kept beside the reason (`status="401"`). A part is never dropped for any of these: the engine reports
+`hearingFailed` (counted under the same `why`) and the part ends typed, as for any failed recogniser. A router's
+member that is set aside is set aside for every dictation (they share the router's spend book), so one bad key costs
+one refused request, not one per dictation.
+
+Each recogniser's failures of each reason are logged on one line: the first at once, then at most one a minute with the
+count since the last, never a key, a header, an address or anything heard:
+
+```text
+shruti-server: recogniser-failing recogniser=scribe why=auth status=401 count=1
+shruti-server: alert budget=recogniserAuth recogniser=scribe why=auth status=401 count=1
+shruti-server: recogniser-failing recogniser=scribe why=auth status=401 count=37
+```
+
+A recogniser failing on its key also raises a Nadi alert with each such line ([nadi.md](nadi.md#alerts)).
 
 No series holds heard text, sound, a token or a principal. In process, `Metrics::snapshot(Some(&hub))` gives the same
 series as a map (a `_seconds` series in milliseconds).
@@ -495,7 +542,22 @@ docker build -f crates/shruti-serve/docker/Dockerfile -t shruti-server .
 docker build -f crates/shruti-serve/docker/Dockerfile --build-arg WORKER_FEATURES=whisper -t shruti-server .
 ```
 
-The image is distroless, runs as a user without rights, and holds no model and no key. The compose example
+The image is distroless, runs as a user without rights, and holds no model and no key.
+
+The binary checks a provider's certificate against the system's trusted roots (the CA store), so an image of your own
+on a slim base must install them; without them every call to a provider fails its TLS handshake, which shows as
+`why="tls"` in the metrics and the log (see [Why a recogniser fails](#why-a-recogniser-fails)). The image above runs on
+`gcr.io/distroless/cc-debian12`, which carries them. On a slim Debian base:
+
+```dockerfile
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY shruti-server /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/shruti-server"]
+```
+
+(`apk add --no-cache ca-certificates` on Alpine.) The compose example
 (`crates/shruti-serve/docker/docker-compose.example.yml`, with `shruti.example.toml`) mounts the config and a model
 read-only and keeps the journal in a volume. No image is published yet: build it
 yourself with `docker build -f crates/shruti-serve/docker/Dockerfile .` (`.github/workflows/server-image.yml`

@@ -71,8 +71,7 @@ export async function openShrutiBrowser(options) {
   // One shared worker per profile; where there is none (Chrome on Android), a dedicated worker per
   // tab, the speaker and microphone kept single by Web Locks. The name carries the journal's
   // schema, so workers of two schemas never share one journal.
-  const url = options.workerUrl ?? new URL("./src/worker.js", import.meta.url);
-  const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
+  const port = startWorker(options.workerUrl);
   const quota = options.quota ? { softRatio: options.quota.softRatio, softBytes: options.quota.softBytes, hardBytes: options.quota.hardBytes, everyMs: options.quota.everyMs } : undefined;
   const nadi = { stats: options.nadi?.stats === true, traceparent: options.nadi?.traceparent === true };
   const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi, handOver: options.handOver !== false,
@@ -94,6 +93,20 @@ export async function openShrutiBrowser(options) {
     if (event.persisted) door.join().catch(() => {});
   });
   return door.api();
+}
+
+/**
+ * The shared worker's port, or a dedicated worker where there is no SharedWorker. The default URL
+ * is written out inside each `new SharedWorker` and `new Worker`, with literal options: that is
+ * where Vite and webpack 5 find a worker to bundle (its imports included) and emit as a file of
+ * its own. Nothing here is inline or a blob or data URL, so `worker-src 'self'` lets it run. The
+ * name stays the same across deploys and builds; it changes only with the journal's schema.
+ */
+function startWorker(workerUrl) {
+  const shared = typeof SharedWorker === "function";
+  if (workerUrl != null) return shared ? new SharedWorker(workerUrl, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(workerUrl, { type: "module" });
+  if (shared) return new SharedWorker(new URL("./src/worker.js", import.meta.url), { type: "module", name: "symlab-shruti-v1" }).port;
+  return new Worker(new URL("./src/worker.js", import.meta.url), { type: "module" });
 }
 
 /** Asks the browser to keep the journal's storage, and says how it stands; resolves with persisted. */
@@ -241,8 +254,8 @@ class Door {
     this.port.postMessage({ t: "gone", ask, dictationId: replacement });
   }
 
-  handle(dictationId, role, state) {
-    const handle = new Handle(this, dictationId, role, state);
+  handle(dictationId, role, state, speakers) {
+    const handle = new Handle(this, dictationId, role, state, speakers);
     this.handles.set(dictationId, handle);
     return handle;
   }
@@ -255,7 +268,7 @@ class Door {
       },
       attach: async (dictationId, role, o = {}) => {
         const r = await this.call({ t: "attach", dictationId, role, onBehalfOf: o.onBehalfOf });
-        return this.handle(r.dictationId, r.role, r.state);
+        return this.handle(r.dictationId, r.role, r.state, r.speakers);
       },
       kept: (o = {}) => this.call({ t: "kept", owner: o.owner }),
       purge: (dictationId) => this.call({ t: "purge", dictationId }),
@@ -286,12 +299,22 @@ class Door {
 }
 
 class Handle {
-  constructor(door, dictationId, role, state) {
+  constructor(door, dictationId, role, state, speakers = []) {
     this.door = door;
     this.dictationId = dictationId;
     this.role = role;
     this.current = state;
-    this.listeners = { state: new Set(), message: new Set(), level: new Set(), resume: new Set(), stop: new Set(), mark: new Set() };
+    this.listeners = {
+      state: new Set(),
+      message: new Set(),
+      level: new Set(),
+      resume: new Set(),
+      stop: new Set(),
+      mark: new Set(),
+      speakers: new Set(),
+    };
+    /** The last speakers of each part this tab knows (the worker's, when it attached), by part. */
+    this.kept = new Map((Array.isArray(speakers) ? speakers : []).map((each) => [each.part, each]));
     /** The page's own stop for each capture it handed over (`speak(sink, { stop })`), by id. */
     this.captures = new Map();
     this.nextCapture = 1;
@@ -301,8 +324,13 @@ class Handle {
     if (m.t === "state") {
       this.current = m.state;
       for (const l of this.listeners.state) l(m.state);
-    } else if (m.t === "message") for (const l of this.listeners.message) l(m.message);
-    else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
+    } else if (m.t === "message") {
+      for (const l of this.listeners.message) l(m.message);
+      if (m.message?.kind === "speakers" && Number.isSafeInteger(m.message.speakers?.part)) {
+        this.kept.set(m.message.speakers.part, m.message.speakers);
+        for (const l of this.listeners.speakers) l(m.message.speakers);
+      }
+    } else if (m.t === "level") for (const l of this.listeners.level) l(m.level, m.voiced);
     else if (m.t === "mark") for (const l of this.listeners.mark) l(m.mark);
     else if (m.t === "resumeWanted") for (const l of this.listeners.resume) l();
     else if (m.t === "stopCapture") {
@@ -335,6 +363,17 @@ class Handle {
   }
   onLevel(l) {
     return this.on("level", l);
+  }
+  /**
+   * Who spoke each part's words (`[kantha]` on the hub): the `speakers` of a part, after its
+   * phrase, later or not at all, never holding the phrase back.
+   */
+  onSpeakers(l) {
+    return this.on("speakers", l);
+  }
+  /** The last speakers of each part this tab knows, by part. */
+  speakers() {
+    return [...this.kept.values()].sort((a, b) => a.part - b.part);
   }
   /**
    * Ison's marks of the speaking capture (Ison 1.4 on): deviceChange, micLost, gap, processing,

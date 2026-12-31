@@ -54,6 +54,7 @@ mod role;
 mod room;
 mod session;
 mod settings;
+mod speakers;
 
 pub use clock::{SharedClock, WallClock};
 pub use commits::{
@@ -78,3 +79,4 @@ pub use role::{Ask, Authorise, Caller, DenyAll, Role};
 pub use room::HANDOVER_WAIT_MS;
 pub use session::Session;
 pub use settings::{CuttingHints, Description, HubSettings, Profile, ProfileDescription, Takeover};
+pub use speakers::{Delivered, Person, Speakers, WeakHub, WordTurn};

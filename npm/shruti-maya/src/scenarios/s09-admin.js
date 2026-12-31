@@ -82,7 +82,7 @@ export default {
     const missing = phrasesBefore.filter((p) => !committed.has(p.part)).map((p) => p.part);
     const saidBefore = phrasesBefore.filter((p) => p.saidAtMs < revokeAt).length;
     ctx.expect("parts said before the withdrawal are kept", missing.length === 0, `${phrasesBefore.length} phrase(s) before the revoke (${saidBefore} said before it by saidAtMs), ${missing.length} not committed${missing.length ? `: ${missing.join(",")}` : ""}`);
-    const endAnswer = await hub.admin("POST", `/v1/admin/dictations/${id}/end`, { reason: "visitClosed" });
+    const endAnswer = await hub.admin("POST", `/v1/admin/dictations/${id}/end`, { reason: "sessionClosed" });
     ctx.expect("end answers 204", endAnswer.status === 204, `status ${endAnswer.status} ${JSON.stringify(endAnswer.body)}`);
     const unknown = await hub.admin("POST", "/v1/admin/dictations/nosuch/end", {});
     ctx.expect("end of an unknown dictation answers 404 with a problem", unknown.status === 404 && typeof unknown.body?.problem === "string", `status ${unknown.status} ${JSON.stringify(unknown.body)}`);

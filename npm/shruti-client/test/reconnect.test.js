@@ -165,3 +165,24 @@ test("a resume carries the hello's traceparent", async () => {
   assert.deepEqual(hellos.map((hello) => hello.traceparent), [traceparent, traceparent]);
   session.closing = true;
 });
+
+// covers: REQ-SPEAKERS-011
+test("a part's speakers reach the page and the session keeps the last of each part", async () => {
+  plan = () => welcome;
+  const seen = [];
+  const session = await open({ onMessage: (message) => seen.push(message) });
+  const speakers = (part, speaker) => ({
+    part,
+    speaker,
+    turns: [{ fromWord: 0, toWord: 3, speaker, confidence: null }],
+    people: [{ speaker, role: "interviewer", enrolled: null }],
+  });
+  for (const [part, speaker] of [[0, 1], [1, 2], [0, 3]]) {
+    sockets[0].onmessage({ data: JSON.stringify({ kind: "speakers", speakers: speakers(part, speaker) }) });
+  }
+  assert.equal(seen.filter((m) => m.kind === "speakers").length, 3, "every message goes to onMessage");
+  assert.deepEqual([...session.speakers.keys()].sort(), [0, 1]);
+  assert.equal(session.speakers.get(0).speaker, 3, "the last of a part");
+  assert.equal(session.lastSeq, 0, "not an event");
+  session.closing = true;
+});

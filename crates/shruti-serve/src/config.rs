@@ -21,10 +21,12 @@ use crate::served::TransportLimits;
 use crate::worlds::{ConfigWorlds, Maker, MakerPlan};
 
 mod host;
+mod kantha;
 mod nadi;
 mod recognisers;
 mod sankshep;
 
+pub use kantha::{KanthaPlan, SidecarPlan};
 pub use nadi::NadiPlan;
 pub use sankshep::SankshepPlan;
 
@@ -50,6 +52,7 @@ struct File {
     nadi: nadi::NadiSection,
     #[serde(default)]
     sankshep: sankshep::SankshepSection,
+    kantha: Option<kantha::KanthaSection>,
 }
 
 /// `[admin]`: the host's listener (`docs/host-api.md`).
@@ -201,6 +204,8 @@ pub struct Plan {
     pub nadi: NadiPlan,
     /// Sankshep, the compressed sound path (`[sankshep]`): `None` when off, the default.
     pub sankshep: Option<SankshepPlan>,
+    /// The speakers (`[kantha]`): `None` when off, the default.
+    pub kantha: Option<KanthaPlan>,
 }
 
 impl Plan {
@@ -258,6 +263,7 @@ pub fn check(
     check_names(&file, &hub, &mut problems);
     let nadi = nadi::nadi_plan(&file.nadi, environment, &mut problems);
     let sankshep = sankshep::sankshep_plan(&file.sankshep, &mut problems);
+    let kantha = kantha_of(&file, &mut problems);
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -273,16 +279,30 @@ pub fn check(
         blocking_threads_max: blocking_threads(&file.server),
         metrics_address,
         admin,
-        console: file
-            .server
-            .console
-            .unwrap_or(file.authorise.mode.as_deref() == Some("allow-local")),
+        console: console_of(&file),
         allowed_origins,
         connection: crate::server_limits::connection_limits(&file.server),
         websocket_ping: crate::server_limits::websocket_ping(&file.server),
         nadi,
         sankshep,
+        kantha,
     })
+}
+
+/// Whether the console page is served: as the file says; by default only with `allow-local`.
+fn console_of(file: &File) -> bool {
+    file.server
+        .console
+        .unwrap_or(file.authorise.mode.as_deref() == Some("allow-local"))
+}
+
+/// The speakers (`[kantha]`); a recogniser set to tell speakers apart needs them.
+fn kantha_of(file: &File, problems: &mut Vec<String>) -> Option<KanthaPlan> {
+    let kantha = kantha::kantha_plan(file.kantha.as_ref(), problems);
+    if kantha.is_none() && file.recognisers.values().any(RecogniserSection::diarizes) {
+        problems.push("recognisers: diarize and answer.word_speaker need [kantha]".to_owned());
+    }
+    kantha
 }
 
 /// Threads for the hub's calls: as the file says, at least one.

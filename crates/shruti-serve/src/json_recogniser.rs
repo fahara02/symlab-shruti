@@ -20,6 +20,10 @@
 //! answer = { text = "text", words = "words", word_type = "type",
 //!            word_type_spacing = "spacing", word_logprob = "logprob" }
 //! ```
+//!
+//! `answer.word_speaker` (such as `"speaker_id"`) reads each word's speaker label: the server's
+//! own diarization, passed through as speaker turns for the speakers of `[kantha]`. Off unless
+//! set; ask the server for it with a fixed field (`fields`).
 
 use std::collections::BTreeMap;
 
@@ -113,6 +117,7 @@ struct AnswerSection {
     word_end: Option<String>,
     provisional: Option<String>,
     silence: Option<String>,
+    word_speaker: Option<String>,
 }
 
 /// The header that carries the key when the file names none.
@@ -156,16 +161,19 @@ pub fn settings_of(
             .with_word_list_max(words)
             .map_err(shown("word_list_max"))?;
     }
-    let answer = section
-        .answer
-        .as_ref()
-        .map(answer_of)
-        .unwrap_or_else(|| AnswerPaths::new("text"));
-    settings = settings.with_answer(answer).map_err(shown("answer"))?;
+    settings = with_answer(settings, section)?;
     settings = with_key(settings, section, environment)?;
     settings = settings.allow_plain_http(section.allow_plain_http);
     let _usable = HttpJsonRecogniser::new(settings.clone()).map_err(shown("recogniser"))?;
     Ok(settings)
+}
+
+impl HttpJsonSection {
+    /// Where a word's speaker label is, when the section reads speakers.
+    #[must_use]
+    pub fn word_speaker(&self) -> Option<&str> {
+        self.answer.as_ref()?.word_speaker.as_deref()
+    }
 }
 
 /// The plan of a section: its settings, checked, and whether it reads live words.
@@ -179,6 +187,25 @@ pub fn plan(
 ) -> Result<MakerPlan, String> {
     let settings = settings_of(section, environment)?;
     Ok(MakerPlan::HttpJson(Box::new(settings), section.live))
+}
+
+/// The settings with the answer's paths, and a word's speaker label when the section reads it.
+fn with_answer(
+    settings: HttpJsonSettings,
+    section: &HttpJsonSection,
+) -> Result<HttpJsonSettings, String> {
+    let answer = section
+        .answer
+        .as_ref()
+        .map(answer_of)
+        .unwrap_or_else(|| AnswerPaths::new("text"));
+    let settings = settings.with_answer(answer).map_err(shown("answer"))?;
+    match section.word_speaker() {
+        Some(path) => settings
+            .with_word_speaker(path)
+            .map_err(shown("answer.word_speaker")),
+        None => Ok(settings),
+    }
 }
 
 /// A setup problem, named by the setting it came from.

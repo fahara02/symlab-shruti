@@ -14,12 +14,20 @@
 //!
 //! Hedging is off unless `hedge_ms` is set, and a hedge starts only after the first member has
 //! been silent that long, never at once. Every router of the recogniser shares one spend book.
+//!
+//! A member whose key is refused (401, 403) is set aside at once for `auth_cool_down_seconds`
+//! (600 by default), and one whose quota is used up (429, 402) for the time it asked, by every
+//! dictation's router; the part goes to the next member. Each member's failures are counted
+//! and logged under its own name ([`Watched`]).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::Deserialize;
-use shruti_hear::Recognise;
+use shruti_hear::{Diarized, HearFailure, Heard, HeardTimed, Recognise, Request};
 use shruti_setu::{Named, Provider, Router, RouterSettings, SpendBook, SpendLimits};
+
+use crate::metrics::Metrics;
 
 use crate::worlds::{Maker, MakerPlan};
 
@@ -38,6 +46,8 @@ pub struct SetuSection {
     open_after: Option<u32>,
     /// How long a member stays aside.
     cool_down_seconds: Option<u64>,
+    /// How long a member whose key was refused stays aside.
+    auth_cool_down_seconds: Option<u64>,
     /// The most key terms each member takes.
     #[serde(default)]
     keyterms_max: BTreeMap<String, usize>,
@@ -159,6 +169,9 @@ fn settings_of(section: &SetuSection) -> Result<RouterSettings, String> {
             seconds.saturating_mul(1_000)
         });
     settings = settings.opening_after(failures, cool_down);
+    if let Some(seconds) = section.auth_cool_down_seconds {
+        settings = settings.setting_aside_on_auth(seconds.saturating_mul(1_000));
+    }
     Ok(settings)
 }
 
@@ -187,14 +200,126 @@ pub fn make(
     tenant: Option<&str>,
     make_member: &dyn Fn(&Maker) -> Box<dyn Recognise + Send>,
 ) -> Option<Box<dyn Recognise + Send>> {
+    make_named(router, tenant, &|_name, maker| make_member(maker))
+}
+
+/// As [`make`], `make_member` given each member's name as well.
+pub fn make_named(
+    router: &SetuMaker,
+    tenant: Option<&str>,
+    make_member: &dyn Fn(&str, &Maker) -> Box<dyn Recognise + Send>,
+) -> Option<Box<dyn Recognise + Send>> {
     let providers: Vec<Box<dyn Provider>> = router
         .members
         .iter()
         .map(|(name, keyterms, maker)| -> Box<dyn Provider> {
-            Box::new(Named::new(name, *keyterms, make_member(maker)))
+            Box::new(Named::new(name, *keyterms, make_member(name, maker)))
         })
         .collect();
     let clock = Box::new(shruti_hear::SystemClock::new());
     let made = Router::new(providers, router.settings.clone(), clock).ok()?;
     Some(Box::new(made.spending(router.book.clone(), tenant)))
+}
+
+/// A router's member whose every failure is counted and logged under the member's name
+/// ([`Metrics::recogniser_failed`]), so a refused key of one member is seen even when the next
+/// member answers.
+pub struct Watched {
+    name: String,
+    inner: Box<dyn Recognise + Send>,
+    metrics: Arc<Metrics>,
+}
+
+impl Watched {
+    /// `inner`, known as `name`, its failures noted in `metrics`.
+    #[must_use]
+    pub fn new(name: &str, inner: Box<dyn Recognise + Send>, metrics: Arc<Metrics>) -> Watched {
+        Watched {
+            name: name.to_owned(),
+            inner,
+            metrics,
+        }
+    }
+
+    /// Notes the failure of an answer, if it is one.
+    fn note<T>(&self, heard: Result<T, HearFailure>) -> Result<T, HearFailure> {
+        if let Err(failure) = &heard {
+            self.metrics.recogniser_failed(&self.name, *failure);
+        }
+        heard
+    }
+}
+
+impl Recognise for Watched {
+    fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
+        let heard = self.inner.hear(request);
+        self.note(heard)
+    }
+
+    fn hear_keyed(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
+        let heard = self.inner.hear_keyed(request, key);
+        self.note(heard)
+    }
+
+    /// The member's speaker turns pass through with its words.
+    fn hear_diarized(&mut self, request: &Request<'_>, key: u64) -> Result<Diarized, HearFailure> {
+        let heard = self.inner.hear_diarized(request, key);
+        self.note(heard)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A recogniser that answers "one two" with two speaker turns, or fails as told.
+    struct Turns(Option<HearFailure>);
+
+    impl Recognise for Turns {
+        fn hear(&mut self, _request: &Request<'_>) -> Result<Heard, HearFailure> {
+            self.0.map_or_else(
+                || {
+                    Ok(Heard {
+                        text: shruti_core::Spoken::new("one two".to_owned()),
+                        confidence: None,
+                    })
+                },
+                Err,
+            )
+        }
+
+        fn hear_diarized(
+            &mut self,
+            request: &Request<'_>,
+            key: u64,
+        ) -> Result<Diarized, HearFailure> {
+            let timed = self.hear_keyed(request, key)?;
+            let turns = vec![
+                shruti_hear::SpeakerTurn::new((0, 0), "spk_0", None).unwrap(),
+                shruti_hear::SpeakerTurn::new((1, 1), "spk_1", None).unwrap(),
+            ];
+            Ok(Diarized::new(timed).with_turns(turns))
+        }
+    }
+
+    // covers: REQ-FAIL-005
+    #[test]
+    fn a_watched_member_passes_its_turns_and_counts_its_failures() {
+        let metrics = Arc::new(Metrics::new());
+        let sound = [300_i16; 1_600];
+        let request = Request::new(
+            &sound,
+            shruti_core::SampleRate(16_000),
+            "en",
+            shruti_core::DurationMs(1_000),
+        );
+        let mut good = Watched::new("good", Box::new(Turns(None)), Arc::clone(&metrics));
+        assert_eq!(good.hear_diarized(&request, 1).unwrap().turns.len(), 2);
+        let auth = HearFailure::Auth { status: Some(403) };
+        let mut bad = Watched::new("bad", Box::new(Turns(Some(auth))), Arc::clone(&metrics));
+        assert_eq!(bad.hear_diarized(&request, 1).err(), Some(auth));
+        let series = "shruti_recogniser_failures_total{recogniser=\"bad\",\
+                      why=\"auth\",status=\"403\"}";
+        assert_eq!(metrics.snapshot(None).get(series), 1);
+    }
 }

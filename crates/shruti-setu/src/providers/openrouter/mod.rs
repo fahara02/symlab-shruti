@@ -25,8 +25,9 @@ use std::time::{Duration, Instant};
 
 use shruti_hear::{HearFailure, Heard, Recognise, Request, refuse_empty};
 
+use crate::failure::{failure_of_error, failure_of_response};
 use crate::provider::Provider;
-use answer::{chat_text, failure_of_error, failure_of_status, transcription_text};
+use answer::{chat_text, transcription_text};
 use body::{Language, chat_body, instruction, keyterms, transcription_body, wav};
 pub use settings::{
     CHAT_PATH, KEYTERM_CHARS_MAX, KEYTERMS_DEFAULT, Mode, OPENROUTER_ADDRESS, OpenRouterSettings,
@@ -117,7 +118,7 @@ impl OpenRouterProvider {
             .map_err(|error| failure_of_error(&error))?;
         let status = response.status().as_u16();
         if !(200..=299).contains(&status) {
-            return Err(failure_of_status(status));
+            return Err(failure_of_response(&response));
         }
         let answer = response
             .body_mut()

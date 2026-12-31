@@ -6,99 +6,36 @@
 //! If the first has not answered after `hedge_after_ms`, it asks the next as well and takes the
 //! first answer. A failed provider passes the clip to the next while the budget lasts. The
 //! budget of the clip is never passed: every provider is given what is left of it.
+//!
+//! A provider that refuses its key (`Auth`) is set aside at once, for `auth_cool_down_ms`; one
+//! whose quota is used up (`Quota`) for the time it asked (its `Retry-After`), or else for the
+//! cool-down. The clip goes on to the next provider either way, and with a spend book the
+//! provider is set aside for every router sharing it. When nobody is left to ask, the router
+//! answers why: the part is never dropped.
 
-use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use shruti_core::{DurationMs, TimeMs};
-use shruti_hear::{Clock, HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
+use shruti_hear::{
+    Clock, Diarized, HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty,
+};
 
 use crate::provider::Provider;
 use crate::spend::SpendBook;
 
-/// One member's answer to a call: the member's place in the call's order, and what it heard.
-type MemberAnswer = (usize, Result<HeardTimed, HearFailure>);
+mod settings;
 
-/// Failures in a row that open a provider's circuit, by default.
-pub const OPEN_AFTER_DEFAULT: u32 = 3;
-/// How long an open circuit stays open, by default.
-pub const COOL_DOWN_DEFAULT_MS: u64 = 30_000;
-/// The least budget worth giving a provider.
-pub const BUDGET_MIN_MS: u64 = 200;
+use settings::note_health;
+pub use settings::{
+    AUTH_COOL_DOWN_DEFAULT_MS, BUDGET_MIN_MS, COOL_DOWN_DEFAULT_MS, Health, OPEN_AFTER_DEFAULT,
+    QUOTA_WAIT_MAX_MS, RouterSettings,
+};
 
-/// How the router chooses.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct RouterSettings {
-    /// Provider names by language code, in the order they are asked. `*` is any language not
-    /// named.
-    pub order: BTreeMap<String, Vec<String>>,
-    /// Ask the next provider as well when the first has not answered by then; `None`: never.
-    pub hedge_after_ms: Option<u64>,
-    /// Failures in a row that open a circuit.
-    pub open_after: u32,
-    /// How long an open circuit stays open.
-    pub cool_down_ms: u64,
-}
-
-impl RouterSettings {
-    /// Every provider in this order for every language; no hedging.
-    #[must_use]
-    pub fn in_order(names: &[&str]) -> RouterSettings {
-        let mut order = BTreeMap::new();
-        let _old = order.insert(
-            "*".to_owned(),
-            names.iter().map(|name| (*name).to_owned()).collect(),
-        );
-        RouterSettings {
-            order,
-            hedge_after_ms: None,
-            open_after: OPEN_AFTER_DEFAULT,
-            cool_down_ms: COOL_DOWN_DEFAULT_MS,
-        }
-    }
-
-    /// The same settings with these providers, in order, for `language` (`*`: any other).
-    #[must_use]
-    pub fn for_language(mut self, language: &str, names: &[&str]) -> RouterSettings {
-        let names = names.iter().map(|name| (*name).to_owned()).collect();
-        let _old = self.order.insert(language.to_owned(), names);
-        self
-    }
-
-    /// The same settings, hedging a provider that has not answered after `ms`.
-    #[must_use]
-    pub const fn hedging_after(mut self, ms: u64) -> RouterSettings {
-        self.hedge_after_ms = Some(ms);
-        self
-    }
-
-    /// The same settings, opening a circuit after `failures` in a row for `cool_down_ms`.
-    #[must_use]
-    pub const fn opening_after(mut self, failures: u32, cool_down_ms: u64) -> RouterSettings {
-        self.open_after = failures;
-        self.cool_down_ms = cool_down_ms;
-        self
-    }
-}
-
-/// What the router knows of one provider's health.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Health {
-    /// Failures since its last answer.
-    pub failures_in_row: u32,
-    /// Its circuit is open until then.
-    pub open_until: Option<TimeMs>,
-    /// Answers given.
-    pub answered: u64,
-    /// Failures, all told.
-    pub failed: u64,
-    /// Times it was hedged against.
-    pub hedged: u64,
-}
+/// One member's answer to a call: the member's place in the call's order, and what it heard,
+/// with the speaker turns it gave (passed through as it gave them).
+type MemberAnswer = (usize, Result<Diarized, HearFailure>);
 
 /// Which provider answered a clip, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,30 +180,10 @@ impl Router {
     }
 
     /// The slots to ask for `language`, in order: named for it (or `*`), hearing it, circuit
-    /// closed.
-    fn candidates(&self, language: &str, now: TimeMs, sound_ms: u64) -> (Vec<usize>, bool) {
-        let names = self
-            .settings
-            .order
-            .get(language)
-            .or_else(|| self.settings.order.get("*"));
-        let Some(names) = names else {
-            return (Vec::new(), false);
-        };
-        let open: Vec<usize> = names
-            .iter()
-            .filter_map(|name| self.slots.iter().position(|slot| &slot.name == name))
-            .filter(|index| {
-                self.slots.get(*index).is_some_and(|slot| {
-                    let hears = slot
-                        .languages
-                        .as_ref()
-                        .is_none_or(|languages| languages.iter().any(|known| known == language));
-                    let closed = slot.health.open_until.is_none_or(|until| now >= until);
-                    hears && closed
-                })
-            })
-            .collect();
+    /// closed, not set aside, within the budget; and what the call answers if none of them
+    /// does: the budget spent, or why a provider was set aside, or out of reach.
+    fn candidates(&self, language: &str, now: TimeMs, sound_ms: u64) -> (Vec<usize>, HearFailure) {
+        let (open, aside) = self.not_aside(self.hearing(language), now);
         let affordable: Vec<usize> = open
             .iter()
             .copied()
@@ -276,32 +193,115 @@ impl Router {
                     .is_some_and(|slot| self.affordable(&slot.name, sound_ms))
             })
             .collect();
-        let blocked = affordable.len() < open.len();
-        (affordable, blocked)
+        let failure = if affordable.len() < open.len() {
+            HearFailure::BudgetSpent
+        } else {
+            aside.unwrap_or(HearFailure::Unavailable)
+        };
+        (affordable, failure)
     }
 
-    /// Counts an answer or a failure of slot `index`.
+    /// The slots named for `language` (or `*`) that hear it, in order.
+    fn hearing(&self, language: &str) -> Vec<usize> {
+        let names = self
+            .settings
+            .order
+            .get(language)
+            .or_else(|| self.settings.order.get("*"));
+        let Some(names) = names else {
+            return Vec::new();
+        };
+        names
+            .iter()
+            .filter_map(|name| self.slots.iter().position(|slot| &slot.name == name))
+            .filter(|index| {
+                self.slots.get(*index).is_some_and(|slot| {
+                    slot.languages
+                        .as_ref()
+                        .is_none_or(|languages| languages.iter().any(|known| known == language))
+                })
+            })
+            .collect()
+    }
+
+    /// Of `slots`, those not set aside at `now`; and why the first one set aside was.
+    fn not_aside(&self, slots: Vec<usize>, now: TimeMs) -> (Vec<usize>, Option<HearFailure>) {
+        let mut aside = None;
+        let open = slots
+            .into_iter()
+            .filter(|index| {
+                let why = self
+                    .slots
+                    .get(*index)
+                    .and_then(|slot| self.set_aside(slot, now));
+                if let Some(why) = why {
+                    let _first = aside.get_or_insert(why);
+                }
+                why.is_none()
+            })
+            .collect();
+        (open, aside)
+    }
+
+    /// Whether `slot` is not to be asked now, and why: its circuit open (with the reason it was
+    /// set aside at once, if it was), or set aside in the shared book.
+    fn set_aside(&self, slot: &Slot, now: TimeMs) -> Option<HearFailure> {
+        if slot.health.open_until.is_some_and(|until| now < until) {
+            return Some(slot.health.aside_for.unwrap_or(HearFailure::Unavailable));
+        }
+        self.spend
+            .as_ref()
+            .and_then(|(book, _tenant)| book.aside(&slot.name, wall_ms()))
+    }
+
+    /// Counts an answer or a failure of slot `index`. A key refused or a quota used up sets
+    /// the provider aside at once, here and in the shared book.
     fn count(&mut self, index: usize, outcome: Result<(), HearFailure>) {
         let now = self.clock.now();
+        let aside_ms = outcome.err().and_then(|why| self.aside_ms(why));
         let (open_after, cool_down) = (self.settings.open_after, self.settings.cool_down_ms);
         let Some(slot) = self.slots.get_mut(index) else {
             return;
         };
-        match outcome {
-            Ok(()) => {
-                slot.health.failures_in_row = 0;
-                slot.health.open_until = None;
-                slot.health.answered = slot.health.answered.saturating_add(1);
+        note_health(
+            &mut slot.health,
+            outcome,
+            (now, aside_ms),
+            (open_after, cool_down),
+        );
+        let name = slot.name.clone();
+        if let Some((book, _tenant)) = &self.spend {
+            match (outcome, aside_ms) {
+                (Err(why), Some(ms)) => book.set_aside(&name, why, wall_ms().saturating_add(ms)),
+                (Ok(()), _) => book.take_back(&name),
+                (Err(_), None) => {}
             }
-            // The clip's own fault says nothing of the provider's health.
-            Err(HearFailure::EmptyClip | HearFailure::Refused) => {}
-            Err(_) => {
-                slot.health.failures_in_row = slot.health.failures_in_row.saturating_add(1);
-                slot.health.failed = slot.health.failed.saturating_add(1);
-                if slot.health.failures_in_row >= open_after {
-                    slot.health.open_until = Some(TimeMs(now.0.saturating_add(cool_down)));
-                }
-            }
+        }
+    }
+
+    /// How long a failure sets its provider aside at once: a key refused for the auth
+    /// cool-down, a quota used up for its `Retry-After` (at most an hour) or the cool-down.
+    fn aside_ms(&self, why: HearFailure) -> Option<u64> {
+        match why {
+            HearFailure::Auth { .. } => Some(self.settings.auth_cool_down_ms),
+            HearFailure::Quota { retry_after_s, .. } => Some(
+                retry_after_s
+                    .map_or(self.settings.cool_down_ms, |seconds| {
+                        u64::from(seconds).saturating_mul(1_000)
+                    })
+                    .min(QUOTA_WAIT_MAX_MS),
+            ),
+            HearFailure::EmptyClip
+            | HearFailure::Refused
+            | HearFailure::Unavailable
+            | HearFailure::TimedOut
+            | HearFailure::Crashed
+            | HearFailure::Broken
+            | HearFailure::Error
+            | HearFailure::BudgetSpent
+            | HearFailure::Tls
+            | HearFailure::Rejected { .. }
+            | _ => None,
         }
     }
 
@@ -335,7 +335,7 @@ impl Router {
                 let mut asked = Request::new(&sound, sample_rate, &language, left);
                 asked.words = &words;
                 asked.part = part;
-                let heard = provider.hear_keyed(&asked, key);
+                let heard = provider.hear_diarized(&asked, key);
                 // Free before answering: the next clip must find the provider free once its
                 // answer is known.
                 drop(provider);
@@ -364,8 +364,7 @@ impl Router {
     ) -> (Call<'r, 'a>, mpsc::Receiver<MemberAnswer>) {
         let started = self.clock.now();
         let (sender, receiver) = mpsc::channel();
-        let (mut queue, budget_blocked) =
-            self.candidates(request.language, started, sound_ms(request));
+        let (mut queue, failure) = self.candidates(request.language, started, sound_ms(request));
         queue.reverse();
         let call = Call {
             request,
@@ -374,11 +373,7 @@ impl Router {
             queue,
             running: Vec::new(),
             first: None,
-            failure: if budget_blocked {
-                HearFailure::BudgetSpent
-            } else {
-                HearFailure::Unavailable
-            },
+            failure,
             hedged: false,
             sender,
         };
@@ -386,7 +381,7 @@ impl Router {
     }
 
     /// Hears one clip through the providers.
-    fn route(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
+    fn route(&mut self, request: &Request<'_>, key: u64) -> Result<Diarized, HearFailure> {
         refuse_empty(request)?;
         let (mut call, receiver) = self.call(request, key);
         loop {
@@ -421,7 +416,7 @@ impl Router {
     }
 
     /// Counts the answer of slot `index` and notes who gave it.
-    fn answered(&mut self, index: usize, call: &Call<'_, '_>, heard: HeardTimed) -> HeardTimed {
+    fn answered(&mut self, index: usize, call: &Call<'_, '_>, heard: Diarized) -> Diarized {
         self.count(index, Ok(()));
         let hedge = Some(index) != call.first;
         let provider = self
@@ -463,10 +458,15 @@ struct Call<'r, 'a> {
 }
 
 impl Call<'_, '_> {
-    /// Notes a provider's failure; a refusal is kept as the answer over other failures.
+    /// Notes a provider's failure; a refusal of the clip, or the budget spent, is kept as the
+    /// answer over other failures.
     fn failed(&mut self, index: usize, why: HearFailure) {
         self.running.retain(|running| *running != index);
-        if self.failure != HearFailure::Refused && self.failure != HearFailure::BudgetSpent {
+        let kept = matches!(
+            self.failure,
+            HearFailure::Refused | HearFailure::Rejected { .. } | HearFailure::BudgetSpent
+        );
+        if !kept {
             self.failure = why;
         }
     }
@@ -483,7 +483,7 @@ impl Call<'_, '_> {
 
 impl Recognise for Router {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        self.route(request, 0).map(|timed| timed.heard)
+        self.route(request, 0).map(|heard| heard.timed.heard)
     }
 
     fn hear_keyed(
@@ -491,6 +491,16 @@ impl Recognise for Router {
         request: &Request<'_>,
         request_key: u64,
     ) -> Result<HeardTimed, HearFailure> {
+        self.route(request, request_key).map(|heard| heard.timed)
+    }
+
+    /// The answering member's speaker turns come with its words, as it gave them: its labels
+    /// hold within this clip only.
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
         self.route(request, request_key)
     }
 }

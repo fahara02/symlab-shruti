@@ -22,7 +22,8 @@ When two collide, the higher one wins.
 8. **Any language, any layout.** Languages, word lists, decisive words, limits and recogniser order are settings.
 9. **Small and cheap to run.** An ordinary server without a graphics card is enough.
 
-Not goals: recording or archiving sound, telling speakers apart, translating, summarising, writing text for the user, voice
+Not goals: recording or archiving sound, telling speakers apart (Kantha's work: the hub's edge can carry its speaker
+turns, `[kantha]`, beside the words and never in them), translating, summarising, writing text for the user, voice
 commands for the rest of an application, training models, a user interface beyond the demo.
 
 ## Languages, in this order
