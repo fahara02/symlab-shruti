@@ -8,8 +8,6 @@
     clippy::panic,
     clippy::as_conversions,
     clippy::arithmetic_side_effects,
-    clippy::cognitive_complexity,
-    clippy::too_many_lines,
     missing_docs,
     unused_results
 )]
