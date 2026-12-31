@@ -469,6 +469,6 @@ Rows the hub has not confirmed are never evicted to make room for the quota. The
 
 ## Coming next
 
-- **Speaker turns from the recogniser** (`turns: [{ fromWord, toWord, label, confidence? }]`), through the recogniser
-  router, as the recogniser gave them.
+- Enrolled voices for speakers: a host handing its voiceprints in when a dictation opens, so `speakers.people` can
+  name `enrolled` ids (speakers themselves are in this release: `docs/protocol.md`, "Speakers").
 - After a hub restart, a rebuilt dictation's list entry has no profile, tenant or label yet.

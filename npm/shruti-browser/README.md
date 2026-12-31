@@ -42,6 +42,7 @@ const shruti = await openShrutiBrowser({
 const dictation = await shruti.attach(dictationIdFromYourServer, "speaker");
 dictation.onState((state) => render(state)); // speaking, paused, speakerElsewhere, micElsewhere, speakerGone, …
 dictation.onMessage((message) => apply(message)); // hub events, live words, readiness
+dictation.onSpeakers((speakers) => show(speakers)); // who spoke a part's words, when the hub has [kantha]
 
 const { port1, port2 } = new MessageChannel();
 const capture = await startCapture(track, { sink: port1 });

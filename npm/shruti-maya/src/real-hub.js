@@ -3,7 +3,10 @@
 // reached through the fault proxy. It can be killed (SIGKILL) and started again on the same
 // journal, or drained (the admin's call or SIGTERM) and started again. With `host`, Maya also
 // plays the host: the identify and authorise hooks, the admin listener's token, and a sound sink
-// for forwarded parts.
+// for forwarded parts. With `speakers`, the hub has `[kantha]` on: the scripted recogniser's
+// speaker of each word is read (`answer.word_speaker`), and its Kantha sidecar is one that fails
+// at once (its budget long), so nothing may wait for it; a hub built without the cargo feature
+// `kantha` refuses that config, and the scenario is skipped.
 
 import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -123,6 +126,9 @@ export async function startRealHub(run, o = {}) {
   const names = o.recognisers ?? ["maya"];
   const recognisers = [];
   for (const name of names) recognisers.push({ name, served: await serveScript(run.hearing, name) });
+  const answer = o.speakers
+    ? `answer = { text = "text", words = "words", word_start = "start", word_end = "end", word_speaker = "speaker" }`
+    : `answer = { text = "text" }`;
   const host = o.host || o.forwardSound ? await startHost(o.host ?? {}) : null;
   const adminPort = o.admin || host ? await freePort() : null;
   const profile = o.profile ?? "maya";
@@ -169,7 +175,16 @@ kind = "http-json"
 url = "${served.url}"
 allow_plain_http = true
 word_list = { sent = "query", name = "keyterms" }
-answer = { text = "text" }
+${answer}
+
+`;
+  }
+  if (o.speakers) {
+    const failing = fileURLToPath(new URL("./kantha-failing-sidecar.js", import.meta.url));
+    config += `[kantha]
+command = ${toml(process.execPath)}
+arguments = [${toml(failing)}]
+budget_ms = 30000
 
 `;
   }
@@ -215,7 +230,12 @@ timeout_ms = 5000
     // An exit Maya caused is no crash: a kill, or a drain that ended with 0.
     child.on("exit", (code, signal) => hub.exits.push({ at: Date.now(), code, signal, killed: child.mayaKilled === true || (child.mayaDrained === true && code === 0) }));
     for (let i = 0; i < 300; i++) {
-      if (child.exitCode !== null) throw new Error(`shruti-server ended at start (${child.exitCode}): ${hub.stderr.slice(-2000)}`);
+      if (child.exitCode !== null) {
+        if (hub.stderr.includes("built without the cargo feature `kantha`")) {
+          throw Object.assign(new Error("no kantha"), { mayaSkip: "the hub was built without the kantha feature" });
+        }
+        throw new Error(`shruti-server ended at start (${child.exitCode}): ${hub.stderr.slice(-2000)}`);
+      }
       if ((await reachable(port)) && (!adminPort || (await reachable(adminPort)))) return;
       await new Promise((r) => setTimeout(r, 100));
     }

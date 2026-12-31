@@ -36,6 +36,7 @@ impl Room {
         } else {
             messages.extend(after.iter().cloned().map(ServerMessage::Event));
         }
+        messages.extend(self.speakers.messages());
         messages.push(ServerMessage::Readiness(Box::new(self.readiness.clone())));
         if let (Role::Speaker, Some(note)) = (role, self.resend) {
             messages.push(ServerMessage::Note(note));

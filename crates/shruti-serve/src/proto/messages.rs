@@ -52,7 +52,8 @@ pub fn envelope(message: &ServerMessage) -> wire::ServerEnvelope {
             Message::HandingOver(wire::HandingOver { wait_ms: *wait_ms })
         }
         // A message added to shruti-server after this crate is sent as an empty envelope.
-        _ => return wire::ServerEnvelope { message: None },
+        // `speakers` has no place in gRPC yet: the stream leaves it out.
+        ServerMessage::Speakers(_) | _ => return wire::ServerEnvelope { message: None },
     };
     wire::ServerEnvelope {
         message: Some(message),

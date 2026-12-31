@@ -6,7 +6,21 @@
 // which cuts, keeps and sends. Messages to and from the hub are those of
 // @fhr-den/symlab-shruti-client (docs/protocol.md).
 
-import type { Command, Hello, Role, ServerMessage, Transport } from "@fhr-den/symlab-shruti-client";
+import type {
+  Command,
+  Hello,
+  Role,
+  ServerMessage,
+  Speakers,
+  Transport,
+} from "@fhr-den/symlab-shruti-client";
+
+export type {
+  SpeakerPerson,
+  Speakers,
+  SpeakersMessage,
+  SpeakerTurn,
+} from "@fhr-den/symlab-shruti-client";
 
 export type { Command, Role, ServerMessage, Transport };
 
@@ -411,6 +425,19 @@ export interface DictationHandle {
    * the part's {@link DiscardedMarks}.
    */
   onMessage(listener: (message: ServerMessage) => void): () => void;
+  /**
+   * Who spoke each part's words, when the hub has speakers on (`[kantha]`): a part's
+   * {@link Speakers} after its phrase (from your `label`s, the recognisers' own speaker turns
+   * and Kantha's sidecar, a label winning), later or not at all; a phrase never waits for them.
+   * Map a speaker to a person through its `role` (your label) or `enrolled` id. Each also comes
+   * to `onMessage` as `{ kind: "speakers", speakers }`.
+   */
+  onSpeakers(listener: (speakers: Speakers) => void): () => void;
+  /**
+   * The last speakers of each part this tab knows, by part: those the worker held when this tab
+   * attached, and every one since.
+   */
+  speakers(): Speakers[];
   /**
    * Start speaking here with Ison's sink port (`startCapture({ sink })`). `source` names the capture
    * source: "mic" (default; one per device), "mic:<deviceId>" for another microphone, "remote" for

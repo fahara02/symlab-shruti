@@ -53,6 +53,7 @@ pub struct ScribeSettings {
     pub(super) sound_bytes_max: u64,
     pub(super) keyterms_max: usize,
     pub(super) accepts: Vec<SoundFormat>,
+    pub(super) diarize: bool,
 }
 
 impl ScribeSettings {
@@ -69,6 +70,7 @@ impl ScribeSettings {
             sound_bytes_max: SOUND_BYTES_DEFAULT,
             keyterms_max: SCRIBE_KEYTERMS_DEFAULT,
             accepts: SCRIBE_ACCEPTS.to_vec(),
+            diarize: false,
         }
     }
 
@@ -190,6 +192,20 @@ impl ScribeSettings {
         &self.accepts
     }
 
+    /// Asks the service to tell speakers apart (`diarize=true`), and passes the speaker of each
+    /// word (`speaker_id`) through as speaker turns. Off unless set: a request without it is
+    /// unchanged.
+    #[must_use]
+    pub fn with_diarize(self, diarize: bool) -> ScribeSettings {
+        ScribeSettings { diarize, ..self }
+    }
+
+    /// Whether the service is asked to tell speakers apart.
+    #[must_use]
+    pub const fn diarize(&self) -> bool {
+        self.diarize
+    }
+
     /// The whole address requests go to.
     pub(super) fn endpoint(&self) -> String {
         format!("{}{SCRIBE_PATH}", self.address)
@@ -207,6 +223,7 @@ impl fmt::Debug for ScribeSettings {
             .field("answer_bytes_max", &self.answer_bytes_max)
             .field("sound_bytes_max", &self.sound_bytes_max)
             .field("keyterms_max", &self.keyterms_max)
+            .field("diarize", &self.diarize)
             .finish_non_exhaustive()
     }
 }

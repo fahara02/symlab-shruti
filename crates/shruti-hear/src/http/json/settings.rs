@@ -191,6 +191,9 @@ pub struct HttpJsonSettings {
     pub(crate) word_list_off: Vec<String>,
     pub(crate) word_list_max: usize,
     pub(crate) answer: AnswerPaths,
+    /// A word's speaker label, read from each word when set: the recogniser's diarization,
+    /// passed through as speaker turns.
+    pub(crate) word_speaker: Option<String>,
     pub(crate) connect_timeout: DurationMs,
     pub(crate) plain_http: bool,
     pub(crate) answer_bytes_max: u64,

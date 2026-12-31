@@ -124,12 +124,15 @@ fn start(served: Arc<Served>, link: Link, stream: Streaming<ClientEnvelope>) -> 
         duplex::run(served, link, (pump, control), reads).await;
         let _no_one_waits = left.send(());
     }));
-    let messages = ReceiverStream::new(out).map(|outgoing| match outgoing {
-        // gRPC's messages have no place for marks yet: the phrase goes as it is.
-        Outgoing::Message(message) | Outgoing::Marked(message, _) => Ok(envelope(&message)),
-        Outgoing::Synced(ask) => Ok(synced(ask)),
-        Outgoing::Problem(problem) => Err(Status::invalid_argument(problem)),
-    });
+    let messages = ReceiverStream::new(out)
+        .map(|outgoing| match outgoing {
+            // gRPC's messages have no place for marks yet: the phrase goes as it is.
+            Outgoing::Message(message) | Outgoing::Marked(message, _) => Ok(envelope(&message)),
+            Outgoing::Synced(ask) => Ok(synced(ask)),
+            Outgoing::Problem(problem) => Err(Status::invalid_argument(problem)),
+        })
+        // A message gRPC has no place for yet (`speakers`) is not sent as an empty envelope.
+        .filter(|sent| std::future::ready(!matches!(sent, Ok(ServerEnvelope { message: None }))));
     // The stream ends only once the client is detached, so a client that saw it end may attach
     // again at once.
     let detached = futures_util::stream::once(async move {

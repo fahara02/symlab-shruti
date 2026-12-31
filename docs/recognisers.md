@@ -95,6 +95,27 @@ driver passes the times on (`WishAnswer::HeardTimed`) only when they fit the tex
 brought back to it). Times that do not fit are dropped and the text is answered alone, so a server
 that counts words its own way never costs the text.
 
+### Speaker turns (diarization)
+
+Some recognisers can say who spoke each word. With a hub's speakers on (`[kantha]`, `docs/server.md`), such a
+recogniser's speaker turns are passed through as it gave them (`Recognise::hear_diarized`, `shruti_hear::Diarized`):
+runs of words with the recogniser's own label, which mean the same speaker only within that request. Kantha's resolver
+turns them into the dictation's speakers; a host's `label` wins over them. Off unless a recogniser is set to:
+
+| Recogniser | Config | What is asked | What is read |
+|---|---|---|---|
+| `scribe` (ElevenLabs Speech to Text, batch) | `diarize = true` | the form field `diarize=true` | each word's `speaker_id` (`speaker_0`, …) |
+| `deepgram` (pre-recorded) | `diarize = true`, `diarize_model = "latest"` (the default; `v1`, `v2`) | the query `diarize_model=…` (never the deprecated `diarize=true`, and never both: Deepgram refuses that) | each word's `speaker` (0, 1, …) and `speaker_confidence` (0 to 1) |
+| `http-json` | `answer.word_speaker = "<path in a word>"`, and a fixed field that asks the server for it (`fields`) | what the fixed field says | each word's label at the path (a string, or a whole number) |
+| `openrouter`, `http`, `native` | none | | |
+
+Turns come only with words that are the text's words one by one; a label that is not 1 to 64 ASCII letters, digits,
+`-`, `_`, `.` or `:` is left out. A part's turns become samples through the phrase's word times, so a recogniser that
+gives no word times gives no turns. Sources: ElevenLabs,
+<https://elevenlabs.io/docs/api-reference/speech-to-text/convert>; Deepgram,
+<https://developers.deepgram.com/docs/diarization>. A provider's diarization may cost more: ask for it only where it
+is used.
+
 ### Privacy and keys
 
 - No sound, word, heard text or key goes into a log, an error or a `Debug` form. Keys and the values

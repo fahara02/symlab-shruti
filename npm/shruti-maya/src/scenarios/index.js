@@ -21,8 +21,9 @@ import s17 from "./s17-mic-lost.js";
 import s18 from "./s18-device-change.js";
 import s19 from "./s19-dropped-quanta.js";
 import s20 from "./s20-sankshep.js";
+import s21 from "./s21-speakers.js";
 import { MATRIX_TESTS, MATRIX } from "./matrix.js";
 
-export const SCENARIOS = [s01, s02, s03, s04, s04h, s05, s06, s07, s08, s09, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, ...MATRIX_TESTS];
+export const SCENARIOS = [s01, s02, s03, s04, s04h, s05, s06, s07, s08, s09, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, ...MATRIX_TESTS];
 
 export { MATRIX };

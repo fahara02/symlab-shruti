@@ -13,7 +13,9 @@ mod wire;
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use shruti_hear::{HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty};
+use shruti_hear::{
+    Diarized, HearFailure, Heard, HeardTimed, Recognise, Request, SoundFormat, refuse_empty,
+};
 
 pub use settings::{
     DEEPGRAM_ACCEPTS, DEEPGRAM_ADDRESS, DEEPGRAM_ANSWER_BYTES_DEFAULT, DEEPGRAM_ANSWER_BYTES_MAX,
@@ -59,7 +61,7 @@ impl DeepgramProvider {
     }
 
     /// Hears one clip: checks it, then makes one exchange ended by the budget.
-    fn hear_timed(&self, request: &Request<'_>) -> Result<HeardTimed, HearFailure> {
+    fn hear_timed(&self, request: &Request<'_>) -> Result<Diarized, HearFailure> {
         refuse_empty(request)?;
         let deadline = Instant::now()
             .checked_add(Duration::from_millis(request.budget.0))
@@ -90,7 +92,12 @@ impl DeepgramProvider {
             .limit(self.settings.answer_bytes_max)
             .read_to_vec()
             .map_err(|error| failure_of_error(&error))?;
-        heard_of(&body)
+        let heard = heard_of(&body)?;
+        Ok(if self.settings.diarize_model.is_some() {
+            heard
+        } else {
+            Diarized::new(heard.timed)
+        })
     }
 
     /// Sends the clip's file (its bytes and MIME type), in the request's language with its key
@@ -119,6 +126,9 @@ impl DeepgramProvider {
             .query("model", &self.settings.model)
             .query("language", request.language)
             .query("smart_format", smart_format);
+        if let Some(model) = &self.settings.diarize_model {
+            builder = builder.query("diarize_model", model);
+        }
         for term in &terms {
             builder = builder.query("keyterm", term);
         }
@@ -136,7 +146,7 @@ impl DeepgramProvider {
 
 impl Recognise for DeepgramProvider {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        self.hear_timed(request).map(|timed| timed.heard)
+        self.hear_timed(request).map(|heard| heard.timed.heard)
     }
 
     fn hear_keyed(
@@ -144,6 +154,15 @@ impl Recognise for DeepgramProvider {
         request: &Request<'_>,
         request_key: u64,
     ) -> Result<HeardTimed, HearFailure> {
+        let _unused = request_key;
+        self.hear_timed(request).map(|heard| heard.timed)
+    }
+
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
         let _unused = request_key;
         self.hear_timed(request)
     }

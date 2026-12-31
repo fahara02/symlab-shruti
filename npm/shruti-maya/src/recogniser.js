@@ -4,7 +4,14 @@
 //
 // It never invents words: a part whose sound has no voice (mean level under SILENCE_MEAN) is
 // answered with empty text, and every call is logged (length, level, word list) so a scenario
-// can check that no silence and no scrap under 250 ms reached it.
+// can check that no silence and no scrap under 250 ms reached it. With `speakers`, it also says
+// who spoke each word, as a recogniser's diarization does: the words spread evenly over the clip,
+// the first `wordsOfFirst(n)` by "spk_0" and the rest by "spk_1".
+
+/** The words of the first speaker of a part of `n` words: always more than the second's. */
+export function wordsOfFirst(n) {
+  return Math.min(n, Math.ceil((n + 1) / 2));
+}
 
 import http from "node:http";
 import { createHash } from "node:crypto";
@@ -23,7 +30,7 @@ function meanAbs(samples) {
  * A script from a generator. `latency`: [lo, hi] ms per call; `failChance`: the chance a call
  * fails (a 503 over HTTP); `down(name)`: whether that recogniser is down now.
  */
-export function script(rand, { latency = [20, 120], failChance = 0, down = () => false } = {}) {
+export function script(rand, { latency = [20, 120], failChance = 0, down = () => false, speakers = false } = {}) {
   const calls = [];
   const delays = rand.fork("latency");
   const failures = rand.fork("failures");
@@ -42,7 +49,18 @@ export function script(rand, { latency = [20, 120], failChance = 0, down = () =>
       const count = 2 + (digest[0] % 5);
       const words = [];
       for (let i = 0; i < count; i++) words.push(WORDS[digest[1 + i] % WORDS.length]);
-      return { text: words.join(" "), latencyMs, fail: false };
+      const answer = { text: words.join(" "), latencyMs, fail: false };
+      if (speakers) {
+        const seconds = samples.length / 16_000;
+        const first = wordsOfFirst(words.length);
+        answer.words = words.map((text, i) => ({
+          text,
+          start: Number(((i * seconds) / words.length).toFixed(3)),
+          end: Number((((i + 1) * seconds) / words.length).toFixed(3)),
+          speaker: i < first ? "spk_0" : "spk_1",
+        }));
+      }
+      return answer;
     },
   };
 }
@@ -87,7 +105,7 @@ export function serveScript(hearing, name = "maya") {
           return;
         }
         response.writeHead(200, { "content-type": "application/json" });
-        response.end(JSON.stringify({ text: answer.text }));
+        response.end(JSON.stringify(answer.words ? { text: answer.text, words: answer.words } : { text: answer.text }));
       }, answer.latencyMs);
     });
   });

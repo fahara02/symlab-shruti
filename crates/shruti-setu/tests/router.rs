@@ -1,6 +1,8 @@
 //! The router's choices: order by language, failing over, the circuit, hedging, key-term
 //! limits and the budget.
 #![allow(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
@@ -288,4 +290,56 @@ fn a_tenant_day_is_held_on_metered_providers_only_and_days_begin_again() {
 
 fn router_over(providers: Vec<Fake>, names: &[&str]) -> Router {
     router(providers, RouterSettings::in_order(names))
+}
+
+/// A provider that answers "one two" and says who spoke each word.
+struct Diarizing;
+
+impl Recognise for Diarizing {
+    fn hear(&mut self, _request: &Request<'_>) -> Result<Heard, HearFailure> {
+        Ok(Heard {
+            text: Spoken::new("one two".to_owned()),
+            confidence: None,
+        })
+    }
+
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        key: u64,
+    ) -> Result<shruti_hear::Diarized, HearFailure> {
+        let timed = self.hear_keyed(request, key)?;
+        let turns = vec![
+            shruti_hear::SpeakerTurn::new((0, 0), "spk_0", None).unwrap(),
+            shruti_hear::SpeakerTurn::new((1, 1), "spk_1", None).unwrap(),
+        ];
+        Ok(shruti_hear::Diarized::new(timed).with_turns(turns))
+    }
+}
+
+impl Provider for Diarizing {
+    fn name(&self) -> &str {
+        "d"
+    }
+}
+
+// covers: REQ-SPEAKERS-004
+#[test]
+fn the_answering_members_speaker_turns_pass_through_the_router_and_its_name() {
+    let named = shruti_setu::Named::new("named", 100, Box::new(Diarizing));
+    let mut router = Router::new(
+        vec![
+            Box::new(Fake::new("a").failing(HearFailure::Unavailable)),
+            Box::new(named),
+        ],
+        RouterSettings::in_order(&["a", "named"]),
+        Box::new(SystemClock::new()),
+    )
+    .unwrap();
+    let request = Request::new(&SOUND, SampleRate(16_000), "en", DurationMs(2_000));
+    let heard = router.hear_diarized(&request, 3).unwrap();
+    assert_eq!(heard.timed.heard.text.as_str(), "one two");
+    let labels: Vec<&str> = heard.turns.iter().map(|turn| turn.label.as_str()).collect();
+    assert_eq!(labels, ["spk_0", "spk_1"]);
+    assert_eq!(router.last_answered().unwrap().provider, "named");
 }

@@ -1,6 +1,8 @@
 //! The Deepgram provider against a fake Deepgram on this computer: what it sends, how it reads
 //! the answer, and how each way of going wrong is named.
 #![allow(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
@@ -405,5 +407,56 @@ fn settings_that_cannot_be_sent_are_refused() {
     assert_eq!(
         Secret::new(String::new()).err(),
         Some(HttpSetupError::BadKey)
+    );
+}
+
+// covers: REQ-SPEAKERS-003
+#[test]
+fn diarization_is_asked_for_only_when_set_and_its_speakers_pass_through() {
+    const SPOKEN: &str = r#"{"results":{"channels":[{"alternatives":[{
+      "transcript":"Open the valve","confidence":0.98,"words":[
+      {"word":"open","start":0.08,"end":0.4,"speaker":0,"speaker_confidence":0.91},
+      {"word":"the","start":0.4,"end":0.52,"speaker":1,"speaker_confidence":0.7},
+      {"word":"valve","start":0.52,"end":1.1,"speaker":1,"speaker_confidence":0.65}]}]}]}}"#;
+    let server = Server::start(|_| reply(200, SPOKEN));
+    let mut plain = provider(&server);
+    assert_eq!(plain.settings().diarize_model(), None);
+    let unasked = plain.hear_diarized(&request("en", &[], 5_000), 7).unwrap();
+    assert!(unasked.turns.is_empty(), "no turns unless asked");
+    assert!(server.seen()[0].values("diarize_model").is_empty());
+    assert!(server.seen()[0].values("diarize").is_empty());
+    let asked = settings(&server.address)
+        .with_diarize_model("latest")
+        .unwrap();
+    let heard = DeepgramProvider::new(asked)
+        .hear_diarized(&request("en", &[], 5_000), 7)
+        .unwrap();
+    assert_eq!(server.seen()[1].values("diarize_model"), ["latest"]);
+    assert!(
+        server.seen()[1].values("diarize").is_empty(),
+        "never the deprecated flag"
+    );
+    let turns: Vec<(u32, u32, &str, Option<Permille>)> = heard
+        .turns
+        .iter()
+        .map(|turn| {
+            (
+                turn.from_word,
+                turn.to_word,
+                turn.label.as_str(),
+                turn.confidence,
+            )
+        })
+        .collect();
+    assert_eq!(
+        turns,
+        vec![
+            (0, 0, "0", Permille::new(910)),
+            (1, 2, "1", Permille::new(650)),
+        ]
+    );
+    assert_eq!(
+        settings(&server.address).with_diarize_model("v 2"),
+        Err(HttpSetupError::BadModel)
     );
 }

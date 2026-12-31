@@ -12,5 +12,18 @@ categories.workspace = true
 readme = "README.md"
 publish = true
 
+[features]
+# The diarization error rate (DER) beside WER, with Kantha's own scoring (kantha-core): whole
+# samples, the exact one-to-one mapping of speakers, half-up rounding. Off by default.
+kantha = ["dep:kantha-core"]
+
+[dependencies]
+# Kantha's pure core: DER and RTTM. No dependency of its own. MIT.
+kantha-core = { version = "1", optional = true }
+
+[dev-dependencies]
+# The shared DER vectors (tests/der/vectors.json), read in the tests only. MIT OR Apache-2.0.
+serde_json = "=1.0.157"
+
 [lints]
 workspace = true
