@@ -141,13 +141,18 @@ mod tests {
 
     // covers: REQ-SERVER-040
     #[test]
-    fn details_and_an_ack_read_back_and_nothing_else_does() {
-        let bytes = details().encode();
-        assert_eq!(Details::decode(&bytes), Ok(details()));
+    fn details_read_back_whole_and_empty() {
+        assert_eq!(Details::decode(&details().encode()), Ok(details()));
         assert_eq!(
             Details::decode(&Details::default().encode()),
             Ok(Details::default())
         );
+    }
+
+    // covers: REQ-SERVER-040
+    #[test]
+    fn details_cut_short_longer_or_of_another_version_do_not_read() {
+        let bytes = details().encode();
         let short = bytes
             .get(..bytes.len().saturating_sub(1))
             .unwrap_or_default();
@@ -155,7 +160,7 @@ mod tests {
         let mut longer = bytes.clone();
         longer.push(0);
         assert!(Details::decode(&longer).is_err());
-        let mut other = bytes.clone();
+        let mut other = bytes;
         if let Some(version) = other.get_mut(2) {
             *version = 2;
         }
@@ -163,6 +168,12 @@ mod tests {
             Details::decode(&other),
             Err(DecodeError::UnknownVersion { found: 2 })
         );
+    }
+
+    // covers: REQ-SERVER-040
+    #[test]
+    fn an_ack_reads_back_and_is_never_taken_for_details_or_a_hold() {
+        let bytes = details().encode();
         let acked = encode_acked(Seq(41));
         assert_eq!(decode_acked(&acked), Ok(Seq(41)));
         assert!(decode_acked(&bytes).is_err(), "details are not an ack");

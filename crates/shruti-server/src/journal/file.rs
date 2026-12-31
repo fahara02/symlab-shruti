@@ -478,20 +478,12 @@ mod tests {
     }
     // covers: REQ-SERVER-040
     #[test]
-    fn details_and_the_ack_are_kept_beside_the_journal_and_left_ones_are_tidied() {
+    fn details_and_the_ack_are_kept_beside_the_journal() {
         let folder = folder("beside");
         let mut journal = FileJournal::open(&folder).unwrap();
         let id = DictationId::parse("d-meta").unwrap();
         journal.append(&id, b"events").unwrap();
-        journal
-            .keep_beside(&id, Beside::Details, Some(b"details"))
-            .unwrap();
-        journal
-            .keep_beside(&id, Beside::Acked, Some(b"one"))
-            .unwrap();
-        journal
-            .keep_beside(&id, Beside::Acked, Some(b"two"))
-            .unwrap();
+        keep_both(&mut journal, &id, b"details", &[b"one", b"two"]);
         assert_eq!(
             journal.beside(&id, Beside::Details).unwrap(),
             Some(b"details".to_vec())
@@ -504,15 +496,24 @@ mod tests {
         assert!(folder.join("d-meta.journal.acks").exists());
         assert_eq!(journal.records(&id).unwrap(), vec![b"events".to_vec()]);
         assert_eq!(journal.dictations().unwrap(), vec![id.clone()]);
-        // What an older hub leaves: a journal deleted without its details and ack, and a
-        // temporary file a crash cut short.
+        journal.delete(&id).unwrap();
+        assert_eq!(journal.beside(&id, Beside::Details).unwrap(), None);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        let _cleaned = fs::remove_dir_all(&folder);
+    }
+
+    // covers: REQ-SERVER-040
+    #[test]
+    fn what_an_older_hub_or_a_crash_left_is_tidied_and_the_rest_kept() {
+        let folder = folder("tidy");
+        let mut journal = FileJournal::open(&folder).unwrap();
+        let id = DictationId::parse("d-meta").unwrap();
+        journal.append(&id, b"events").unwrap();
+        keep_both(&mut journal, &id, b"details", &[b"two"]);
+        // A journal an older hub deleted without its details and ack, and a temporary file a
+        // crash cut short.
         let left = DictationId::parse("d-left").unwrap();
-        journal
-            .keep_beside(&left, Beside::Details, Some(b"left"))
-            .unwrap();
-        journal
-            .keep_beside(&left, Beside::Acked, Some(b"left"))
-            .unwrap();
+        keep_both(&mut journal, &left, b"left", &[b"left"]);
         fs::write(folder.join("d-meta.journal.acks.tmp"), b"torn").unwrap();
         fs::write(folder.join("other.txt"), b"not ours").unwrap();
         journal.tidy().unwrap();
@@ -527,10 +528,16 @@ mod tests {
             journal.beside(&id, Beside::Acked).unwrap(),
             Some(b"two".to_vec())
         );
-        fs::remove_file(folder.join("other.txt")).unwrap();
-        journal.delete(&id).unwrap();
-        assert_eq!(journal.beside(&id, Beside::Details).unwrap(), None);
-        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         let _cleaned = fs::remove_dir_all(&folder);
+    }
+
+    /// Keeps the details, then each ack in turn, beside the dictation's journal.
+    fn keep_both(journal: &mut FileJournal, id: &DictationId, details: &[u8], acks: &[&[u8]]) {
+        journal
+            .keep_beside(id, Beside::Details, Some(details))
+            .unwrap();
+        for ack in acks {
+            journal.keep_beside(id, Beside::Acked, Some(ack)).unwrap();
+        }
     }
 }
