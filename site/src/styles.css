@@ -329,17 +329,6 @@ button.primary {
   margin-bottom: 6px;
 }
 
-.step {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  font-size: 10px;
-  letter-spacing: 0;
-}
-
 .line-body {
   min-height: 1.4em;
   border-bottom: 1.5px dashed var(--rule);
@@ -387,17 +376,30 @@ button.primary {
   font-weight: 650;
 }
 
-body[data-state="listening"] .card[data-active="name"] .name .step,
-body[data-state="listening"] .card[data-active="wish"] .wish .step {
+/* The lit line's label carries an amber dot; it breathes while the page listens. */
+.card[data-active="name"] .name .line-label::before,
+.card[data-active="wish"] .wish .line-label::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   background: var(--amber);
-  border-color: var(--amber);
-  color: var(--paper);
+}
+
+.card[data-active="name"] .name .line-label,
+.card[data-active="wish"] .wish .line-label {
+  color: var(--amber-ink);
+}
+
+body[data-state="listening"] .card[data-active="name"] .name .line-label::before,
+body[data-state="listening"] .card[data-active="wish"] .wish .line-label::before {
   animation: breathe 1.4s ease-in-out infinite;
 }
 
 @keyframes breathe {
   50% {
-    transform: scale(1.18);
+    transform: scale(1.5);
+    opacity: 0.55;
   }
 }
 
