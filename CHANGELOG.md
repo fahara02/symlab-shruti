@@ -263,6 +263,25 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Fixed
 
+- `shruti-hear`, `shruti-setu`, `shruti-serve`: a recogniser provider's refusal of its key can be told apart from an
+  outage. A 401 or 403 was filed as `unavailable`, the same as no connection, with nothing logged, so a host could not
+  tell a bad or expired key from a network failure. `HearFailure` (non-exhaustive) gains `Auth { status }` (401, 403),
+  `Quota { status, retry_after_s }` (402, 429, with the provider's `Retry-After`), `Rejected { status }` (any other
+  4xx) and `Tls` (a TLS handshake that failed); only no connection, a name not found, a time-out and 5xx stay
+  `Unavailable`. One reading for every maker, `HearFailure::of_http_status`: the HTTP and JSON recognisers, Scribe,
+  Deepgram, OpenRouter, and the Scribe Realtime and Soniox handshakes and messages. The core sees `Auth`, `Quota` and
+  `Rejected` as `refused`, `Tls` as `unavailable`; no part is dropped for any of them.
+  The hub counts `shruti_hearings_total{outcome="refused"}`, the engine's fault as
+  `shruti_recogniser_faults_total{kind="hearingFailed",why="auth"}` (or `quota`, `tls`, `rejected`), and every failure,
+  a router's members under their own names, in the new `shruti_recogniser_failures_total{recogniser,why,status}`. It
+  logs one `recogniser-failing` line per recogniser and reason (the first at once, then at most one a minute with the
+  count), never a key, header, address or sound, and raises a Nadi alert (`budget: "recogniserAuth"`, `why: "auth"`)
+  while a recogniser fails on its key. A `setu` router sets a member that refused its key aside at once for
+  `auth_cool_down_seconds` (600 by default; `RouterSettings::setting_aside_on_auth`) and one whose quota is used up for
+  its `Retry-After` (at most an hour), for every dictation's router through the shared spend book
+  (`SpendBook::set_aside`, `aside`, `take_back`; `Health::aside_for`), and asks the next member. `docs/server.md`
+  says the binary checks certificates against the system's CA store, so a slim container image must install
+  `ca-certificates` (without it every provider fails as `why="tls"`).
 - `shruti-serve`: P13 (restart to the first resumed frame) is timed only for the dictations the hub rebuilt from its
   journal at its start, each once, by its own first resumed frame. Before, the first resumed frame of any dictation
   took it: a speaker attaching again after a takeover or a tab handing over, long after a start that had rebuilt some

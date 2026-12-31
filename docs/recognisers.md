@@ -80,8 +80,12 @@ to this computer only (the name `localhost`, or a loopback address such as `127.
 | What happened | `HearFailure` | The core counts it as |
 |---|---|---|
 | Empty clip (refused before anything is sent) | `EmptyClip` | refused |
-| 4xx, other than below; a language code or clip size not sendable | `Refused` | refused |
-| 401, 403, 404, 429; 5xx; connection refused or reset; host not found; TLS failure | `Unavailable` | unavailable |
+| A language code or clip size not sendable | `Refused` | refused |
+| 401, 403: the key refused | `Auth { status }` | refused |
+| 402, 429: a quota, rate or credit used up | `Quota { status, retry_after_s }` (from `Retry-After`) | refused |
+| Any other 4xx (a bad request or sound) | `Rejected { status }` | refused |
+| A TLS handshake that failed (a certificate not trusted, or no trusted roots) | `Tls` | unavailable |
+| 5xx; connection refused or reset; host not found | `Unavailable` | unavailable |
 | The budget ran out; 408 | `TimedOut` | error |
 | Not JSON, no `text`, an answer too long, a broken exchange, a redirect | `Broken` | error |
 | Anything else | `Error` | error |
@@ -177,8 +181,8 @@ What it makes of the answer:
   and the core ends the part as heard nothing (see the guide, "Silence, short words and provisional
   answers").
 - **The provisional flag** marks the answer provisional: its words are shown "to confirm".
-- **Any status but 200** is a failure as `HttpRecogniser` maps it (`Refused`, `Unavailable`,
-  `TimedOut`, `Broken`), so the core asks the next recogniser.
+- **Any status but 200** is a failure as `HttpRecogniser` maps it (`Auth`, `Quota`, `Rejected`,
+  `Unavailable`, `TimedOut`, `Broken`), so the core asks the next recogniser.
 
 The server's config file sets one up with `kind = "http-json"` (see [server.md](server.md)).
 

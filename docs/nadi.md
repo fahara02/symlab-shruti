@@ -154,6 +154,21 @@ a count in `shruti_alerts_total{budget}`, and an item in the next committer's pu
   "site": "north-1" }
 ```
 
+A recogniser failing on its key (the provider answered 401 or 403, or its streaming service said so) raises an alert
+too, with the same reason as the metrics (`why` in `shruti_recogniser_failures_total` and
+`shruti_recogniser_faults_total`, see [server.md](server.md#why-a-recogniser-fails)): at its first refusal, then at
+most once a minute while it goes on, with the count of refusals since the last. It is one log line
+(`shruti-server: alert budget=recogniserAuth recogniser=scribe why=auth status=401 count=1`), a count in
+`shruti_alerts_total{budget="recogniserAuth"}`, and an item in the committer's pull:
+
+```json
+{ "kind": "alert", "budget": "recogniserAuth", "recogniser": "scribe", "why": "auth", "status": 401,
+  "count": 1, "site": "north-1" }
+```
+
+`status` is `null` when the refusal came as the service's own message rather than an HTTP status. The recogniser's
+name is the config's; no key, header or address is in it.
+
 Who is told is the host's to decide.
 
 ## OTLP export
