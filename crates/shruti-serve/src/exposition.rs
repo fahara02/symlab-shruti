@@ -279,6 +279,25 @@ fn recogniser_families(counts: &Counts) -> Vec<Family> {
                 *value,
             )
         });
+    vec![
+        Family {
+            name: "shruti_hearings_total",
+            help: "Hearings by recogniser and outcome (answered or the failure).",
+            kind: "counter",
+            samples: hearings.collect(),
+        },
+        Family {
+            name: "shruti_recogniser_faults_total",
+            help: "Faults the engine met with a recogniser's hearing, by recogniser, kind and why.",
+            kind: "counter",
+            samples: faults.collect(),
+        },
+        failure_family(counts),
+    ]
+}
+
+/// Every failure of a recogniser (a router's members included), by reason and HTTP status.
+fn failure_family(counts: &Counts) -> Family {
     let failures = counts
         .recogniser_failures
         .iter()
@@ -293,26 +312,12 @@ fn recogniser_families(counts: &Counts) -> Vec<Family> {
                 *value,
             )
         });
-    vec![
-        Family {
-            name: "shruti_hearings_total",
-            help: "Hearings by recogniser and outcome (answered or the failure).",
-            kind: "counter",
-            samples: hearings.collect(),
-        },
-        Family {
-            name: "shruti_recogniser_faults_total",
-            help: "Faults the engine met with a recogniser's hearing, by recogniser, kind and why.",
-            kind: "counter",
-            samples: faults.collect(),
-        },
-        Family {
-            name: "shruti_recogniser_failures_total",
-            help: "Recognisers' failures (a router's members included), by reason and HTTP status.",
-            kind: "counter",
-            samples: failures.collect(),
-        },
-    ]
+    Family {
+        name: "shruti_recogniser_failures_total",
+        help: "Recognisers' failures (a router's members included), by reason and HTTP status.",
+        kind: "counter",
+        samples: failures.collect(),
+    }
 }
 
 /// Placements taken and refused, words left not placed.

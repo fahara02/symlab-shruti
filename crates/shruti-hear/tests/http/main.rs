@@ -307,6 +307,7 @@ fn the_recogniser_keeps_the_contract_against_the_fake_server() {
 
 // covers: REQ-FAIL-003
 #[test]
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 fn every_failure_is_named_with_its_reason_and_status() {
     for (status, retry_after, wanted) in failure_statuses() {
         let server = Server::start(move |_| failing(status, retry_after));

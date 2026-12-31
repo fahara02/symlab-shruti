@@ -83,6 +83,7 @@ mod tests {
 
     // covers: REQ-FAIL-003
     #[test]
+    #[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
     fn a_tls_error_is_told_apart_from_a_server_out_of_reach() {
         let handshake = io::Error::new(
             ErrorKind::InvalidData,

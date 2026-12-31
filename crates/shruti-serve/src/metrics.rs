@@ -545,6 +545,7 @@ mod tests {
 
     // covers: REQ-FAIL-005
     #[test]
+    #[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
     fn a_refused_key_is_counted_as_refused_auth_with_its_status() {
         use shruti_hear::HearFailure;
         let profile = shruti_server::contract::fixture::profile().unwrap();
@@ -571,7 +572,8 @@ mod tests {
         let hearing = format!("shruti_hearings_total{{recogniser=\"{name}\",outcome=\"refused\"}}");
         assert_eq!(snapshot.get(&hearing), 1);
         let fault = format!(
-            "shruti_recogniser_faults_total{{recogniser=\"{name}\",kind=\"hearingFailed\",why=\"auth\"}}"
+            "shruti_recogniser_faults_total{{recogniser=\"{name}\",\
+             kind=\"hearingFailed\",why=\"auth\"}}"
         );
         assert_eq!(snapshot.get(&fault), 1);
         let failure = format!(

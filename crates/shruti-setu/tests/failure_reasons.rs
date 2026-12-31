@@ -35,7 +35,7 @@ use shruti_setu::providers::{
 use shruti_setu::{LiveStream, Streamer};
 use tungstenite::WebSocket;
 
-const SOUND: [i16; 16_000] = [300; 16_000];
+static SOUND: [i16; 16_000] = [300; 16_000];
 const RATE: SampleRate = SampleRate(16_000);
 
 fn key() -> Secret {

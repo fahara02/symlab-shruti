@@ -104,6 +104,7 @@ mod tests {
 
     // covers: REQ-FAIL-002
     #[test]
+    #[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
     fn retry_after_is_read_as_seconds_or_as_a_date() {
         assert_eq!(seconds_at("30", 0), Some(30));
         assert_eq!(seconds_at(" 5 ", 0), Some(5));

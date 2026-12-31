@@ -288,7 +288,17 @@ impl Router {
                     })
                     .min(QUOTA_WAIT_MAX_MS),
             ),
-            _ => None,
+            HearFailure::EmptyClip
+            | HearFailure::Refused
+            | HearFailure::Unavailable
+            | HearFailure::TimedOut
+            | HearFailure::Crashed
+            | HearFailure::Broken
+            | HearFailure::Error
+            | HearFailure::BudgetSpent
+            | HearFailure::Tls
+            | HearFailure::Rejected { .. }
+            | _ => None,
         }
     }
 

@@ -454,6 +454,7 @@ mod tests {
 
     // covers: REQ-FAIL-001
     #[test]
+    #[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
     fn statuses_name_the_reason_and_carry_the_status() {
         let auth = HearFailure::of_http_status(401, None);
         assert_eq!(auth, HearFailure::Auth { status: Some(401) });

@@ -244,6 +244,7 @@ impl Details {
 }
 
 #[cfg(test)]
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 mod tests {
     use super::*;
 
@@ -295,7 +296,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let port = listener.local_addr().unwrap().port().to_string();
-        std::thread::spawn(move || {
+        let _server = std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 refuse(stream);
             }
