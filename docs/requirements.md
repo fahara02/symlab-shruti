@@ -449,6 +449,15 @@ The transports of the hub and the `shruti-server` binary. Every transport is a t
 | REQ-ISON-007 | Maya's scenarios S17 (a microphone lost mid-part), S18 (a device change with a rate change) and S19 (a dropped-quantum gap) run on both hubs through an Ison 1.4-style capture: the open part ends at the mark's exact sample, the next part starts at the right sample with the right number and says its `segment` (on its command and the hub's event), and a gap is reported `missing` exactly (its part, ending where the next part starts) with no sound sent for it; the sample accounting then allows exactly the reported losses and no other. A silent splice or silent padding is red. |
 | REQ-ISON-008 | `openShrutiBrowser` passes every documented worker option to the worker in its `init` (`segmentMarks`, `discardRanges`, `shedPreviewsAtBuffers` among them), and the worker gives each to the Coordinator: with `segmentMarks: false` a cut after a capture mark carries no `segment`. |
 
+## Bundlers and Content-Security-Policy (npm/shruti-browser)
+| Id | Requirement |
+|---|---|
+| REQ-BUNDLE-001 | With no `workerUrl`, `openShrutiBrowser` makes its worker with `new SharedWorker(new URL("./src/worker.js", import.meta.url), { type: "module", name: "symlab-shruti-v1" })`, or where there is no SharedWorker with `new Worker(new URL("./src/worker.js", import.meta.url), { type: "module" })`, each written out inside the call with literal options, so Vite and webpack 5 bundle the worker with its imports. The shared worker's name is fixed: it changes with the journal's schema only, never with a build or deploy. |
+| REQ-BUNDLE-002 | `workerUrl` (a string or a `URL`) still chooses the worker, shared (under the same name) or dedicated. |
+| REQ-BUNDLE-003 | Nothing in the package makes an inline, `blob:` or `data:` script, and nothing evaluates a string as code. |
+| REQ-BUNDLE-004 | The package exports the worker as `@fhr-den/symlab-shruti-browser/worker` (and, as before, `./worker.js`) and publishes it; every import the worker makes, followed through its files, is a file of the package or a declared dependency or peer, so a bundler resolves it. |
+| REQ-BUNDLE-005 | A page that imports shruti-browser and Ison with no worker or worklet URL, built with `vite build` (no config) and served with `default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self' ws: wss:; media-src 'self' blob:`, runs in Chromium with a fake microphone with no violation (no `securitypolicyviolation` event, no report, no console error), for the shared worker and for the dedicated worker: Ison's worklet and worker load, its frames reach the page, shruti-browser's worker starts, takes Ison's sink, and sends a part the demo hub hears. A control page's deliberate violation is seen. The built page has no inline script and no `blob:` or `data:` worker. |
+
 ## Sankshep in the browser, Maya and the gate (npm)
 | Id | Requirement |
 |---|---|

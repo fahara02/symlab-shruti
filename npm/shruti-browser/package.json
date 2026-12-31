@@ -21,7 +21,9 @@
       "types": "./sanchay.d.ts",
       "default": "./src/sanchay.js"
     },
-    "./worker.js": "./src/worker.js"
+    "./worker": "./src/worker.js",
+    "./worker.js": "./src/worker.js",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",

@@ -71,8 +71,7 @@ export async function openShrutiBrowser(options) {
   // One shared worker per profile; where there is none (Chrome on Android), a dedicated worker per
   // tab, the speaker and microphone kept single by Web Locks. The name carries the journal's
   // schema, so workers of two schemas never share one journal.
-  const url = options.workerUrl ?? new URL("./src/worker.js", import.meta.url);
-  const port = typeof SharedWorker === "function" ? new SharedWorker(url, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(url, { type: "module" });
+  const port = startWorker(options.workerUrl);
   const quota = options.quota ? { softRatio: options.quota.softRatio, softBytes: options.quota.softBytes, hardBytes: options.quota.hardBytes, everyMs: options.quota.everyMs } : undefined;
   const nadi = { stats: options.nadi?.stats === true, traceparent: options.nadi?.traceparent === true };
   const config = { url: options.url, transport: options.transport, cutting: options.cutting, detector: options.detector, journal, key, persisted, quota, speakerSilentMs: options.speakerSilentMs, nadi, handOver: options.handOver !== false,
@@ -94,6 +93,20 @@ export async function openShrutiBrowser(options) {
     if (event.persisted) door.join().catch(() => {});
   });
   return door.api();
+}
+
+/**
+ * The shared worker's port, or a dedicated worker where there is no SharedWorker. The default URL
+ * is written out inside each `new SharedWorker` and `new Worker`, with literal options: that is
+ * where Vite and webpack 5 find a worker to bundle (its imports included) and emit as a file of
+ * its own. Nothing here is inline or a blob or data URL, so `worker-src 'self'` lets it run. The
+ * name stays the same across deploys and builds; it changes only with the journal's schema.
+ */
+function startWorker(workerUrl) {
+  const shared = typeof SharedWorker === "function";
+  if (workerUrl != null) return shared ? new SharedWorker(workerUrl, { type: "module", name: "symlab-shruti-v1" }).port : new Worker(workerUrl, { type: "module" });
+  if (shared) return new SharedWorker(new URL("./src/worker.js", import.meta.url), { type: "module", name: "symlab-shruti-v1" }).port;
+  return new Worker(new URL("./src/worker.js", import.meta.url), { type: "module" });
 }
 
 /** Asks the browser to keep the journal's storage, and says how it stands; resolves with persisted. */
