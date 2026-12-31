@@ -495,9 +495,21 @@ mod tests {
         assert!(folder.join("d-meta.journal.meta").exists());
         assert!(folder.join("d-meta.journal.acks").exists());
         assert_eq!(journal.records(&id).unwrap(), vec![b"events".to_vec()]);
-        assert_eq!(journal.dictations().unwrap(), vec![id.clone()]);
+        assert_eq!(journal.dictations().unwrap(), vec![id]);
+        let _cleaned = fs::remove_dir_all(&folder);
+    }
+
+    // covers: REQ-SERVER-040
+    #[test]
+    fn details_and_the_ack_go_with_their_journal() {
+        let folder = folder("beside-delete");
+        let mut journal = FileJournal::open(&folder).unwrap();
+        let id = DictationId::parse("d-gone").unwrap();
+        journal.append(&id, b"events").unwrap();
+        keep_both(&mut journal, &id, b"details", &[b"one"]);
         journal.delete(&id).unwrap();
         assert_eq!(journal.beside(&id, Beside::Details).unwrap(), None);
+        assert_eq!(journal.beside(&id, Beside::Acked).unwrap(), None);
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         let _cleaned = fs::remove_dir_all(&folder);
     }
