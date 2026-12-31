@@ -2196,7 +2196,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shruti-bench"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2208,15 +2208,15 @@ dependencies = [
 
 [[package]]
 name = "shruti-core"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "shruti-cut"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "shruti-engine-json"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde_json",
  "shruti-core",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-ffi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "shruti-core",
  "shruti-engine-json",
@@ -2234,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-hear"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rustls",
  "serde_json",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-json"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde_json",
  "shruti-core",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-native"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libloading 0.9.1",
  "ort",
@@ -2267,14 +2267,14 @@ dependencies = [
 
 [[package]]
 name = "shruti-nighantu"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "shruti-tula",
 ]
 
 [[package]]
 name = "shruti-node"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "napi",
  "napi-build",
@@ -2285,14 +2285,14 @@ dependencies = [
 
 [[package]]
 name = "shruti-place"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "shruti-core",
 ]
 
 [[package]]
 name = "shruti-place-ai"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rustls",
  "serde_json",
@@ -2304,7 +2304,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-sankshep-sidecar"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "opus",
  "opusic-sys",
@@ -2313,7 +2313,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-serve"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2357,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-server"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "shruti-core",
@@ -2366,7 +2366,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-setu"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",
@@ -2381,7 +2381,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-tula"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "kantha-core",
  "serde_json",
@@ -2389,7 +2389,7 @@ dependencies = [
 
 [[package]]
 name = "shruti-wasm"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde_json",
  "shruti-core",
@@ -3298,7 +3298,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "yasna"

@@ -6,6 +6,8 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
 ### Upgrading
 
 - Speaker turns are new and off: nothing changes unless a hub built with the cargo feature `kantha` has `[kantha]` in
