@@ -56,7 +56,8 @@ impl Queue {
         let arguments: Vec<&str> = plan.arguments.iter().map(String::as_str).collect();
         let mut command = SidecarCommand::new(plan.program.clone(), &arguments);
         command.show_errors = plan.show_errors;
-        let sidecar = Sidecar::start(command, Supervision::default());
+        let supervision = Supervision::default();
+        let sidecar = Sidecar::start(command, supervision);
         let (jobs, queue) = mpsc::sync_channel(queue_max);
         let outcomes: Outcomes = Arc::default();
         let kept = Arc::clone(&outcomes);

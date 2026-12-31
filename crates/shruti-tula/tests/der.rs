@@ -26,10 +26,9 @@ fn read(name: &str) -> String {
 }
 
 fn settings_of(case: &Value) -> DerSettings {
-    DerSettings {
-        collar_samples: case["collarSamples"].as_u64().unwrap(),
-        skip_overlap: case["skipOverlap"].as_bool().unwrap(),
-    }
+    DerSettings::default()
+        .with_collar_samples(case["collarSamples"].as_u64().unwrap())
+        .with_skip_overlap(case["skipOverlap"].as_bool().unwrap())
 }
 
 fn shown(scored: &Der) -> Value {

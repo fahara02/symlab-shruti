@@ -14,13 +14,12 @@ publish = true
 
 [features]
 # The diarization error rate (DER) beside WER, with Kantha's own scoring (kantha-core): whole
-# samples, the exact one-to-one mapping of speakers, half-up rounding. Off by default; Kantha is
-# not on crates.io yet, so it comes from its repository, pinned (`deny.toml` allows it).
+# samples, the exact one-to-one mapping of speakers, half-up rounding. Off by default.
 kantha = ["dep:kantha-core"]
 
 [dependencies]
 # Kantha's pure core: DER and RTTM. No dependency of its own. MIT.
-kantha-core = { git = "https://github.com/fahara02/symlab-kantha", rev = "d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d", version = "0.1.0-rc.1", optional = true }
+kantha-core = { version = "1", optional = true }
 
 [dev-dependencies]
 # The shared DER vectors (tests/der/vectors.json), read in the tests only. MIT OR Apache-2.0.

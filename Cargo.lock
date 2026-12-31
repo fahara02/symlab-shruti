@@ -1126,8 +1126,9 @@ dependencies = [
 
 [[package]]
 name = "kantha-client"
-version = "0.1.0-rc.1"
-source = "git+https://github.com/fahara02/symlab-kantha?rev=d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d#d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4428658091ae1f45544e0325d2738635729f6f4ea2221cbec52975dc84178aae"
 dependencies = [
  "kantha-core",
  "kantha-proto",
@@ -1135,13 +1136,15 @@ dependencies = [
 
 [[package]]
 name = "kantha-core"
-version = "0.1.0-rc.1"
-source = "git+https://github.com/fahara02/symlab-kantha?rev=d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d#d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1d0f2582453ce9303200c942f571e63865d39ced390a74ac779b4b2ea116670"
 
 [[package]]
 name = "kantha-proto"
-version = "0.1.0-rc.1"
-source = "git+https://github.com/fahara02/symlab-kantha?rev=d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d#d2a7c02987a48ea3cfb2ad8c7411501bc4b0628d"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8a1f56c8ee9488837dca71246af1e6e3b32e8c29bfbb8a586d5837df80c65e0"
 dependencies = [
  "kantha-core",
 ]

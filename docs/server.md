@@ -388,8 +388,7 @@ fallback = "rules"               # the rule placer takes over when the model fai
   queue: a sidecar that is missing, busy or failing gives no turns, at once. A phrase never waits for any of it.
   Without the section no `speakers` message is sent, and a recogniser's `diarize` is refused. The binary is built
   with the cargo feature `kantha` (off by default: `cargo build -p shruti-serve --features kantha`); one built without
-  it refuses the section. Kantha is not on crates.io yet: the feature fetches it from its repository, at a pinned
-  commit.
+  it refuses the section. Kantha 1 comes from crates.io.
 
 ## The transports in detail
 

@@ -16,9 +16,9 @@ All notable changes to Symlab Shruti are documented here. The format follows
 - `shruti_server::ServerMessage` gained `Speakers` (it is `#[non_exhaustive]`), `shruti_hear::Recognise` gained
   `hear_diarized` with a default that gives no turns, and `ScribeSettings`, `DeepgramSettings` and `HttpJsonSettings`
   gained builders (`with_diarize`, `with_diarize_model`, `with_word_speaker`); nothing existing changed.
-- The cargo features `kantha` of `shruti-serve` and `shruti-tula` take Kantha from its repository at a pinned commit
-  (`deny.toml` allows that one repository): it is not on crates.io yet. Until it is, a crate whose `kantha` feature
-  names it cannot be published to crates.io; publish Kantha first.
+- The cargo features `kantha` of `shruti-serve` and `shruti-tula` take Kantha 1 from crates.io (`kantha-core`,
+  `kantha-client`), built with its 1.0 builders (`Evidence::new().with_…`, `MergeSettings::default().with_…`,
+  `DerSettings::default().with_…`).
 
 - Sankshep, the compressed sound path, is new in this release. It uses the Opus codec. It is
   **off by default everywhere and gated**: leave it off until the gate in `docs/sankshep.md` has

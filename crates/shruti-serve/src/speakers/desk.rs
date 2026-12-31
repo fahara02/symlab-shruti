@@ -231,9 +231,8 @@ impl Worker {
                 self.finish(&id);
             }
         }
-        let settings = MergeSettings {
-            join_gap_samples: samples_from_ms(self.join_gap_ms, job.sample_rate),
-        };
+        let settings = MergeSettings::default()
+            .with_join_gap_samples(samples_from_ms(self.join_gap_ms, job.sample_rate));
         let desk = self
             .dictations
             .entry(job.dictation.clone())

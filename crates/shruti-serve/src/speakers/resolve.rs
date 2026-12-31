@@ -93,12 +93,11 @@ fn resolved(
         scope: evidence.session,
         turns: shifted.turns,
     }];
-    let input = Evidence {
-        parts,
-        provider: &provider,
-        clusters: &clusters,
-        matches: &shifted.matches,
-    };
+    let input = Evidence::new()
+        .with_parts(parts)
+        .with_provider(&provider)
+        .with_clusters(&clusters)
+        .with_matches(&shifted.matches);
     Some(resolver.resolve(&input).ok()?.turns)
 }
 
