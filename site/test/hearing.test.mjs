@@ -1,6 +1,6 @@
 /**
  * The local model, alone: the hearing worker loads sherpa-onnx and Zipformer from their publishers, checks them, and
- * hears the synthesized sample of Maya in headless Chromium.
+ * hears the synthesized sample of Anna in headless Chromium.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,7 +29,7 @@ test("the hearing worker hears the synthesized sample with the local model", { t
         recognisers: [{ name: "greedy", decoding: "greedy_search" }],
       });
       await ready;
-      const bytes = await (await fetch("./samples/maya.mp3")).arrayBuffer();
+      const bytes = await (await fetch("./samples/anna.mp3")).arrayBuffer();
       const context = new OfflineAudioContext(1, 16_000 * 10, 16_000);
       const audio = await context.decodeAudioData(bytes);
       const floats = audio.getChannelData(0);
@@ -39,7 +39,7 @@ test("the hearing worker hears the synthesized sample with the local model", { t
       worker.postMessage({ type: "hear", job: 1, name: "greedy", pcm, sampleRate: 16_000 });
       return (await heard).text;
     });
-    assert.match(text.toLowerCase(), /my name is maya/);
+    assert.match(text.toLowerCase(), /my name is anna/);
     assert.match(text.toLowerCase(), /calm year/);
     assert.deepEqual(lab.problems, []);
   } finally {

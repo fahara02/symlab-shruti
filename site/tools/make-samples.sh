@@ -4,8 +4,8 @@
 #
 #   apt-get install -y ffmpeg python3-venv && sh site/tools/make-samples.sh
 #
-# Voices (downloaded once into $WORK): en_US-ljspeech-medium, trained on the LJ Speech corpus (public domain), and
-# en_US-libritts_r-medium, trained on the LibriTTS-R corpus (CC BY 4.0). Output: 16 kHz mono MP3, 40 kbit/s.
+# Voice (downloaded once into $WORK): en_US-libritts_r-medium, trained on the LibriTTS-R corpus (CC BY 4.0), with two
+# of its speakers, chosen because Zipformer small hears their names right. Output: 16 kHz mono MP3, 40 kbit/s.
 set -eu
 WORK=${WORK:-/tmp/make-samples}
 OUT=${OUT:-site/src/samples}
@@ -13,7 +13,7 @@ mkdir -p "$WORK" "$OUT"
 [ -x "$WORK/venv/bin/python" ] || python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" -q install piper-tts==1.3.0
 base=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US
-for voice in ljspeech/medium/en_US-ljspeech-medium libritts_r/medium/en_US-libritts_r-medium; do
+for voice in libritts_r/medium/en_US-libritts_r-medium; do
   name=$(basename "$voice")
   [ -f "$WORK/$name.onnx" ] || {
     curl -fsSL "$base/$voice.onnx" -o "$WORK/$name.onnx"
@@ -36,6 +36,6 @@ clip() { # name voice speaker first second
   ffmpeg -loglevel error -y -i "$WORK/$1.wav" -codec:a libmp3lame -b:a 40k -ar 16000 -ac 1 "$OUT/$1.mp3"
 }
 
-clip maya en_US-ljspeech-medium - "My name is Maya." "My wish is a calm year, with more time for the people I love."
-clip leo en_US-libritts_r-medium 14 "Hi, I'm Leo." "I wish for long walks, good books, and fewer late nights."
+clip anna en_US-libritts_r-medium 300 "My name is Anna." "My wish is a calm year, with more time for the people I love."
+clip tom en_US-libritts_r-medium 50 "My name is Tom." "I wish for long walks, good books, and fewer late nights."
 ls -l "$OUT"

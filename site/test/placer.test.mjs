@@ -74,37 +74,37 @@ const directions = (board) => board.items.filter((item) => item.place.kind === "
 const loose = (board) => board.items.filter((item) => item.place.kind === "notPlaced");
 
 test("a name, a pause, then a wish: each on its line", () => {
-  const board = dictate(["maya", "a quiet year with good friends"]);
-  assert.equal(on(board, "name"), "maya");
+  const board = dictate(["anna", "a quiet year with good friends"]);
+  assert.equal(on(board, "name"), "anna");
   assert.equal(on(board, "wish"), "a quiet year with good friends");
   assert.deepEqual(loose(board), []);
 });
 
 test("“my name is” and “my wish is” steer, and are shown as directions, not written", () => {
-  const board = dictate(["my name is maya", "my wish is a quiet year"]);
-  assert.equal(on(board, "name"), "maya");
+  const board = dictate(["my name is anna", "my wish is a quiet year"]);
+  assert.equal(on(board, "name"), "anna");
   assert.equal(on(board, "wish"), "a quiet year");
   assert.deepEqual(directions(board), ["my name is", "my wish is"]);
 });
 
 test("name and wish in one breath", () => {
-  const board = dictate(["my name is maya and my wish is a quiet year with good friends"]);
-  assert.equal(on(board, "name"), "maya");
+  const board = dictate(["my name is anna and my wish is a quiet year with good friends"]);
+  assert.equal(on(board, "name"), "anna");
   assert.equal(on(board, "wish"), "a quiet year with good friends");
   assert.deepEqual(directions(board), ["my name is", "and my wish is"]);
 });
 
 test("a greeting before the name is a direction; “I wish” moves to the wish and stays in it", () => {
-  const board = dictate(["hi i'm leo", "i wish for long walks and good books"]);
-  assert.equal(on(board, "name"), "leo");
+  const board = dictate(["hi i'm tom", "i wish for long walks and good books"]);
+  assert.equal(on(board, "name"), "tom");
   assert.equal(on(board, "wish"), "i wish for long walks and good books");
   assert.deepEqual(directions(board), ["hi i'm"]);
 });
 
 test("a wish said first goes to the wish, and the name waits for the next part", () => {
-  const board = dictate(["i hope for a calm year with time for friends", "maya"]);
+  const board = dictate(["i hope for a calm year with time for friends", "anna"]);
   assert.equal(on(board, "wish"), "i hope for a calm year with time for friends");
-  assert.equal(on(board, "name"), "maya");
+  assert.equal(on(board, "name"), "anna");
 });
 
 test("a long first part with no name in it is a wish, not a name", () => {
@@ -114,8 +114,8 @@ test("a long first part with no name in it is a wish, not a name", () => {
 });
 
 test("parts cut before any is heard still go name first, then wish", () => {
-  const board = dictate(["maya", "a quiet year", "with good friends"], { together: true });
-  assert.equal(on(board, "name"), "maya");
+  const board = dictate(["anna", "a quiet year", "with good friends"], { together: true });
+  assert.equal(on(board, "name"), "anna");
   assert.equal(on(board, "wish"), "a quiet year with good friends");
 });
 

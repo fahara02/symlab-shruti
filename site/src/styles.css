@@ -74,7 +74,7 @@ body {
   display: flex;
   flex-direction: column;
   /* The tape on the card's corners may reach past a phone's edge; the page never scrolls sideways for it. */
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 a {
@@ -164,6 +164,8 @@ button.primary {
 
 .stage {
   flex: 1;
+  /* The corner tape reaches past the card; on a phone it is trimmed at the stage, never scrolled to. */
+  overflow-x: clip;
   width: min(100%, 760px);
   margin: 0 auto;
   padding: 8px var(--gutter) 40px;

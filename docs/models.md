@@ -97,8 +97,8 @@ small MP3 files (16 kHz mono). No person recorded them. The page fetches nothing
 
 | Clip | Says | Piper voice | Voice's training corpus | Size |
 |---|---|---|---|---|
-| `site/src/samples/maya.mp3` | “My name is Maya. My wish is a calm year, with more time for the people I love.” | `en_US-ljspeech-medium` | LJ Speech (public domain) | 32,805 |
-| `site/src/samples/leo.mp3` | “Hi, I'm Leo. I wish for long walks, good books, and fewer late nights.” | `en_US-libritts_r-medium`, speaker 14 | LibriTTS-R (CC BY 4.0) | 25,965 |
+| `site/src/samples/anna.mp3` | “My name is Anna. My wish is a calm year, with more time for the people I love.” | `en_US-libritts_r-medium`, speaker 300 | LibriTTS-R (CC BY 4.0) | 24,525 |
+| `site/src/samples/tom.mp3` | “My name is Tom. I wish for long walks, good books, and fewer late nights.” | `en_US-libritts_r-medium`, speaker 50 | LibriTTS-R (CC BY 4.0) | 24,165 |
 
 ## The sherpa-onnx library linked at build time
 

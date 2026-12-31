@@ -64,6 +64,9 @@ const desk = {
   times: new Map(),
   text: { name: "", wish: "" },
   quietTimer: undefined,
+  /** What the capture reported going wrong, and how many frames it gave: for the curious and the tests. */
+  troubles: [],
+  frames: 0,
 };
 
 // ---- The model ----------------------------------------------------------------------------------------------------
@@ -251,6 +254,8 @@ function freshCard() {
     openField: undefined,
     nextTypedPart: 0,
     base: 0,
+    troubles: [],
+    frames: 0,
     heardFrom: Infinity,
     heardTo: 0,
     text: { name: "", wish: "" },
@@ -297,6 +302,7 @@ function segmenterFor() {
 }
 
 function onFrame(pcm, offset) {
+  desk.frames += 1;
   const at = desk.base + offset;
   if (!desk.ready) {
     desk.segmenter.listen(pcm);
@@ -323,14 +329,16 @@ async function startVoice(sample) {
   }
   desk.input = input;
   desk.segmenter = segmenterFor();
+  window.shrutiLab = { desk };
   setState("loading");
   say(sample ? `Getting ready to play ${sample.title}'s sample.` : "The microphone is on. Getting the ear ready: the first time, the model downloads once.");
   try {
     // The capture starts at once, while the press is fresh: the browser lets sound start, and the ring shows the
     // microphone hears you even while the model downloads.
-    desk.capture = await startCapture(prepared, input, onFrame, (trouble) =>
-      say(`The capture reported ${trouble}; the engine is told where sound is missing.`),
-    );
+    desk.capture = await startCapture(prepared, input, onFrame, (trouble) => {
+      desk.troubles.push(trouble);
+      say(`The capture reported ${trouble}; the engine is told where sound is missing.`);
+    });
   } catch (error) {
     return fail(error);
   }
@@ -364,7 +372,7 @@ async function startVoice(sample) {
   } else {
     // Silence for a while usually means the wrong microphone, or a muted one.
     desk.quietTimer = setTimeout(() => {
-      if (document.body.dataset.state === "listening" && desk.assigned.size === 0) {
+      if (document.body.dataset.state === "listening" && desk.assigned.size === 0 && desk.troubles.length === 0) {
         say("I hear nothing yet. Is the right microphone chosen, and not muted? Speak up a little, then pause.");
       }
     }, 8_000);
@@ -492,6 +500,8 @@ function setState(state) {
   go.disabled = state === "asking" || state === "finishing";
   go.setAttribute("aria-pressed", state === "listening" ? "true" : "false");
   byId("after").hidden = state !== "done";
+  // A typed card has no sound to play back.
+  byId("replay").hidden = !(desk.heardTo > desk.heardFrom);
   for (const input of document.querySelectorAll('input[name="second"]')) {
     input.disabled = !["idle", "done", "typing"].includes(state);
   }

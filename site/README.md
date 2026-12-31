@@ -22,7 +22,7 @@ Not certified; no claim of compliance with any standard.
 | Engine | `npm/shruti` (`@fhr-den/symlab-shruti`), the core as WebAssembly. `src/engine.js` does its wishes. |
 | Placing | `src/placer.js`: the card's placer. A part goes to the line that was lit when it began (the name while it is empty, then the wish, or the line the visitor tapped); "my name is" and "my wish is" move between lines and are shown as directions; "I wish" and "I hope" move to the wish and stay in it; a long first part with no name in it is a wish said first. It answers place wishes with spans only; the engine refuses what breaks a rule. |
 | Without a microphone | two sample clips (`src/samples/`), **synthesized** offline with Piper by `tools/make-samples.sh` (no person recorded them), played into a live track so they take the microphone's path; or typing on the card, which goes through the same engine. |
-| Starting sound | Ison's audio context is made inside the press of Start, and the capture starts as soon as the microphone is allowed, before the model download: browsers (Firefox and Safari strictly) start audio only in answer to a press. Every failure (refused, blocked, busy or missing microphone, no AudioWorklet, a model that does not download) is said in plain words with what to do. |
+| Starting sound | Ison's audio context is made inside the press of Start, at the device's own rate (Ison's worklet converts to 16 kHz), and the capture starts as soon as the microphone is allowed, before the model download: browsers (Firefox and Safari strictly) start audio only in answer to a press. Every failure (refused, blocked, busy or missing microphone, no AudioWorklet, a model that does not download) is said in plain words with what to do. |
 
 ## Build
 
@@ -44,7 +44,7 @@ The browser tests run in headless Chromium with Playwright, which is installed p
   on the right line, every heard word once.
 - `lab.test.mjs`: the first screen is the card and one button (desktop and phone); a synthesized voice played as
   Chromium's fake microphone (`--use-file-for-fake-audio-capture`, with no autoplay allowance) writes the name and the
-  wish on the card; a refused microphone is said plainly and typing works; the Leo sample lands a greeting and an "I
+  wish on the card; a refused microphone is said plainly and typing works; the Tom sample lands a greeting and an "I
   wish" correctly; a second hearing by Moonshine hears every part twice. Each test fails on any console error, and
   records every request: each must be a GET without body or query, of the page's own files or of one of the pinned
   publishers' files. That is what lets the page say that your sound stays in the browser.

@@ -49,6 +49,22 @@ async function diagnose(lab, name, error) {
   console.log(`--- ${name} failed: ${error.message}\nproblems: ${JSON.stringify(lab.problems)}`);
   console.log(`status: ${await read("#status")}\ncard: ${await read("#card")}\nslips:\n${await read("#slips")}`);
   console.log(`log:\n${(await read("#log")).split("\n").slice(-60).join("\n")}`);
+  const capture = await lab.page
+    .evaluate(() => {
+      const desk = window.shrutiLab?.desk;
+      const room = desk?.segmenter;
+      return JSON.stringify({
+        frames: desk?.frames,
+        ready: desk?.ready,
+        capture: Boolean(desk?.capture),
+        troubles: desk?.troubles,
+        floor: room?.floor,
+        loudest: room ? Math.max(0, ...room.recent) : null,
+        parts: desk?.assigned?.size,
+      });
+    })
+    .catch((failure) => String(failure));
+  console.log(`capture: ${capture}`);
   await shot(lab.page, `failed-${name}`).catch(() => undefined);
   throw error;
 }
@@ -102,19 +118,23 @@ test("the first screen is the card and one button", { timeout: 60_000 }, async (
 
 test("a synthesized voice on the microphone writes the name and the wish on the card", { timeout: 420_000 }, async () => {
   // Chromium plays the file as the microphone, in a loop: quiet first, so the model is ready before the voice.
-  const audioFile = await voiceFile("maya", { leadSeconds: 12, tailSeconds: 10 });
+  const audioFile = await voiceFile("anna", { leadSeconds: 12, tailSeconds: 10 });
   const lab = await openLab(server.origin, "/", { fakeMicrophone: true, audioFile, autoplay: false });
   const { page } = lab;
   try {
     await page.locator("#go").click();
     await page.locator('body[data-state="listening"]').waitFor({ timeout: 300_000 });
-    await waitForLine(page, "name", /maya/);
-    await waitForLine(page, "wish", /love/);
+    // What the model makes of a synthesized name varies ("anna", "enna"); where the page puts each part does not.
+    await waitForLine(page, "name", /\w/);
+    await waitForLine(page, "wish", /people/);
     await page.locator("#go").click();
     await page.locator('body[data-state="done"]').waitFor({ timeout: 60_000 });
-    assert.match(await lineText(page, "name"), /^maya$/);
-    assert.match(await lineText(page, "wish"), /calm year/);
-    assert.doesNotMatch(await lineText(page, "wish"), /maya/);
+    const name = await lineText(page, "name");
+    const wish = await lineText(page, "wish");
+    assert.match(name, /^\S+$/, `the name is the one word after "my name is": ${name}`);
+    assert.match(wish, /more time for the people i love/, `the wish is on the wish line: ${wish}`);
+    assert.doesNotMatch(wish, new RegExp(`\\b${name}\\b`), "the name is not on the wish line");
+    assert.doesNotMatch(name, /people|love|wish/, "no word of the wish is on the name line");
     assert.match(await page.locator("#heard-as").innerText(), /my name is/i);
     assert.equal(await page.locator("#loose").isHidden(), true, "every word is on a line or among the directions");
     await page.waitForTimeout(1_600);
@@ -158,19 +178,19 @@ test("a refused microphone says so plainly and offers typing and the samples", {
   }
 });
 
-test("the synthesized sample of Leo: a greeting, then a wish that starts with “I wish”", { timeout: 420_000 }, async () => {
+test("the synthesized sample of Tom: a name, then a wish that starts with “I wish” and keeps it", { timeout: 420_000 }, async () => {
   const lab = await openLab(server.origin, "/", { autoplay: false });
   const { page } = lab;
   try {
     await page.locator("#more > summary").click();
-    await page.locator('.drawer .sample[data-sample="leo"]').click();
+    await page.locator('.drawer .sample[data-sample="tom"]').click();
     await page.locator('body[data-state="done"]').waitFor({ timeout: 300_000 });
-    assert.match(await lineText(page, "name"), /leo/);
+    assert.match(await lineText(page, "name"), /^tom$/);
     assert.match(await lineText(page, "wish"), /walks/);
     assert.match(await lineText(page, "wish"), /^i wish/);
-    assert.match(await page.locator("#heard-as").innerText(), /i'm/i);
-    assert.match(await page.locator("#slips").innerText(), /leo/i);
-    await shot(page, "sample-leo");
+    assert.match(await page.locator("#heard-as").innerText(), /my name is/i);
+    assert.match(await page.locator("#slips").innerText(), /tom/i);
+    await shot(page, "sample-tom");
     assert.deepEqual(lab.problems, []);
     assertNoSoundLeaves(lab.requests, server.origin);
   } catch (error) {
@@ -186,13 +206,13 @@ test("a second hearing by Moonshine: each part is heard twice and compared", { t
   try {
     await page.locator("#more > summary").click();
     await page.locator('input[name="second"][value="moonshine"]').check({ force: true });
-    await page.locator('.drawer .sample[data-sample="maya"]').click();
+    await page.locator('.drawer .sample[data-sample="anna"]').click();
     await page.locator('.model[data-model="moonshine"][data-state="ready"]').waitFor({ timeout: 480_000 });
     await page.locator("#log li", { hasText: "(second hearing)" }).first().waitFor({ timeout: 90_000 });
     await page.locator('body[data-state="done"]').waitFor({ timeout: 120_000 });
     // A question, if the two hearings differ in a word that matters, is shown under the card.
     const questions = await page.locator("#questions .question").count();
-    if (questions === 0) assert.match(await lineText(page, "name"), /maya/);
+    if (questions === 0) assert.match(await lineText(page, "name"), /anna/);
     const log = await page.locator("#log").innerText();
     assert.doesNotMatch(log, /unchecked/, "every phrase was heard twice");
     await shot(page, "moonshine-second");

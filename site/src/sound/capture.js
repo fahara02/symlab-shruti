@@ -9,7 +9,13 @@
  */
 import { isIsonError, prepareCapture } from "@fhr-den/symlab-ison";
 
+/**
+ * Ison's files, and its audio context at the device's own rate: Ison's worklet converts to 16 kHz itself, and the
+ * browser converts nothing. A browser may refuse to connect a 48 kHz microphone to a 16 kHz context (Ison 1.3's
+ * default); Ison 1.4 makes the device's rate its default for that reason.
+ */
 const isonFiles = () => ({
+  contextRate: "device",
   workletUrl: new URL("./ison/worklet.js", import.meta.url),
   workerUrl: new URL("./ison/worker.js", import.meta.url),
 });
@@ -73,8 +79,9 @@ export function sampleTrack(sample, audible) {
       player.buffer = audio;
       player.connect(destination);
       if (audible) player.connect(context.destination);
+      // Over when the sound itself has played, however late it started, and a quiet tail has let its last part cut.
+      player.addEventListener("ended", () => setTimeout(finished, 2_400), { once: true });
       player.start(context.currentTime + 0.4);
-      setTimeout(finished, Math.round((audio.duration + 2.4) * 1000));
     },
     dispose: () => {
       track.stop();
@@ -142,7 +149,7 @@ export function explain(error, permission = "unknown") {
   if (code === "START_TIMEOUT" || code === "CONTEXT_SUSPENDED") {
     return {
       title: "The browser did not start the sound.",
-      text: "Press Start again. If it keeps happening, reload the page; some browsers start sound only straight after a press.",
+      text: `Press Start again. If it keeps happening, reload the page, or type your card. (Ison said ${code}.)`,
       fallback: true,
     };
   }
