@@ -104,6 +104,8 @@ pub(crate) struct Entry {
     /// The principal that opened it; `None` for one rebuilt from a journal with no details
     /// kept beside it.
     pub(crate) owner: Option<String>,
+    /// What the host reads of it without its lock (its events after the host's ack).
+    pub(crate) view: crate::room::SharedView,
 }
 
 /// What every session and the hub share. Recognisers, placer and clock are `Send`, so the hub
@@ -123,6 +125,8 @@ pub(crate) struct Shared {
     pub(crate) lost: Mutex<Vec<crate::commits::Lost>>,
     /// While the hub drains: how long clients wait before they come again, in ms.
     pub(crate) draining: Mutex<Option<u64>>,
+    /// News of committed events, for the host's waiting pulls.
+    pub(crate) news: crate::news::News,
 }
 
 /// One session counted against its principal's `sessions_per_principal_max`; dropping it gives
@@ -202,6 +206,7 @@ impl Hub {
             sessions_by_principal: Mutex::new(BTreeMap::new()),
             lost: Mutex::new(Vec::new()),
             draining: Mutex::new(None),
+            news: crate::news::News::default(),
         });
         let recovery = recover(&shared);
         Ok((Hub { shared }, recovery))
@@ -294,20 +299,18 @@ impl Hub {
             lease: None,
             hands_over,
         };
-        let details = Details {
-            owner: Some(accountable.clone()),
-            profile: Some(profile.to_owned()),
-            notes: BTreeMap::new(),
-        };
+        let details = Details::opened(&accountable, profile, BTreeMap::new());
         shared.keep_details(&id, &details)?;
         // Started outside the registry: its first records are synced to the journal.
         let (mut room, attached) = self.start_room(&id, settings, (joining, &accountable))?;
         room.set_details(details);
+        let view = room.view();
         let room = Arc::new(Mutex::new(room));
         let entry = Entry {
             room: Arc::clone(&room),
             sound_ms,
             owner: Some(accountable),
+            view,
         };
         self.register(&id, entry)?;
         Ok(Session::new(slot, room, attached, (caller, role, id)))
@@ -519,6 +522,7 @@ impl Shared {
             now,
             settings: &self.settings,
             observe: &self.observe,
+            news: &self.news,
         }
     }
 

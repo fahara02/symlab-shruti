@@ -33,7 +33,7 @@ All notable changes to Symlab Shruti are documented here. The format follows
   loses them (as before this release); a hub of this release removes what an older one left beside a journal it
   deleted. A host's own `Journal` keeps them only if it implements the new `keep_beside` and `beside` (and `tidy`),
   which have defaults that keep nothing. `DictationStatus` gained `profile` and `notes`; `Hub` gained
-  `open_unattended_noted` and `note`.
+  `open_unattended_noted`, `note`, `owner_of`, `on_news` and `news_count`.
 - `shruti_serve::proto::v1::Hello` gained the optional `hands_over` and `traceparent`, and `ServerEnvelope`'s message
   the `HandingOver` variant: code that builds a `Hello` by its fields adds them (`None`). On the wire both are
   optional, so older gRPC clients and hubs work as before.
@@ -269,6 +269,13 @@ All notable changes to Symlab Shruti are documented here. The format follows
 
 ### Fixed
 
+- `shruti-server`, `shruti-serve`: the committer's long poll (`GET /v1/admin/commits?waitMs=`) could give a
+  dictation's first phrase seconds late. It looked again every 200 ms, and each look waited for the dictation's lock,
+  which a recogniser holds while it hears a part; the part after the first phrase was already being heard, so the
+  look waited for that hearing (3 to 7 s with the scripted recogniser) while the session had the phrase within
+  milliseconds. Now the host reads a dictation's events and owner from a view the hub keeps as it journals them,
+  never waiting for the dictation, and the hub tells a waiting poll of new events in any dictation (also one opened
+  after the poll began) the moment they are journalled (`Hub::on_news`).
 - `shruti-server`, `shruti-serve`: a dictation rebuilt after a restart lost what the host gave it at open and since,
   and the host's ack. The hub kept the owner, the profile, the label, the grants given since the open and the trace only
   in memory, and the host's ack too, so after a restart on `[journal] keep = "files"` every commit (old and new) said

@@ -16,7 +16,7 @@ node npm/shruti-maya/bin/maya.js --matrix                   # the fault matrix: 
 
 | Option | Meaning |
 |---|---|
-| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S19`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MD-offline`, `MD-crash`, `MS`, `MF`, `MQ`, `MR-hub`). Default: all. |
+| `--scenario S5[,S6]` | Only these scenarios (`S1` … `S19`, `S4h`, and the matrix tests `MN`, `MR`, `MD`, `MD-offline`, `MD-crash`, `MS`, `MF`, `MQ`, `MR-hub`, `MP`). Default: all. |
 | `--seed <n>` | The seed (0 to 4294967295). Default 1. A scenario run several times (S5) derives one seed per run. |
 | `--hub fake\|real\|both` | Which hub. `both` runs the two side by side. The real hub needs `SHRUTI_SERVER`; without it every real run is `skipped`. |
 | `--profile fast\|full` | `fast` (CI) scales long waits down; `full` (or `MAYA_FULL=1`) uses the lengths the scenarios name. |

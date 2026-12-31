@@ -109,11 +109,7 @@ impl Hub {
             check_totals(&registry, sound_ms, &shared.settings, owner)?;
             self.new_id(&registry)?
         };
-        let details = Details {
-            owner: Some(owner.to_owned()),
-            profile: Some(profile.to_owned()),
-            notes: notes.clone(),
-        };
+        let details = Details::opened(owner, profile, notes.clone());
         shared.keep_details(&id, &details)?;
         let context = shared.context(shared.clock.now());
         let world = shared.world_for(&id, Some(owner), &settings);
@@ -121,8 +117,10 @@ impl Hub {
         let mut room = Room::new(id.clone(), driver, first, &context)
             .inspect_err(|_refused| shared.forget_journal(&id))?;
         room.set_details(details);
+        let view = room.view();
         let entry = Entry {
             room: Arc::new(Mutex::new(room)),
+            view,
             sound_ms,
             owner: Some(owner.to_owned()),
         };
@@ -166,7 +164,9 @@ impl Hub {
     }
 
     /// A dictation's events after the host's ack and after `after`, oldest first, at most `max`
-    /// (and at most [`PULL_EVENTS_MAX`]); `None` when there is no such dictation.
+    /// (and at most [`PULL_EVENTS_MAX`]); `None` when there is no such dictation. It never waits
+    /// for the dictation: a recogniser hearing one of its parts holds it up not at all, so a
+    /// phrase is there to pull as soon as it is journalled.
     #[must_use]
     pub fn events_after(
         &self,
@@ -174,9 +174,19 @@ impl Hub {
         after: Seq,
         max: usize,
     ) -> Option<Vec<Event>> {
-        let (room, _owner) = self.entry(dictation)?;
-        let events = room::lock(&room).events_after(after, max.min(PULL_EVENTS_MAX));
+        let view = {
+            let registry = lock(&self.shared.registry);
+            Arc::clone(&registry.get(dictation)?.view)
+        };
+        let events = lock(&view).after(after, max.min(PULL_EVENTS_MAX));
         Some(events)
+    }
+
+    /// The name a dictation's limits count against (its owner), without waiting for the
+    /// dictation; `None` when there is no such dictation or its owner is not known.
+    #[must_use]
+    pub fn owner_of(&self, dictation: &DictationId) -> Option<String> {
+        lock(&self.shared.registry).get(dictation)?.owner.clone()
     }
 
     /// The host stored a dictation's events up to `seq`. An ack below the last one changes

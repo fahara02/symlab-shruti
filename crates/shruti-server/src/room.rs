@@ -25,6 +25,7 @@ mod committed;
 mod handover;
 mod messages;
 
+pub(crate) use committed::SharedView;
 pub use handover::HANDOVER_WAIT_MS;
 /// What a room needs from the hub for one call.
 pub(crate) struct Context<'a> {
@@ -36,6 +37,8 @@ pub(crate) struct Context<'a> {
     pub(crate) settings: &'a HubSettings,
     /// The host's watcher.
     pub(crate) observe: &'a Arc<dyn Observe>,
+    /// News of committed events, for the host's waiting pulls.
+    pub(crate) news: &'a crate::news::News,
 }
 
 /// A session as the room knows it.
@@ -77,6 +80,8 @@ pub(crate) struct Room {
     open: (Option<PartNo>, TimeMs),
     /// Its details: given when it opened, and the host's notes since; kept beside the journal.
     details: Details,
+    /// Its events after the host's ack, for the host to read without this room's lock.
+    view: SharedView,
 }
 
 /// A client that asks to attach.
@@ -135,6 +140,7 @@ impl Room {
             held: None,
             open: (None, context.now),
             details: Details::default(),
+            view: SharedView::default(),
         };
         room.resend = first
             .iter()
@@ -460,6 +466,7 @@ impl Room {
             self.end(CloseReason::JournalFailed);
             return;
         }
+        self.show_host(context);
         if let Some((member, ask, answer)) = answer {
             self.send_to(member, ServerMessage::Answer { ask, answer });
         }

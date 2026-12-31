@@ -123,10 +123,12 @@ fn rebuild(
     room.ack_again(acked);
     let kept = lock(&shared.journal).hold(id).ok().flatten();
     room.hold_again(kept.and_then(|bytes| Hold::decode(&bytes).ok()), &context);
+    let view = room.view();
     let entry = Entry {
         room: Arc::new(Mutex::new(room)),
         sound_ms,
         owner,
+        view,
     };
     let _none = lock(&shared.registry).insert(id.clone(), entry);
     Ok(())

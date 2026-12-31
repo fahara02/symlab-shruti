@@ -578,6 +578,93 @@ async fn a_restart_keeps_what_the_host_opened_with_and_its_pull_goes_on_after_it
     let _left = std::fs::remove_dir_all(&folder);
 }
 
+// covers: REQ-SERVE-064
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_waiting_pull_gets_the_first_phrase_at_once_while_the_next_part_is_heard() {
+    let heard = recogniser().await;
+    let folder = journal_folder("first-phrase");
+    let server = start(&config(&folder, &heard.url)).await;
+    // A long poll waits before the dictation even exists.
+    let admin = server.admin;
+    let waiting = tokio::spawn(async move {
+        let path = ("GET", "/v1/admin/commits?max=200&waitMs=20000", ADMIN);
+        let began = Instant::now();
+        let (code, _retry, body) = request(admin, path, "").await;
+        (code, body, began.elapsed())
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let wanted = r#"{"profile":"notes","onBehalfOf":"person-a","tenant":"tenant-1"}"#;
+    let (code, _retry, body) = request(
+        server.admin,
+        ("POST", "/v1/admin/dictations", ADMIN),
+        wanted,
+    )
+    .await;
+    assert_eq!(code, 201, "{body}");
+    let (code, body, took) = waiting.await.unwrap();
+    assert_eq!(code, 200, "{body}");
+    assert!(
+        took < Duration::from_millis(1_000),
+        "the open's events woke the waiting pull after {took:?}: {body}"
+    );
+    let opened: Value = serde_json::from_str(&body).unwrap();
+    let id = opened["commits"][0]["dictationId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dictation = DictationId::parse(&id).unwrap();
+    let mut acked = 0;
+    let ack = |seq: u64| json!({ "acks": [{ "dictationId": id, "seq": seq }] }).to_string();
+    // Each part takes 1.5 s to hear; part 1 is heard right after part 0's phrase.
+    heard.delay_ms.store(1_500, Ordering::SeqCst);
+    let mut speaker = client(Kind::Ws, server.main, &attach(&dictation, Role::Speaker, 0))
+        .await
+        .unwrap();
+    let sent = Instant::now();
+    let speaking = tokio::spawn(async move {
+        say(&mut speaker, 0).await;
+        say(&mut speaker, 1).await;
+        speaker.receive_async().await
+    });
+    let pulled_at = loop {
+        assert!(sent.elapsed() < Duration::from_secs(10), "no phrase pulled");
+        let commits = pulled_events(server.admin).await;
+        let ours: Vec<&Value> = commits
+            .iter()
+            .filter(|commit| commit["dictationId"] == id.as_str())
+            .collect();
+        if ours
+            .iter()
+            .any(|commit| commit["event"]["kind"] == "phrase")
+        {
+            break sent.elapsed();
+        }
+        if let Some(last) = ours
+            .iter()
+            .filter_map(|commit| commit["seq"].as_u64())
+            .max()
+        {
+            acked = acked.max(last);
+            let (code, _retry, _body) = request(
+                server.admin,
+                ("POST", "/v1/admin/commits/ack", ADMIN),
+                &ack(acked),
+            )
+            .await;
+            assert_eq!(code, 204);
+        }
+        let path = ("GET", "/v1/admin/commits?max=200&waitMs=20000", ADMIN);
+        let (code, _retry, _body) = request(server.admin, path, "").await;
+        assert_eq!(code, 200);
+    };
+    assert!(
+        pulled_at < Duration::from_millis(2_300),
+        "the first phrase (heard after 1.5 s) was pulled after {pulled_at:?}, behind part 1's hearing"
+    );
+    let _spoken = speaking.await.unwrap();
+    let _left = std::fs::remove_dir_all(&folder);
+}
+
 /// Writes the config of a binary test; its path.
 #[cfg(unix)]
 fn config_file(name: &str, text: &str) -> PathBuf {

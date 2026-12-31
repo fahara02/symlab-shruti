@@ -173,3 +173,56 @@ mod shruti_server_worlds {
         }
     }
 }
+
+// covers: REQ-SERVER-042
+#[test]
+fn the_first_phrase_is_news_at_once_and_its_pull_never_waits_for_the_next_hearing() {
+    let (hub, _clock) = hub(Box::new(SlowWorlds), Box::new(MemoryJournal::new()));
+    let (told, news) = std::sync::mpsc::channel::<()>();
+    let told = std::sync::Mutex::new(told);
+    hub.on_news(Arc::new(move || {
+        let _gone = told
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .send(());
+    }));
+    // The waiting host is told of a dictation opened after it began to wait.
+    let before = hub.news_count();
+    let speaker = hub
+        .open(&Caller::new("speaker"), PROFILE, Role::Speaker)
+        .unwrap();
+    let id = speaker.dictation().clone();
+    assert!(hub.news_count() > before, "its first events are news");
+    let speaking = thread::spawn(move || {
+        say(&speaker, 0).unwrap();
+        // Part 1 follows at once: its hearing holds the dictation for SLOW.
+        say(&speaker, 1).unwrap();
+        speaker
+    });
+    let began = Instant::now();
+    let phrase = loop {
+        news.recv_timeout(SLOW * 3)
+            .expect("news of the first phrase");
+        let looked = Instant::now();
+        let events = hub.events_after(&id, shruti_core::Seq(0), 1_000).unwrap();
+        assert!(
+            looked.elapsed() < Duration::from_millis(100),
+            "the pull waited {:?} for the dictation",
+            looked.elapsed()
+        );
+        if let Some(event) = events
+            .iter()
+            .find(|event| matches!(event.kind, shruti_core::EventKind::Phrase(_)))
+        {
+            break (event.seq, began.elapsed());
+        }
+    };
+    assert!(
+        phrase.1 < SLOW + Duration::from_millis(500),
+        "the first phrase was pulled {:?} after the part was sent",
+        phrase.1
+    );
+    assert_eq!(hub.owner_of(&id).as_deref(), Some("speaker"));
+    let speaker = speaking.join().unwrap();
+    drop(speaker);
+}

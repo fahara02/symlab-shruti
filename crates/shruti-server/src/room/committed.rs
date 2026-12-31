@@ -3,7 +3,8 @@
 //! The ack and the details are kept beside the journal (`Journal::keep_beside`), so a new hub
 //! after a restart goes on after the last ack and still knows the details.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use shruti_core::{Event, EventKind, Seq, TimeMs};
 
@@ -15,18 +16,77 @@ use crate::journal::details::{self, Details};
 use crate::message::CloseReason;
 use crate::role::Role;
 
+/// What the host reads of a room without its lock: its events after the host's ack, kept as
+/// they are journalled. A pull then never waits for a room busy hearing one of its parts.
+#[derive(Debug, Default)]
+pub(crate) struct HostView {
+    /// The events after the ack, in order.
+    events: VecDeque<Event>,
+    /// The host's ack.
+    acked: Seq,
+    /// The last event shown.
+    last: Seq,
+}
+
+/// A host view, shared by the room and the registry.
+pub(crate) type SharedView = Arc<Mutex<HostView>>;
+
+impl HostView {
+    /// The events after `after` and after the ack, at most `max`.
+    pub(crate) fn after(&self, after: Seq, max: usize) -> Vec<Event> {
+        let from = after.max(self.acked);
+        self.events
+            .iter()
+            .filter(|event| event.seq > from)
+            .take(max)
+            .cloned()
+            .collect()
+    }
+
+    /// Takes an ack: the events up to it go.
+    fn acked(&mut self, acked: Seq) {
+        self.acked = self.acked.max(acked);
+        while self
+            .events
+            .front()
+            .is_some_and(|event| event.seq <= self.acked)
+        {
+            let _stored = self.events.pop_front();
+        }
+    }
+}
+
+/// A host view, locked.
+fn lock_view(view: &Mutex<HostView>) -> std::sync::MutexGuard<'_, HostView> {
+    view.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Room {
+    /// Its host view, to share with the registry.
+    pub(crate) fn view(&self) -> SharedView {
+        Arc::clone(&self.view)
+    }
+
+    /// Shows the host the events journalled since it last looked, and tells the news when there
+    /// are some. Called once they are journalled, before any session sees them.
+    pub(crate) fn show_host(&self, context: &Context<'_>) {
+        let mut view = lock_view(&self.view);
+        let new = self.driver.dictation().events_after(view.last);
+        let Some(last) = new.last().map(|event| event.seq) else {
+            return;
+        };
+        let acked = view.acked;
+        view.events
+            .extend(new.iter().filter(|event| event.seq > acked).cloned());
+        view.last = last;
+        drop(view);
+        context.news.tell();
+    }
+
     /// The number of its last event.
     pub(crate) fn latest(&self) -> Seq {
         let events = self.driver.dictation().events();
         events.last().map_or(Seq(0), |event| event.seq)
-    }
-
-    /// Its events after `after`, at most `max`.
-    pub(crate) fn events_after(&self, after: Seq, max: usize) -> Vec<Event> {
-        let after = after.max(self.acked);
-        let events = self.driver.dictation().events_after(after);
-        events.iter().take(max).cloned().collect()
     }
 
     /// The host stored its events up to `seq`. An ack that moves on is kept beside the journal;
@@ -35,6 +95,7 @@ impl Room {
     pub(crate) fn ack(&mut self, seq: Seq, context: &Context<'_>) {
         if seq > self.acked {
             self.acked = seq.min(self.latest());
+            lock_view(&self.view).acked(self.acked);
             let bytes = details::encode_acked(self.acked);
             let _kept_or_given_again =
                 journal_of(context).keep_beside(&self.id, Beside::Acked, Some(&bytes));
@@ -44,6 +105,7 @@ impl Room {
     /// After a rebuild: the host's ack kept beside the journal, at most the last event.
     pub(crate) fn ack_again(&mut self, acked: Seq) {
         self.acked = acked.min(self.latest());
+        lock_view(&self.view).acked(self.acked);
     }
 
     /// Its details.

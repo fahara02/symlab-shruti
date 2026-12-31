@@ -65,6 +65,8 @@ pub struct AdminState {
     plan: AdminPlan,
     /// Lost reports not yet pulled (each pull takes those of its tenant).
     lost: Mutex<Vec<shruti_server::Lost>>,
+    /// Told whenever any dictation journals new events: a waiting pull wakes at once.
+    news: Arc<tokio::sync::Notify>,
 }
 
 /// The sound that could not be forwarded, for the committer.
@@ -87,6 +89,9 @@ fn sound_failures(state: &AdminState) -> Vec<Value> {
 const WAIT_MS_MAX: u64 = 60_000;
 /// The most events one pull gives.
 const PULL_MAX: usize = 1_000;
+/// How often a waiting pull looks again with no news, for reports that come without it (lost
+/// parts, sound not forwarded, device statistics).
+const LOOK_AGAIN_MS: u64 = 200;
 
 /// The admin routes on their state.
 pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
@@ -94,11 +99,15 @@ pub fn router(served: Arc<Served>, plan: AdminPlan) -> Router {
     if let Some(hooks) = &plan.hooks {
         notes::restore_grants(&served.hub, hooks);
     }
+    let news = Arc::new(tokio::sync::Notify::new());
+    let told = Arc::clone(&news);
+    served.hub.on_news(Arc::new(move || told.notify_waiters()));
     let state = Arc::new(AdminState {
         served,
         hooks: plan.hooks.clone(),
         plan,
         lost: Mutex::new(Vec::new()),
+        news,
     });
     Router::new()
         .route("/v1/admin/dictations", post(open).get(list))
@@ -398,7 +407,10 @@ async fn ungrant(
 }
 
 /// `GET /v1/admin/commits?tenant=&max=&waitMs=`: events after each dictation's ack, oldest
-/// dictation first; waits up to `waitMs` when there are none.
+/// dictation first; waits up to `waitMs` when there are none. A waiting pull wakes as soon as any
+/// dictation journals new events (also one opened after it began), and looks again every
+/// [`LOOK_AGAIN_MS`] for the reports that come without news. Reading the events never waits for a
+/// dictation busy hearing one of its parts.
 async fn commits(
     State(state): State<Arc<AdminState>>,
     _admitted: Admitted,
@@ -418,11 +430,23 @@ async fn commits(
     let start = tokio::time::Instant::now();
     let until = start.checked_add(wait).unwrap_or(start);
     loop {
+        // Waiting for news before looking, so news told while it looks is not missed.
+        let news = state.news.notified();
+        tokio::pin!(news);
+        let _waiting = news.as_mut().enable();
         let found = pull(&state, tenant.as_deref(), max);
-        if !found.is_empty() || tokio::time::Instant::now() >= until {
+        let now = tokio::time::Instant::now();
+        if !found.is_empty() || now >= until {
             return answer(StatusCode::OK, &json!({ "commits": found }));
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let again = now
+            .checked_add(Duration::from_millis(LOOK_AGAIN_MS))
+            .unwrap_or(until)
+            .min(until);
+        tokio::select! {
+            () = &mut news => {}
+            () = tokio::time::sleep_until(again) => {}
+        }
     }
 }
 
@@ -479,10 +503,9 @@ fn pull(state: &AdminState, tenant: Option<&str>, max: usize) -> Vec<Value> {
         if found.len() >= max {
             break;
         }
-        let Some(status) = hub.status(&id) else {
-            continue;
-        };
-        let (owner_tenant, _principal, person) = owner_parts(status.owner.as_deref());
+        // Neither the owner nor the events wait for a dictation busy hearing.
+        let owner = hub.owner_of(&id);
+        let (owner_tenant, _principal, person) = owner_parts(owner.as_deref());
         if tenant.is_some() && owner_tenant.as_deref() != tenant {
             continue;
         }

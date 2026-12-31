@@ -46,6 +46,7 @@ mod hub;
 mod id;
 pub mod journal;
 mod message;
+mod news;
 mod observe;
 mod outbox;
 mod recovery;
@@ -69,6 +70,7 @@ pub use message::{
     ClientCommand, ClientMessage, CloseReason, Hello, JoinOptions, Refusal, SendError,
     ServerMessage,
 };
+pub use news::Waker;
 pub use observe::{Observe, Observed, Unobserved};
 pub use outbox::Notify;
 pub use recovery::{Recovery, RecoveryFault};

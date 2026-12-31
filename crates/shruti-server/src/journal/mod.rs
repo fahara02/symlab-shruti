@@ -213,13 +213,16 @@ impl Record {
     }
 }
 
+/// What a memory journal keeps beside its journals, by dictation and kind.
+type KeptBeside = BTreeMap<(DictationId, Beside), Vec<u8>>;
+
 /// Records shared in memory. Clones share the records, so a test can start a second hub on the
 /// journal of the first, as after a crash. Everything is lost with the process.
 #[derive(Clone, Debug, Default)]
 pub struct MemoryJournal {
     dictations: Arc<Mutex<BTreeMap<DictationId, Vec<Vec<u8>>>>>,
     holds: Arc<Mutex<BTreeMap<DictationId, Vec<u8>>>>,
-    beside: Arc<Mutex<BTreeMap<(DictationId, Beside), Vec<u8>>>>,
+    beside: Arc<Mutex<KeptBeside>>,
 }
 
 impl MemoryJournal {

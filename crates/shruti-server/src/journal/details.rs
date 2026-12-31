@@ -36,6 +36,15 @@ pub(crate) struct Details {
 }
 
 impl Details {
+    /// The details of a dictation opened now for `owner` from `profile`, with the host's notes.
+    pub(crate) fn opened(owner: &str, profile: &str, notes: BTreeMap<String, String>) -> Details {
+        Details {
+            owner: Some(owner.to_owned()),
+            profile: Some(profile.to_owned()),
+            notes,
+        }
+    }
+
     /// The details' bytes.
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = head(DETAILS_TAG);
