@@ -87,7 +87,7 @@ errors are `{ "problem": "…", "path": "…" }` with 400, 401, 403, 404 or 409,
 
 ```
 POST /v1/admin/dictations
-{ "profile": "notes", "onBehalfOf": "person-4711", "tenant": "tenant-3", "label": "visit-889" }   # label optional, ≤ 128 chars
+{ "profile": "notes", "onBehalfOf": "person-4711", "tenant": "tenant-3", "label": "note-889" }   # label optional, ≤ 128 chars
 201 { "dictationId": "…" }
 ```
 
@@ -97,11 +97,11 @@ A dictation that nobody attaches to expires after `resumeSeconds`, as any other.
 ```
 GET /v1/admin/dictations?onBehalfOf=person-4711&tenant=tenant-3      # both filters optional
 200 { "dictations": [ { "dictationId": "…", "profile": "notes", "onBehalfOf": "person-4711", "tenant": "tenant-3",
-                         "label": "visit-889", "sessions": 2, "speaker": true, "latestSeq": 41, "ackedSeq": 38,
+                         "label": "note-889", "sessions": 2, "speaker": true, "latestSeq": 41, "ackedSeq": 38,
                          "expiresAtMs": null } ] }
 
 POST /v1/admin/dictations/{id}/end
-{ "reason": "visitClosed" }                                          # optional
+{ "reason": "sessionClosed" }                                          # optional
 204
 ```
 
