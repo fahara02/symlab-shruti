@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 use shruti_core::{SampleRate, Spoken, WordTime, fnv1a};
-use shruti_hear::{HearFailure, Heard, HeardTimed};
+use shruti_hear::{Diarized, HearFailure, Heard, HeardTimed, turns_of_labels};
 
 /// Bytes of a WAV header for 16-bit mono PCM.
 const WAV_HEADER_BYTES: u32 = 44;
@@ -140,14 +140,15 @@ fn occurs(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
-/// The text of an answer, and the time of each word when every word has one. Items that are
-/// not words (spacing, sound events) carry no time. No confidence is given: the service's
-/// `language_probability` is about the language, which is forced, not about the words.
+/// The text of an answer, the time of each word when every word has one, and the speaker of
+/// each word (`speaker_id`, given when diarization was asked for) as speaker turns. Items that
+/// are not words (spacing, sound events) carry no time and no turn. No confidence is given: the
+/// service's `language_probability` is about the language, which is forced, not about the words.
 ///
 /// # Errors
 ///
 /// [`HearFailure::Broken`] when the answer is not JSON or has no `text`.
-pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
+pub(super) fn heard_of(body: &[u8]) -> Result<Diarized, HearFailure> {
     let value: Value = serde_json::from_slice(body).map_err(|_| HearFailure::Broken)?;
     let text = value
         .get("text")
@@ -158,14 +159,34 @@ pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
     // With the items given, the text is their words and spacing only: a sound event (a tag
     // such as a cough or noise) is never heard as words, and a clip of only events is empty.
     let text = items.map_or_else(|| text.to_owned(), |words| spoken_only(words));
-    Ok(HeardTimed {
+    let timed = HeardTimed {
         heard: Heard {
             text: Spoken::new(text.trim().to_owned()),
             confidence: None,
         },
         times,
         provisional: false,
+    };
+    let labels: Vec<Option<(&str, Option<shruti_core::Permille>)>> = items
+        .map(|items| words_only(items).map(speaker_of).collect())
+        .unwrap_or_default();
+    Ok(Diarized::new(timed).with_turns(turns_of_labels(&labels)))
+}
+
+/// The items of type `word`, in order (an item with no type counts as a word).
+fn words_only(items: &[Value]) -> impl Iterator<Item = &Value> {
+    items.iter().filter(|item| {
+        item.get("type")
+            .and_then(Value::as_str)
+            .is_none_or(|kind| kind == "word")
     })
+}
+
+/// A word's speaker label (`speaker_id`), with no confidence: the service gives none.
+fn speaker_of(word: &Value) -> Option<(&str, Option<shruti_core::Permille>)> {
+    word.get("speaker_id")
+        .and_then(Value::as_str)
+        .map(|label| (label, None))
 }
 
 /// The text of the items that are words or spacing, in order.
@@ -183,13 +204,7 @@ fn spoken_only(items: &[Value]) -> String {
 
 /// The time of every item of type `word`, or none when one of them has no readable time.
 fn word_times(items: &[Value]) -> Vec<WordTime> {
-    items
-        .iter()
-        .filter(|item| {
-            item.get("type")
-                .and_then(Value::as_str)
-                .is_none_or(|kind| kind == "word")
-        })
+    words_only(items)
         .map(word_time)
         .collect::<Option<Vec<WordTime>>>()
         .unwrap_or_default()
@@ -246,11 +261,11 @@ mod tests {
             {"text":"(engine hum)","type":"audio_event","start":0.0,"end":0.4},
             {"text":" ","type":"spacing","start":0.4,"end":0.41},
             {"text":"Stop","type":"word","start":0.41,"end":0.8}]}"#;
-        let heard = heard_of(body).unwrap();
+        let heard = heard_of(body).unwrap().timed;
         assert_eq!(heard.heard.text.as_str(), "Stop");
         let only = br#"{"text":"(engine hum)","words":[
             {"text":"(engine hum)","type":"audio_event","start":0.0,"end":0.36}]}"#;
-        assert_eq!(heard_of(only).unwrap().heard.text.as_str(), "");
+        assert_eq!(heard_of(only).unwrap().timed.heard.text.as_str(), "");
     }
     use super::*;
 
@@ -291,7 +306,7 @@ mod tests {
             {"text":"No","type":"word","start":0.0,"end":0.3},
             {"text":" ","type":"spacing","start":0.3,"end":0.31},
             {"text":"water","type":"word","start":0.31,"end":0.9}]}"#;
-        let heard = heard_of(body).unwrap();
+        let heard = heard_of(body).unwrap().timed;
         assert_eq!(heard.times.len(), 2);
         assert_eq!(
             heard.times[1],
@@ -301,5 +316,23 @@ mod tests {
             }
         );
         assert_eq!(heard_of(b"{}"), Err(HearFailure::Broken));
+    }
+
+    // covers: REQ-SPEAKERS-002
+    #[test]
+    fn each_words_speaker_becomes_a_turn() {
+        let body = br#"{"text":"No water here","words":[
+            {"text":"No","type":"word","start":0.0,"end":0.3,"speaker_id":"speaker_0"},
+            {"text":" ","type":"spacing","start":0.3,"end":0.31,"speaker_id":"speaker_0"},
+            {"text":"water","type":"word","start":0.31,"end":0.9,"speaker_id":"speaker_0"},
+            {"text":" ","type":"spacing","start":0.9,"end":0.91,"speaker_id":"speaker_1"},
+            {"text":"here","type":"word","start":0.91,"end":1.2,"speaker_id":"speaker_1"}]}"#;
+        let heard = heard_of(body).unwrap();
+        let turns: Vec<(u32, u32, &str)> = heard
+            .turns
+            .iter()
+            .map(|turn| (turn.from_word, turn.to_word, turn.label.as_str()))
+            .collect();
+        assert_eq!(turns, vec![(0, 1, "speaker_0"), (2, 2, "speaker_1")]);
     }
 }

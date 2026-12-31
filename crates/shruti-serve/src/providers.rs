@@ -8,6 +8,12 @@
 //! key_env = "SCRIBE_KEY"
 //! accepts = ["pcm16", "ogg-opus"]      # the default for scribe and deepgram
 //!
+//! [recognisers.deepgram]
+//! kind = "deepgram"
+//! key_env = "DEEPGRAM_KEY"
+//! diarize = true                       # off by default; for the speakers of [kantha]
+//! diarize_model = "latest"             # deepgram only: its diarization model, "latest" default
+//!
 //! [recognisers.scribe-or]
 //! kind = "openrouter"
 //! mode = "transcription"
@@ -39,10 +45,27 @@ pub struct ProviderSection {
     keyterms_max: Option<usize>,
     /// The sound formats it is sent (`"pcm16"`, `"ogg-opus"`); its documented ones by default.
     accepts: Option<Vec<String>>,
+    /// Whether it tells speakers apart (`scribe`: `diarize=true`; `deepgram`: `diarize_model`),
+    /// its speaker of each word passed through as speaker turns. Off unless set.
+    #[serde(default)]
+    diarize: bool,
+    /// Deepgram's diarization model when `diarize` is on; `latest` when not given.
+    diarize_model: Option<String>,
     /// Whether it reads live words.
     #[serde(default)]
     pub live: bool,
 }
+
+impl ProviderSection {
+    /// Whether it is set to tell speakers apart.
+    #[must_use]
+    pub const fn diarizes(&self) -> bool {
+        self.diarize
+    }
+}
+
+/// Deepgram's diarization model when the file names none.
+const DIARIZE_MODEL_DEFAULT: &str = "latest";
 
 /// A provider, set up and not yet made.
 #[derive(Clone, Debug)]
@@ -113,7 +136,10 @@ fn scribe(name: &str, section: &ProviderSection, key: Secret) -> Result<ScribeSe
         settings = settings.with_accepts(&accepts);
     }
     no_mode(section)?;
-    Ok(settings)
+    if section.diarize_model.is_some() {
+        return Err("diarize_model: only for kind = \"deepgram\"".to_owned());
+    }
+    Ok(settings.with_diarize(section.diarize))
 }
 
 /// Deepgram's settings.
@@ -139,7 +165,13 @@ fn deepgram(
         settings = settings.with_accepts(&accepts);
     }
     no_mode(section)?;
-    Ok(settings)
+    match (section.diarize, section.diarize_model.as_deref()) {
+        (true, model) => settings
+            .with_diarize_model(model.unwrap_or(DIARIZE_MODEL_DEFAULT))
+            .map_err(shown("diarize_model")),
+        (false, Some(_)) => Err("diarize_model: only with diarize = true".to_owned()),
+        (false, None) => Ok(settings),
+    }
 }
 
 /// OpenRouter's settings.
@@ -158,6 +190,9 @@ fn openrouter(
         _ => return Err("mode: \"chat\" or \"transcription\"".to_owned()),
     };
     let _pcm_only = accepts(section, false)?;
+    if section.diarize || section.diarize_model.is_some() {
+        return Err("diarize: not for kind = \"openrouter\"".to_owned());
+    }
     let mut settings = OpenRouterSettings::new(name, model, mode, key)
         .map_err(|why| format!("model or name: {why:?}"))?;
     if let Some(address) = &section.address {
@@ -234,5 +269,41 @@ mod tests {
         let no_pcm = planned("scribe", "accepts = [\"ogg-opus\"]");
         assert!(no_pcm.unwrap_err().contains("pcm16"));
         assert!(planned("scribe", "accepts = [\"opus\"]").is_err());
+    }
+
+    // covers: REQ-SPEAKERS-002, REQ-SPEAKERS-003
+    #[test]
+    #[allow(clippy::cognitive_complexity)]
+    fn diarization_is_off_unless_set_per_recogniser() {
+        let Ok(ProviderPlan::Scribe(scribe)) = planned("scribe", "") else {
+            panic!("no scribe");
+        };
+        assert!(!scribe.diarize());
+        let Ok(ProviderPlan::Scribe(scribe)) = planned("scribe", "diarize = true") else {
+            panic!("no scribe");
+        };
+        assert!(scribe.diarize());
+        let Ok(ProviderPlan::Deepgram(deepgram)) = planned("deepgram", "") else {
+            panic!("no deepgram");
+        };
+        assert_eq!(deepgram.diarize_model(), None);
+        let Ok(ProviderPlan::Deepgram(deepgram)) = planned("deepgram", "diarize = true") else {
+            panic!("no deepgram");
+        };
+        assert_eq!(deepgram.diarize_model(), Some("latest"));
+        let chosen = "diarize = true\ndiarize_model = \"v2\"";
+        let Ok(ProviderPlan::Deepgram(deepgram)) = planned("deepgram", chosen) else {
+            panic!("no deepgram");
+        };
+        assert_eq!(deepgram.diarize_model(), Some("v2"));
+        let alone = planned("deepgram", "diarize_model = \"v2\"");
+        assert!(alone.unwrap_err().contains("only with diarize"));
+        assert!(planned("scribe", "diarize_model = \"v2\"").is_err());
+        let routed = "mode = \"chat\"\nmodel = \"vendor/m\"\ndiarize = true";
+        assert!(
+            planned("openrouter", routed)
+                .unwrap_err()
+                .contains("diarize")
+        );
     }
 }

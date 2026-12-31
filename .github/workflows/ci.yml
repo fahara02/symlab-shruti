@@ -73,7 +73,7 @@ jobs:
         with:
           node-version: 22
       - name: Build the server
-        run: cargo build --locked -p shruti-serve --bin shruti-server
+        run: cargo build --locked -p shruti-serve --features kantha --bin shruti-server
       - name: Maya's own tests
         run: (cd npm/shruti-maya && SHRUTI_SERVER="$GITHUB_WORKSPACE/target/debug/shruti-server" npm test)
       - name: Maya's scenarios on both hubs

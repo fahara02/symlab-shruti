@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use shruti_core::{Permille, SampleRate, Spoken, WordTime};
-use shruti_hear::{HearFailure, Heard, HeardTimed};
+use shruti_hear::{Diarized, HearFailure, Heard, HeardTimed, turns_of_labels};
 
 /// Bytes of a WAV header for 16-bit mono PCM.
 const WAV_HEADER_BYTES: u32 = 44;
@@ -87,12 +87,13 @@ pub(super) fn keyterms(words: &[String], count: usize, chars_max: usize) -> Vec<
 }
 
 /// The first alternative of the first channel: its transcript, its confidence when readable,
-/// and its word times when every word has one.
+/// its word times when every word has one, and each word's speaker (`speaker`, a number from 0,
+/// with `speaker_confidence`; given when diarization was asked for) as speaker turns.
 ///
 /// # Errors
 ///
 /// [`HearFailure::Broken`] when the answer is not JSON or has no such transcript.
-pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
+pub(super) fn heard_of(body: &[u8]) -> Result<Diarized, HearFailure> {
     let value: Value = serde_json::from_slice(body).map_err(|_| HearFailure::Broken)?;
     let first = value
         .pointer("/results/channels/0/alternatives/0")
@@ -102,19 +103,31 @@ pub(super) fn heard_of(body: &[u8]) -> Result<HeardTimed, HearFailure> {
         .and_then(Value::as_str)
         .ok_or(HearFailure::Broken)?;
     let confidence = first.get("confidence").and_then(confidence_of);
-    let times = first
-        .get("words")
-        .and_then(Value::as_array)
-        .map(|words| word_times(words))
-        .unwrap_or_default();
-    Ok(HeardTimed {
+    let words = first.get("words").and_then(Value::as_array);
+    let times = words.map(|words| word_times(words)).unwrap_or_default();
+    let timed = HeardTimed {
         heard: Heard {
             text: Spoken::new(text.trim().to_owned()),
             confidence,
         },
         times,
         provisional: false,
-    })
+    };
+    let labels: Vec<Option<(String, Option<Permille>)>> = words
+        .map(|words| words.iter().map(speaker_of).collect())
+        .unwrap_or_default();
+    let labels: Vec<Option<(&str, Option<Permille>)>> = labels
+        .iter()
+        .map(|label| label.as_ref().map(|(text, sure)| (text.as_str(), *sure)))
+        .collect();
+    Ok(Diarized::new(timed).with_turns(turns_of_labels(&labels)))
+}
+
+/// A word's speaker as a label (`0`, `1`), with its confidence when readable.
+fn speaker_of(word: &Value) -> Option<(String, Option<Permille>)> {
+    let speaker = word.get("speaker")?.as_u64()?;
+    let confidence = word.get("speaker_confidence").and_then(confidence_of);
+    Some((speaker.to_string(), confidence))
 }
 
 /// A confidence from 0 to 1 as a permille, rounded down; above 1 is 1.

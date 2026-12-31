@@ -63,6 +63,24 @@ pub(crate) enum RecogniserSection {
     },
 }
 
+impl RecogniserSection {
+    /// Whether it is set to tell speakers apart (`diarize`, or `answer.word_speaker`).
+    pub(crate) fn diarizes(&self) -> bool {
+        match self {
+            RecogniserSection::Scribe(section)
+            | RecogniserSection::Deepgram(section)
+            | RecogniserSection::OpenRouter(section) => section.diarizes(),
+            RecogniserSection::HttpJson(section) => section.word_speaker().is_some(),
+            RecogniserSection::Native { .. }
+            | RecogniserSection::Http { .. }
+            | RecogniserSection::Setu(_)
+            | RecogniserSection::ScribeRealtime(_)
+            | RecogniserSection::Soniox(_)
+            | RecogniserSection::Scripted { .. } => false,
+        }
+    }
+}
+
 /// The recognisers, checked but not started.
 pub(super) fn recognisers(
     sections: &BTreeMap<String, RecogniserSection>,

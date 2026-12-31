@@ -6,6 +6,8 @@ use std::fmt;
 
 use shruti_core::{DurationMs, PartNo, Permille, SampleRate, Spoken, WishFailed, WordTime};
 
+use crate::turns::Diarized;
+
 /// One clip to hear. Its `Debug` shows lengths only, so no sound or word reaches a log.
 #[derive(Clone, Copy)]
 #[non_exhaustive]
@@ -387,6 +389,22 @@ pub trait Recognise {
             times: Vec::new(),
             provisional: false,
         })
+    }
+
+    /// Hears one clip of a dictation's hearing wish as [`Recognise::hear_keyed`] does, with the
+    /// speaker turns the recogniser gave ([`Diarized`]): a recogniser that tells speakers apart,
+    /// when it was set to, passes them through as it gave them. The core never sees them; the
+    /// hub's edge reads them. The default hears with [`Recognise::hear_keyed`] and gives none.
+    ///
+    /// # Errors
+    ///
+    /// Why the clip was not heard; see [`HearFailure`].
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
+        self.hear_keyed(request, request_key).map(Diarized::new)
     }
 }
 

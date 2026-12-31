@@ -27,6 +27,8 @@
 //!   graceful drain before a stop (`goAway`, `draining`).
 //! - [`nadi`]: telemetry: the `traceparent` of each dictation, the browser's `stats`, the
 //!   budgets as metrics on the same exposition, typed alerts and an optional OTLP export.
+//! - [`speakers`]: speaker turns on parts and words with Kantha (`[kantha]`, cargo feature
+//!   `kantha`), a `speakers` message after a part's phrase, never holding its commit.
 //! - [`streamers`] and [`live_feed`]: streaming recognisers (`kind = "scribe-realtime"`,
 //!   `"soniox"`) for the live pass, each open part heard as its sound arrives, apart from the
 //!   record path.
@@ -91,6 +93,7 @@ pub mod served;
 mod server_limits;
 mod sessions;
 pub mod setu;
+pub mod speakers;
 pub mod streamers;
 pub mod ticker;
 #[doc(hidden)]

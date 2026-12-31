@@ -18,7 +18,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use shruti_core::{DurationMs, TimeMs};
-use shruti_hear::{Clock, HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty};
+use shruti_hear::{
+    Clock, Diarized, HearFailure, Heard, HeardTimed, Recognise, Request, refuse_empty,
+};
 
 use crate::provider::Provider;
 use crate::spend::SpendBook;
@@ -31,8 +33,9 @@ pub use settings::{
     QUOTA_WAIT_MAX_MS, RouterSettings,
 };
 
-/// One member's answer to a call: the member's place in the call's order, and what it heard.
-type MemberAnswer = (usize, Result<HeardTimed, HearFailure>);
+/// One member's answer to a call: the member's place in the call's order, and what it heard,
+/// with the speaker turns it gave (passed through as it gave them).
+type MemberAnswer = (usize, Result<Diarized, HearFailure>);
 
 /// Which provider answered a clip, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -332,7 +335,7 @@ impl Router {
                 let mut asked = Request::new(&sound, sample_rate, &language, left);
                 asked.words = &words;
                 asked.part = part;
-                let heard = provider.hear_keyed(&asked, key);
+                let heard = provider.hear_diarized(&asked, key);
                 // Free before answering: the next clip must find the provider free once its
                 // answer is known.
                 drop(provider);
@@ -378,7 +381,7 @@ impl Router {
     }
 
     /// Hears one clip through the providers.
-    fn route(&mut self, request: &Request<'_>, key: u64) -> Result<HeardTimed, HearFailure> {
+    fn route(&mut self, request: &Request<'_>, key: u64) -> Result<Diarized, HearFailure> {
         refuse_empty(request)?;
         let (mut call, receiver) = self.call(request, key);
         loop {
@@ -413,7 +416,7 @@ impl Router {
     }
 
     /// Counts the answer of slot `index` and notes who gave it.
-    fn answered(&mut self, index: usize, call: &Call<'_, '_>, heard: HeardTimed) -> HeardTimed {
+    fn answered(&mut self, index: usize, call: &Call<'_, '_>, heard: Diarized) -> Diarized {
         self.count(index, Ok(()));
         let hedge = Some(index) != call.first;
         let provider = self
@@ -480,7 +483,7 @@ impl Call<'_, '_> {
 
 impl Recognise for Router {
     fn hear(&mut self, request: &Request<'_>) -> Result<Heard, HearFailure> {
-        self.route(request, 0).map(|timed| timed.heard)
+        self.route(request, 0).map(|heard| heard.timed.heard)
     }
 
     fn hear_keyed(
@@ -488,6 +491,16 @@ impl Recognise for Router {
         request: &Request<'_>,
         request_key: u64,
     ) -> Result<HeardTimed, HearFailure> {
+        self.route(request, request_key).map(|heard| heard.timed)
+    }
+
+    /// The answering member's speaker turns come with its words, as it gave them: its labels
+    /// hold within this clip only.
+    fn hear_diarized(
+        &mut self,
+        request: &Request<'_>,
+        request_key: u64,
+    ) -> Result<Diarized, HearFailure> {
         self.route(request, request_key)
     }
 }

@@ -1,4 +1,4 @@
-//! Group 4 of `check`: the rules read from the source files themselves. Every rule runs and
+//! Group 6 of `check`: the rules read from the source files themselves. Every rule runs and
 //! reports all its breaches; the group fails when any rule has one.
 
 use std::path::Path;

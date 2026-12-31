@@ -432,3 +432,42 @@ fn every_failure_is_named_with_its_reason_and_status() {
     );
     assert_eq!(hear(&mut shape_a(&not_tls())).err(), Some(HearFailure::Tls));
 }
+
+// covers: REQ-SPEAKERS-005
+#[test]
+fn a_words_speaker_label_becomes_speaker_turns_only_when_asked() {
+    let answer = r#"{"text":"no water seen","words":[
+        {"text":"no","type":"word","start":0.1,"end":0.3,"speaker_id":"speaker_0"},
+        {"text":" ","type":"spacing","speaker_id":"speaker_0"},
+        {"text":"water","type":"word","start":0.3,"end":0.6,"speaker_id":"speaker_0"},
+        {"text":" ","type":"spacing"},
+        {"text":"seen","type":"word","start":0.6,"end":0.9,"speaker_id":"speaker_1"}]}"#;
+    let server = Server::start(move |_| json(200, answer));
+    let words = vec!["valve".to_owned()];
+    let sound = vec![300_i16; 16_000];
+    let mut request = Request::new(&sound, SampleRate(16_000), "en", DurationMs(5_000));
+    request.words = &words;
+    let mut plain = shape_b(&server.address);
+    let unasked = plain.hear_diarized(&request, 1).unwrap();
+    assert!(unasked.turns.is_empty(), "off unless a speaker path is set");
+    let settings = plain
+        .settings()
+        .clone()
+        .with_word_speaker("speaker_id")
+        .unwrap();
+    let mut asked = HttpJsonRecogniser::new(settings).unwrap();
+    let heard = asked.hear_diarized(&request, 1).unwrap();
+    assert_eq!(heard.timed.heard.text.as_str(), "no water seen");
+    let turns: Vec<(u32, u32, &str)> = heard
+        .turns
+        .iter()
+        .map(|turn| (turn.from_word, turn.to_word, turn.label.as_str()))
+        .collect();
+    assert_eq!(turns, vec![(0, 1, "speaker_0"), (2, 2, "speaker_1")]);
+    assert_eq!(
+        HttpJsonSettings::new("http://127.0.0.1:9/x")
+            .unwrap()
+            .with_word_speaker("two words"),
+        Err(HttpSetupError::BadAnswerPath)
+    );
+}

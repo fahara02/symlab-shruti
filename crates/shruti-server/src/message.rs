@@ -247,6 +247,10 @@ pub enum ServerMessage {
         /// How long the hub waits, in milliseconds.
         wait_ms: u64,
     },
+    /// Who spoke the words of a part, after its phrase (the hub's edge works it out when the
+    /// host turns speakers on). Not numbered and not journalled; a session that attaches gets
+    /// the last of each part again, after its events.
+    Speakers(Box<crate::speakers::Speakers>),
     /// The last message of a session.
     Closed(CloseReason),
     /// The last message of a session, with the host's own reason for it (a withdrawn right, for

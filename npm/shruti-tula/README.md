@@ -31,6 +31,33 @@ keyterms("the train to New York", "the train to new work", ["New York"]).missed;
 Empty texts: two empty texts score 0; an empty reference with words heard has no rate (`werPermille` is `null`); an
 empty hypothesis scores 1000.
 
+## Diarization (DER)
+
+Who spoke when, scored: the diarization error rate of a hypothesis against a reference, with exactly the numbers of
+the `kantha-core` Rust crate (both are checked against the same vectors). Everything is in whole samples.
+
+- **DER = (missed + false alarm + confusion) / scored reference speech**, as in the NIST evaluations. Overlapped
+  reference speech counts once per speaker, or is left out with `skipOverlap`.
+- **The best one-to-one mapping** of speakers, exact (not greedy), so names never matter: a hypothesis calling the
+  speakers `S1` and `S2` scores against `interviewer` and `guest`. Up to 12 speakers on the smaller side and 1024 on
+  the larger.
+- **A collar** of `collarSamples` around every reference boundary is not scored (4000 is a quarter second at 16 kHz).
+- **RTTM** read straight to samples: seconds are decimal text rounded half up, never floats. A bad line is refused
+  with a `DerError` naming the line and the problem.
+
+```js
+import { parseRttm, der, derPermille, derPlus } from "@fhr-den/symlab-shruti-tula";
+
+const reference = parseRttm(refText, { file: "interview", sampleRate: 16000 });
+const hypothesis = parseRttm(hypText, { file: "interview", sampleRate: 16000 });
+const d = der(reference, hypothesis, { collarSamples: 4000 });
+derPermille(d); // thousandths, half up; null when the reference is empty but the hypothesis is not
+d.mapping;      // [["guest", "S2"], ["interviewer", "S1"]]
+```
+
+Counts are Numbers; only past `Number.MAX_SAFE_INTEGER` samples do they come back as BigInt. `derPlus` sums scores for
+a corpus.
+
 ## The command line
 
 ```sh

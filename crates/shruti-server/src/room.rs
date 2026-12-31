@@ -23,6 +23,7 @@ use crate::settings::{HubSettings, Takeover};
 mod committed;
 mod handover;
 mod messages;
+mod speakers;
 
 pub use handover::HANDOVER_WAIT_MS;
 /// What a room needs from the hub for one call.
@@ -74,6 +75,8 @@ pub(crate) struct Room {
     held: Option<handover::Held>,
     /// The speaker's part with sound and no cut yet, and when its last sound came.
     open: (Option<PartNo>, TimeMs),
+    /// The last speakers of each part, sent again to a session that attaches.
+    speakers: speakers::Kept,
 }
 
 /// A client that asks to attach.
@@ -131,6 +134,7 @@ impl Room {
             pending: None,
             held: None,
             open: (None, context.now),
+            speakers: speakers::Kept::default(),
         };
         room.resend = first
             .iter()

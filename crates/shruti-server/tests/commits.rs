@@ -77,13 +77,13 @@ fn a_host_opens_reads_acks_and_ends_and_unacked_events_wait_for_the_hold() {
         "an ack never goes back"
     );
     // The host ends it with its reason.
-    assert!(fixture.hub.end_for(&id, Some("visitClosed")));
+    assert!(fixture.hub.end_for(&id, Some("sessionClosed")));
     let last = speaker.pull_all().into_iter().last();
     assert_eq!(
         last,
         Some(ServerMessage::ClosedFor {
             reason: CloseReason::Revoked,
-            detail: "visitClosed".to_owned()
+            detail: "sessionClosed".to_owned()
         })
     );
     // Unacked events keep it, within the hold.

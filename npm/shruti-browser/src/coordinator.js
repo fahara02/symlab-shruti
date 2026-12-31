@@ -350,7 +350,7 @@ export class Coordinator {
     // With a worker per tab, another tab may already speak into it: its speaker lock says so.
     if (role === "speaker" && !d.capture && (await this.env.speakerHeld?.(dictationId))) d.watchForSpeakerGone();
     d.changed();
-    return { dictationId, role, state: d.stateFor(tabId) };
+    return { dictationId, role, state: d.stateFor(tabId), speakers: d.keptSpeakers() };
   }
 
   async open(tabId, profile, role, onBehalfOf) {

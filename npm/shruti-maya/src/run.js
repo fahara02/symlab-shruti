@@ -111,6 +111,7 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
       ctx.hub = new FakeHub(rand.fork("hub"), ctx.hearing, { expiryMs: (hubOptions.expirySeconds ?? 120) * 1000 });
       ctx.hub.wordList = hubOptions.words ?? [];
       ctx.hub.sankshep = hubOptions.sankshep === true;
+      ctx.hub.speakers = hubOptions.speakers === true;
       // The fake hub hands its word list to the script like the real hub's http-json word_list.
       const make = ctx.hub.make.bind(ctx.hub);
       ctx.hub.make = (p) => Object.assign(make(p), { wordList: hubOptions.words ?? [], hearUnvoiced: hubOptions.hearUnvoiced ?? "ask" });
@@ -239,13 +240,16 @@ export async function runScenario(scenario, { hub: hubKind, seed, profile = "fas
     ctx.check(checks.boundedStop(ctx.stops));
     if (hubKind === "real" && ctx.hub.crashed().length > 0) ctx.red("hub never crashes", ctx.hub.crashed().map((e) => `exit ${e.code} ${e.signal ?? ""}`).join(", ") + ` ${ctx.hub.stderr.slice(-600)}`);
   } catch (error) {
-    result.checks.push(checks.red("scenario ran to its end", String(error?.stack ?? error).split("\n").slice(0, 4).join(" | ")));
+    // A hub that cannot run the scenario at all (built without a feature it needs) skips it.
+    if (error?.mayaSkip) result.skipped = error.mayaSkip;
+    else result.checks.push(checks.red("scenario ran to its end", String(error?.stack ?? error).split("\n").slice(0, 4).join(" | ")));
   } finally {
     for (const b of ctx.browsers) if (!b.keep) b.close();
     // A hub with recounts still to come stays up until the last of them (awaitRecounts).
     if (!ctx.hub?.keeps) await ctx.hub?.stop?.().catch(() => {});
   }
   finish(result);
+  if (result.skipped) result.status = `skipped(${result.skipped})`;
   return result;
 }
 

@@ -154,7 +154,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     let nadi = crate::nadi::Nadi::new(plan.nadi.site.clone());
     let metrics = Arc::new(Metrics::with_nadi(nadi));
     log_privacy(&plan);
-    let (worlds, marks, sankshep) = worlds_of(&mut plan, &metrics)?;
+    let (worlds, marks, sankshep, speakers) = worlds_of(&mut plan, &metrics)?;
     let ready = wait_until_loaded(worlds.natives());
     let access = Arc::new(std::mem::take(&mut plan.access));
     let clock: SharedClock = Arc::new(WallClock::new());
@@ -163,8 +163,7 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
     parts.journal = journal(&plan.journal)?;
     parts.clock = Arc::clone(&clock);
     parts.authorise = access.clone();
-    parts.observe = metrics.clone();
-    let hub = rebuild(parts, &metrics)?;
+    let hub = rebuild(parts, &metrics, &speakers)?;
     let (stop, shutdown) = watch::channel(false);
     let served = served_of(
         ServedParts {
@@ -192,10 +191,17 @@ pub async fn start(mut plan: Plan) -> Result<Started, StartError> {
 
 /// Starts the hub: every dictation its journal holds is rebuilt before anything listens; the
 /// counts and the time it took are logged. Each dictation rebuilt times the restart (P13) by its
-/// own first resumed frame.
-fn rebuild(parts: HubParts, metrics: &Metrics) -> Result<Hub, StartError> {
+/// own first resumed frame. The hub's watcher is the metrics, with the speakers' desk beside
+/// them when speakers are on; the desk is given the hub once it is started.
+fn rebuild(
+    mut parts: HubParts,
+    metrics: &Arc<Metrics>,
+    speakers: &crate::speakers::SpeakersParts,
+) -> Result<Hub, StartError> {
+    parts.observe = speakers.observer(Arc::clone(metrics));
     let rebuilding = Instant::now();
     let (hub, recovery) = Hub::start(parts).map_err(StartError::Hub)?;
+    speakers.connect(&hub);
     log_recovery(&recovery, rebuilding.elapsed());
     metrics.nadi().expect_restart(
         recovery
@@ -354,18 +360,22 @@ fn worlds_of(plan: &mut Plan, metrics: &Arc<Metrics>) -> Result<WorldsOf, StartE
         .sankshep
         .as_ref()
         .map(|sankshep| Arc::new(crate::sankshep::Sankshep::from_plan(sankshep)));
+    let speakers = crate::speakers::SpeakersParts::start(plan.kantha.as_ref(), &marks);
     let worlds = plan
         .start_recognisers_with(Arc::clone(metrics), spool)
         .with_marks(Some(Arc::clone(&marks)))
-        .with_sankshep(sankshep.clone());
-    Ok((worlds, marks, sankshep))
+        .with_sankshep(sankshep.clone())
+        .with_ears(speakers.ears());
+    Ok((worlds, marks, sankshep, speakers))
 }
 
-/// The worlds, the marks they keep digests in, and Sankshep when the config enables it.
+/// The worlds, the marks they keep digests in, Sankshep when the config enables it, and the
+/// speakers when it turns them on.
 type WorldsOf = (
     crate::worlds::ConfigWorlds,
     Arc<crate::marks::Marks>,
     Option<Arc<crate::sankshep::Sankshep>>,
+    crate::speakers::SpeakersParts,
 );
 
 /// What the transports share, with these marks, and taking Sankshep parts (and offering them

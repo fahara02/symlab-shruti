@@ -1125,6 +1125,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "kantha-client"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4428658091ae1f45544e0325d2738635729f6f4ea2221cbec52975dc84178aae"
+dependencies = [
+ "kantha-core",
+ "kantha-proto",
+]
+
+[[package]]
+name = "kantha-core"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1d0f2582453ce9303200c942f571e63865d39ced390a74ac779b4b2ea116670"
+
+[[package]]
+name = "kantha-proto"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8a1f56c8ee9488837dca71246af1e6e3b32e8c29bfbb8a586d5837df80c65e0"
+dependencies = [
+ "kantha-core",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2297,6 +2322,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "kantha-client",
+ "kantha-core",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
@@ -2355,6 +2382,10 @@ dependencies = [
 [[package]]
 name = "shruti-tula"
 version = "1.0.0"
+dependencies = [
+ "kantha-core",
+ "serde_json",
+]
 
 [[package]]
 name = "shruti-wasm"

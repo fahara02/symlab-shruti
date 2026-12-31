@@ -42,6 +42,41 @@ pub fn tests(root: &Path) -> bool {
     run(root, "tests", &["test", "--workspace"])
 }
 
+/// The features of the code behind the cargo feature `kantha` (speakers and DER).
+const KANTHA_FEATURES: &str = "shruti-serve/kantha,shruti-tula/kantha";
+
+/// Group 5: the code behind the cargo feature `kantha` (speaker turns in shruti-serve, DER in
+/// shruti-tula), off in the groups before: clippy finds nothing in it, and its tests pass.
+pub fn kantha(root: &Path) -> bool {
+    let clippy = [
+        "clippy",
+        "-p",
+        "shruti-serve",
+        "-p",
+        "shruti-tula",
+        "--all-targets",
+        "--features",
+        KANTHA_FEATURES,
+        "--",
+        "-D",
+        "warnings",
+    ];
+    let serve = [
+        "test",
+        "-p",
+        "shruti-serve",
+        "--features",
+        "kantha",
+        "--lib",
+        "--test",
+        "speakers",
+    ];
+    let tula = ["test", "-p", "shruti-tula", "--features", "kantha"];
+    run(root, "kantha clippy", &clippy)
+        && run(root, "kantha serve tests", &serve)
+        && run(root, "kantha tula tests", &tula)
+}
+
 /// The `same` task: the same commands always give the same events.
 pub fn same_in_same_out(root: &Path) -> bool {
     let arguments = [

@@ -76,6 +76,17 @@ export function soundMessage(ask, { part, partStart, offset, pcm }) {
   return buffer;
 }
 
+/** The most parts whose speakers a session keeps, as the hub does. */
+export const SPEAKERS_PARTS_MAX = 4096;
+
+/** Keeps a part's speakers in place of what it had; the lowest part goes when full. */
+function keepSpeakers(kept, speakers) {
+  if (!speakers || !Number.isSafeInteger(speakers.part)) return;
+  kept.delete(speakers.part);
+  kept.set(speakers.part, speakers);
+  while (kept.size > SPEAKERS_PARTS_MAX) kept.delete(Math.min(...kept.keys()));
+}
+
 class Session {
   constructor(options) {
     this.base = options.url.replace(/\/$/, "");
@@ -92,6 +103,9 @@ class Session {
     this.role = this.hello.role;
     this.latestSeq = 0;
     this.readiness = null;
+    // The last `speakers` of each part (the hub sends them after the part's phrase, unnumbered,
+    // and again after a reconnect's catch-up), at most SPEAKERS_PARTS_MAX parts.
+    this.speakers = new Map();
     this.lastSeq = this.hello.kind === "attach" ? this.hello.receivedSeq ?? 0 : 0;
     this.ask = 0;
     this.pending = new Map();
@@ -272,6 +286,9 @@ class Session {
         break;
       case "readiness":
         this.readiness = value.readiness;
+        break;
+      case "speakers":
+        keepSpeakers(this.speakers, value.speakers);
         break;
       case "answer":
       case "notAllowed": {

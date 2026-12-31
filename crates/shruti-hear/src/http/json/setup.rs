@@ -35,6 +35,7 @@ impl HttpJsonSettings {
             word_list_off: Vec::new(),
             word_list_max: WORD_LIST_DEFAULT,
             answer: AnswerPaths::new("text"),
+            word_speaker: None,
             connect_timeout: DurationMs(CONNECT_TIMEOUT_DEFAULT_MS),
             plain_http: false,
             answer_bytes_max: ANSWER_BYTES_DEFAULT,
@@ -194,14 +195,7 @@ impl HttpJsonSettings {
     /// [`HttpSetupError::BadAnswerPath`] when a path is empty, too long or holds a space or a
     /// control character; [`HttpSetupError::BadField`] for an empty word type.
     pub fn with_answer(self, answer: AnswerPaths) -> Result<HttpJsonSettings, HttpSetupError> {
-        let path_fits = |path: &String| {
-            !path.is_empty()
-                && path.len() <= FIELD_CHARS_MAX
-                && !path
-                    .chars()
-                    .any(|letter| letter.is_whitespace() || letter.is_control())
-        };
-        if !answer.paths().all(path_fits) {
+        if !answer.paths().all(|path| path_fits(path)) {
             return Err(HttpSetupError::BadAnswerPath);
         }
         checked_value(&answer.word_type_word)?;
@@ -210,6 +204,25 @@ impl HttpJsonSettings {
             .as_deref()
             .map_or(Ok(()), checked_value)?;
         Ok(HttpJsonSettings { answer, ..self })
+    }
+
+    /// Where a word's speaker label is, read from each word of the answer's words (such as
+    /// `speaker`, or `speaker_id`): the server's own diarization, passed through as speaker turns
+    /// (`Recognise::hear_diarized`). Off unless set; the server is asked for it by a fixed field
+    /// of its own ([`HttpJsonSettings::with_field`]). Labels are read only when the words are.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpSetupError::BadAnswerPath`] when the path is empty, too long or holds a space or a
+    /// control character.
+    pub fn with_word_speaker(self, path: &str) -> Result<HttpJsonSettings, HttpSetupError> {
+        if !path_fits(path) {
+            return Err(HttpSetupError::BadAnswerPath);
+        }
+        Ok(HttpJsonSettings {
+            word_speaker: Some(path.to_owned()),
+            ..self
+        })
     }
 
     /// Time to set up a connection, TLS included. The request's budget bounds it too.
@@ -283,6 +296,15 @@ impl HttpJsonSettings {
         }
         Ok(())
     }
+}
+
+/// A path into the answer: not empty, of a sane length, no space and no control character.
+fn path_fits(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= FIELD_CHARS_MAX
+        && !path
+            .chars()
+            .any(|letter| letter.is_whitespace() || letter.is_control())
 }
 
 /// A name of a field, a file or a language: not empty, of a sane length, visible characters

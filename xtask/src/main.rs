@@ -1,7 +1,8 @@
 //! Project tasks for Shruti.
 //!
-//! - `cargo xtask check` runs every rule of the code standard: format, clippy, tests, then the
-//!   rules read from the sources themselves. It stops at the first group that fails.
+//! - `cargo xtask check` runs every rule of the code standard: format, clippy, tests, the code
+//!   behind the cargo feature `kantha`, then the rules read from the sources themselves. It
+//!   stops at the first group that fails.
 //! - `cargo xtask trace` prints which tests cover which requirement.
 //! - `cargo xtask same` runs the same-in-same-out guarantee test.
 
@@ -52,6 +53,7 @@ fn check(root: &Path) -> bool {
         && cargo::clippy(root)
         && cargo::wasm(root)
         && cargo::tests(root)
+        && cargo::kantha(root)
         && standard::check(root)
 }
 
